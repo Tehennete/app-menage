@@ -10,7 +10,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: null, // enregistrement fait à la main dans src/main.tsx
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'push-sw.js', 'notif-badge.png'],
       manifest: {
         name: 'Ménage',
         short_name: 'Ménage',
@@ -30,6 +30,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+        // Gestion des rappels (notifications) dans le même service worker
+        importScripts: ['push-sw.js'],
       },
     }),
   ],

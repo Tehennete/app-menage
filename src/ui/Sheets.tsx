@@ -14,6 +14,7 @@ import { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS, Cat, Icon } from './sprite
 import { SOUNDS, type SoundPrefs, loadPrefs, playSound, savePrefs } from './sounds';
 import { useMe, useSyncStatus } from '../sync/manager';
 import { HouseholdsPanel } from './Account';
+import { RemindersPanel } from './Reminders';
 
 const coefText = (h: number) => String(COEFS[h - 1]).replace('.', ',');
 const formula = (minutes: number, hardness: number) => `(${minutes} min + ${STARTUP_MINUTES} de mise en route) × ${coefText(hardness)}`;
@@ -839,6 +840,9 @@ export function SettingsSheet({ state, today, open, close }: { state: AppState; 
       </form>
       {online ? <span className="hint">Une personne ajoutée ici peut ensuite rejoindre le foyer avec le code, ou rester sans compte.</span> : null}
       <SoundPrefsPanel />
+
+      <h3>Rappels sur cet appareil</h3>
+      <RemindersPanel />
 
       <h3>Animaux</h3>
       <div className="animals">

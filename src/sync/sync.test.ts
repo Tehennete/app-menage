@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState } from '../engine/types';
-import { addAbsence, addOneOffDone, addRoom, answerSwap, checkTask, deleteTask, proposeSwap, seedState, setPerson, toggleThanks, updateTask } from '../engine/actions';
+import { addAbsence, addAnimal, addOneOffDone, addRoom, answerSwap, checkTask, deleteTask, proposeSwap, seedState, setPerson, toggleThanks, updateTask } from '../engine/actions';
 import type { Row, SyncMeta } from './core';
 import { toEntities } from './entities';
 import { type RemoteRow, SyncSession, type Transport } from './session';
@@ -111,6 +111,7 @@ describe('synchronisation', () => {
     a.edit((s) => addRoom(s, 'Balcon'));
     b.edit((s) => setPerson(s, 'p2', { fur: 'bleu' }));
     b.edit((s) => checkTask(s, 't-litiere', ['p2'], DAY, tick()));
+    b.edit((s) => addAnimal(s, { name: 'Mimi', species: 'chat' }, tick(), 'mimi'));
     await a.session.syncNow();
     expect(a.session.phase).toBe('error');
     expect(a.session.pending).toBeGreaterThan(0);
@@ -124,6 +125,8 @@ describe('synchronisation', () => {
     expect(a.state.rooms.some((r) => r.name === 'Balcon')).toBe(true);
     expect(a.state.people[1].fur).toBe('bleu');
     expect(a.state.log).toHaveLength(3);
+    expect(a.state.animals.map((x) => x.name)).toEqual(['Mimi']);
+    expect(a.state.tasks.find((t) => t.id === 't-litiere')?.animals).toEqual(['mimi']);
   });
 
   it('même tâche modifiée des deux côtés : la plus récente l\'emporte partout', async () => {

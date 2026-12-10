@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:notify": "rolldown -c supabase/functions-src/rolldown.config.mjs"
   },
   "keywords": [],
   "author": "",

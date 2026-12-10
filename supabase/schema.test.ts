@@ -131,4 +131,32 @@ describe('base de données', () => {
     await db.query(`select * from public.create_household('p1', 'Autre', 'seul')`);
     expect(await count(`select * from public.households`)).toBe(2);
   }, 60000);
+
+  it('rappels : seul un membre abonne ses appareils, et quitter le foyer les désabonne', async () => {
+    const { db, as, fails, count } = await fresh([V3]);
+    await as(A);
+    const h = (await db.query<{ household_id: string }>(`select * from public.create_household('p1', 'Chez nous', 'couple')`)).rows[0].household_id;
+    const save = (endpoint: string, person = 'p1') =>
+      fails(`select public.save_push_subscription($1, $2, $3, 'cle', 'auth', 'Europe/Paris', '{"morning": true}'::jsonb)`, [h, person, endpoint]);
+    expect(await save('https://push.example/a')).toBe('');
+    expect(await save('https://push.example/a')).toBe(''); // relancé : mise à jour, pas de doublon
+    expect(await save('http://pas-https')).toMatch(/check/);
+    expect(await save('https://push.example/x', 'p 1')).toMatch(/check/);
+    expect(await fails('select * from public.push_subscriptions')).toMatch(/permission/);
+
+    await as(B);
+    expect(await save('https://push.example/b')).toMatch(/Foyer inconnu/);
+    await db.query(`select public.delete_push_subscription('https://push.example/a')`);
+    await as(null);
+    expect(await fails(`select public.save_push_subscription($1, 'p1', 'https://x', 'k', 'a', '', '{}'::jsonb)`, [h])).toMatch(/permission/);
+
+    await db.exec('reset role');
+    expect(await count('select 1 from public.push_subscriptions')).toBe(1); // B n'a rien pu supprimer
+    await db.query(`insert into public.push_sent (subscription_id, day, tag) select id, current_date, 'matin' from public.push_subscriptions`);
+    await as(A);
+    await db.query(`select public.leave_household($1)`, [h]);
+    await db.exec('reset role');
+    expect(await count('select 1 from public.push_subscriptions')).toBe(0);
+    expect(await count('select 1 from public.push_sent')).toBe(0);
+  }, 60000);
 });

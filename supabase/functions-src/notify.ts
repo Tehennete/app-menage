@@ -1,0 +1,130 @@
+/*
+ * Edge Function « notify » : envoie les rappels sur les téléphones.
+ * Lancée toutes les 5 minutes par pg_cron (avec l'en-tête x-cron-secret),
+ * ou par l'app pour une notification d'essai (avec le jeton de la personne connectée).
+ *
+ * Ce fichier est la source ; supabase/functions/notify/index.ts en est la version
+ * assemblée (npm run build:notify), à coller telle quelle dans Supabase.
+ */
+import webpush from 'npm:web-push@3.6.7';
+import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
+import { emptyState } from '../../src/engine/actions';
+import { fromEntities } from '../../src/sync/entities';
+import { DEFAULT_PREFS, type Note, type NotifyPrefs, localNow, notesFor } from '../../src/notify/plan';
+
+interface Sub {
+  id: string;
+  user_id: string;
+  household_id: string;
+  person: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  time_zone: string;
+  prefs: Partial<NotifyPrefs>;
+}
+
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
+  'access-control-allow-methods': 'POST, OPTIONS',
+};
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...CORS } });
+
+/** Clé d'administration : la nouvelle clé secrète (sb_secret_...) si elle existe, sinon l'ancienne service_role. */
+const adminKey = (): string => {
+  try {
+    const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}') as Record<string, string>;
+    if (keys.default) return keys.default;
+  } catch {
+    /* format inattendu : on essaie l'ancienne clé */
+  }
+  return env('SUPABASE_SERVICE_ROLE_KEY');
+};
+
+const env = (name: string): string => {
+  const v = Deno.env.get(name);
+  if (!v) throw new Error(`Secret manquant : ${name}`);
+  return v;
+};
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  try {
+    const db = createClient(env('SUPABASE_URL'), adminKey(), { auth: { persistSession: false } });
+    webpush.setVapidDetails(env('VAPID_SUBJECT'), env('VAPID_PUBLIC_KEY'), env('VAPID_PRIVATE_KEY'));
+
+    const push = async (s: Sub, n: Note): Promise<'ok' | 'gone' | 'error'> => {
+      try {
+        await webpush.sendNotification(
+          { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+          JSON.stringify({ title: n.title, body: n.body, tag: n.tag }),
+          { TTL: 3600, urgency: n.tag.startsWith('heure:') ? 'high' : 'normal' },
+        );
+        return 'ok';
+      } catch (e) {
+        const code = (e as { statusCode?: number }).statusCode;
+        if (code === 404 || code === 410) {
+          // Abonnement expiré (app désinstallée, notifications coupées) : on l'oublie
+          await db.from('push_subscriptions').delete().eq('id', s.id);
+          return 'gone';
+        }
+        console.error('envoi impossible', code, (e as Error).message);
+        return 'error';
+      }
+    };
+
+    /* Notification d'essai, demandée depuis l'app */
+    if (req.headers.get('x-cron-secret') === null) {
+      const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
+      const { data: user } = await db.auth.getUser(token);
+      if (!user?.user) return json({ error: 'Connexion requise' }, 401);
+      const { endpoint } = (await req.json().catch(() => ({}))) as { endpoint?: string };
+      const { data: sub } = await db.from('push_subscriptions').select('*').eq('endpoint', endpoint ?? '').eq('user_id', user.user.id).maybeSingle();
+      if (!sub) return json({ error: 'Cet appareil n’est pas abonné' }, 404);
+      const r = await push(sub as Sub, { tag: 'essai', title: 'Ménage : les rappels marchent', body: 'Vous recevrez ici vos rappels de tâches.' });
+      return json({ result: r });
+    }
+
+    if (req.headers.get('x-cron-secret') !== env('CRON_SECRET')) return json({ error: 'Interdit' }, 401);
+
+    /* Passage programmé : chaque foyer qui a des abonnés */
+    const { data: subs, error } = await db.from('push_subscriptions').select('*');
+    if (error) throw error;
+    const byHousehold = new Map<string, Sub[]>();
+    for (const s of (subs ?? []) as Sub[]) byHousehold.set(s.household_id, [...(byHousehold.get(s.household_id) ?? []), s]);
+
+    let sent = 0;
+    for (const [household, list] of byHousehold) {
+      // Les données du foyer, par pages de 1000
+      const items = new Map<string, unknown>();
+      for (let from = 0; ; from += 1000) {
+        const { data, error: e } = await db.from('items').select('id, data').eq('household_id', household).eq('deleted', false).range(from, from + 999);
+        if (e) throw e;
+        for (const it of data ?? []) items.set(it.id as string, it.data);
+        if (!data || data.length < 1000) break;
+      }
+      if (!items.size) continue;
+
+      for (const s of list) {
+        const { today, clock } = localNow(new Date(), s.time_zone);
+        const state = fromEntities(items, emptyState(today));
+        const { data: done } = await db.from('push_sent').select('tag').eq('subscription_id', s.id).eq('day', today);
+        const already = new Set((done ?? []).map((d) => d.tag as string));
+        const notes = notesFor(state, s.person, { ...DEFAULT_PREFS, ...s.prefs }, today, clock, already);
+        for (const n of notes) {
+          // On note l'envoi d'abord : si deux passages se croisent, un seul gagne
+          const { data: claimed } = await db.from('push_sent').upsert({ subscription_id: s.id, day: today, tag: n.tag }, { onConflict: 'subscription_id,day,tag', ignoreDuplicates: true }).select();
+          if (!claimed?.length) continue;
+          const r = await push(s, n);
+          if (r === 'ok') sent++;
+          if (r === 'gone') break;
+        }
+      }
+    }
+    return json({ ok: true, sent });
+  } catch (e) {
+    console.error(e);
+    return json({ error: (e as Error).message }, 500);
+  }
+});

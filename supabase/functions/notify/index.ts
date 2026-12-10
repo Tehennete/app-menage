@@ -1,0 +1,572 @@
+// @ts-nocheck
+// Fichier assemblé automatiquement depuis supabase/functions-src/notify.ts (npm run build:notify).
+// À coller tel quel dans Supabase : Edge Functions > notify.
+import webpush from "npm:web-push@3.6.7";
+import { createClient } from "npm:@supabase/supabase-js@2.49.4";
+// src/engine/dates.ts
+const pad = (n) => n < 10 ? "0" + n : "" + n;
+const toISO = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseISO = (s) => {
+	const [y, m, d] = s.split("-").map(Number);
+	return new Date(y, m - 1, d);
+};
+const addDays = (s, n) => {
+	const d = parseISO(s);
+	d.setDate(d.getDate() + n);
+	return toISO(d);
+};
+/** Nombre de jours entre deux dates : a - b. */
+const diffDays = (a, b) => Math.round((parseISO(a).getTime() - parseISO(b).getTime()) / 864e5);
+/** Jour de la semaine, 0 = lundi ... 6 = dimanche. */
+const weekday = (s) => (parseISO(s).getDay() + 6) % 7;
+const monday = (s) => addDays(s, -weekday(s));
+// src/engine/engine.ts
+/** Coefficient de pénibilité, de 1 (plutôt agréable) à 5 (vraiment pénible). */
+const COEFS = [
+	.75,
+	.9,
+	1,
+	1.25,
+	1.5
+];
+/** Poids = (durée + mise en route) × coefficient de pénibilité, en "minutes d'effort". */
+const weight = (minutes, hardness) => {
+	const h = Math.min(5, Math.max(1, Math.round(hardness)));
+	return Math.max(1, Math.round((minutes + 1) * COEFS[h - 1]));
+};
+const taskWeight = (t) => weight(t.minutes, t.hardness);
+/** Personnes qui participent à la répartition (sans celles parties du foyer). */
+const activePeople = (state) => state.people.filter((p) => !p.left);
+const activeIds = (state) => activePeople(state).map((p) => p.id);
+/** Personnes exclues d'une tâche (condition « jamais pour »). */
+const neverOf = (t) => Array.isArray(t.never) ? t.never : t.never ? [t.never] : [];
+/** Capacité d'une personne un jour de la semaine (0 si non renseignée). */
+const capOf = (caps, p, wd) => caps[p]?.[wd] ?? 0;
+const zeros = (ids) => Object.fromEntries(ids.map((id) => [id, 0]));
+/** Part des points d'une entrée qui revient à une personne. */
+const share = (e, p) => e.by.includes(p) ? e.points / e.by.length : 0;
+const sum = (a) => a.reduce((x, y) => x + y, 0);
+/** Longueur moyenne du cycle en jours, ou null si la tâche n'est pas planifiée. */
+const cycleLength = (c) => {
+	if (c.kind === "interval") return Math.max(1, c.every);
+	if (c.kind === "weekdays") return c.days.length ? 7 / c.days.length : null;
+	if (c.kind === "once") return 4;
+	return null;
+};
+/** Entrées du journal regroupées par tâche, de la plus ancienne à la plus récente. */
+const indexLog = (log) => {
+	const idx = /* @__PURE__ */ new Map();
+	for (const e of log) {
+		if (!e.taskId) continue;
+		const list = idx.get(e.taskId);
+		if (list) list.push(e);
+		else idx.set(e.taskId, [e]);
+	}
+	for (const list of idx.values()) list.sort((a, b) => a.date === b.date ? a.at - b.at : a.date < b.date ? -1 : 1);
+	return idx;
+};
+/** Dernière fois où la tâche a été faite jusqu'à `upTo` (ou strictement avant si `exclusive`). */
+const lastEntry = (idx, taskId, upTo, exclusive = false) => {
+	const list = idx.get(taskId);
+	if (!list) return null;
+	for (let i = list.length - 1; i >= 0; i--) {
+		const d = list[i].date;
+		if (exclusive ? d < upTo : d <= upTo) return list[i];
+	}
+	return null;
+};
+const entriesOn = (idx, taskId, date) => (idx.get(taskId) ?? []).filter((e) => e.date === date);
+/** Prochaine échéance d'une tâche, connaissant la dernière date où elle a été faite. */
+const monthOf = (d) => Number(d.slice(5, 7)) - 1;
+/** Hors saison, la prochaine fois est repoussée au début du prochain mois actif. */
+const intoSeason = (task, d) => {
+	const months = task.months;
+	if (!months?.length || months.length === 12 || months.includes(monthOf(d))) return d;
+	let x = d;
+	for (let i = 0; i < 12; i++) {
+		const [y, m] = [Number(x.slice(0, 4)), Number(x.slice(5, 7))];
+		x = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+		if (months.includes(monthOf(x))) return x;
+	}
+	return d;
+};
+/** La tâche est-elle hors saison aujourd'hui ? */
+const isPaused = (task, today) => !!task.months?.length && task.months.length < 12 && !task.months.includes(monthOf(today));
+const nextDue = (task, last) => {
+	const c = task.cycle;
+	if (c.kind === "ondemand") return null;
+	if (c.kind === "once") return last ? null : c.date;
+	if (c.kind === "interval") return intoSeason(task, last ? addDays(last, Math.max(1, c.every)) : task.startOn);
+	if (!c.days.length) return null;
+	let d = intoSeason(task, last ? addDays(last, 1) : task.startOn);
+	for (let i = 0; i < 7; i++) {
+		if (c.days.includes(weekday(d))) return d;
+		d = addDays(d, 1);
+	}
+	return null;
+};
+/** Nombre de jours de retard à partir duquel une tâche devient urgente : la moitié du cycle, deux jours au moins. */
+const urgentAfter = (c) => Math.max(2, Math.ceil((cycleLength(c) ?? 4) / 2));
+/**
+* Jauge d'une tâche. Elle descend de 100 % (juste faite) à 50 % le jour prévu,
+* puis jusqu'à 25 % quand la tâche devient urgente, et finit à 0.
+* Le niveau suit le planning : fait tant que ce n'est pas le jour, à faire ensuite, urgent après trop de retard.
+*/
+const gauge = (task, last, today) => {
+	const next = nextDue(task, last);
+	const due = next && next <= today && isPaused(task, today) ? intoSeason(task, today) : next;
+	const len = cycleLength(task.cycle);
+	if (!due || !len) return null;
+	const late = diffDays(today, due);
+	const limit = urgentAfter(task.cycle);
+	const raw = late < 0 ? 50 + 50 * Math.min(1, -late / len) : 50 - 25 * (late / limit);
+	return {
+		pct: Math.max(0, Math.min(100, Math.round(raw))),
+		level: late < 0 ? "ok" : late < limit ? "todo" : "urgent",
+		due
+	};
+};
+const isAbsent = (state, p, date) => state.absences.some((a) => a.person === p && a.from <= date && date <= a.to);
+/** Échange en cours pour une tâche un jour donné (en attente ou accepté). */
+const swapFor = (state, taskId, date) => state.swaps.filter((s) => s.taskId === taskId && s.date === date && s.status !== "declined").sort((a, b) => b.at - a.at)[0] ?? null;
+/** Capacités en vigueur une semaine donnée : celles figées cette semaine-là, sinon les plus récentes avant. */
+function capsFor(state, date) {
+	const m = monday(date);
+	let best = null;
+	for (const k in state.weekCaps) if (k <= m && (best === null || k > best)) best = k;
+	return best ? state.weekCaps[best] : state.caps;
+}
+/**
+* Plan d'une journée. Il est calculé à partir de l'état en début de journée
+* (journal des jours précédents), pour que la répartition ne bouge pas au fil des cases cochées.
+*/
+function dayPlan(state, today, idx = indexLog(state.log)) {
+	const due = /* @__PURE__ */ new Map();
+	for (const task of state.tasks) {
+		const last = lastEntry(idx, task.id, today, true);
+		const lastDate = last ? last.date : null;
+		const d = nextDue(task, lastDate);
+		if (!d || d > today || isPaused(task, today)) continue;
+		const g = gauge(task, lastDate, today);
+		due.set(task.id, {
+			task,
+			due: d,
+			late: diffDays(today, d),
+			urgent: !!g && g.level === "urgent"
+		});
+	}
+	const skipped = [];
+	for (const { task } of [...due.values()]) {
+		if (!task.covers.length || !due.has(task.id)) continue;
+		for (const sid of task.covers) {
+			const s = due.get(sid);
+			if (!s || sid === task.id) continue;
+			if (entriesOn(idx, sid, today).some((e) => !e.coveredBy)) continue;
+			due.delete(sid);
+			skipped.push({
+				task: s.task,
+				by: task
+			});
+		}
+	}
+	const waiting = [];
+	for (const { task } of [...due.values()]) {
+		const before = task.after ? state.tasks.find((t) => t.id === task.after) : null;
+		if (!before || before.id === task.id) continue;
+		if (entriesOn(idx, task.id, today).length) continue;
+		const lastT = lastEntry(idx, task.id, today, true);
+		if (!(idx.get(before.id) ?? []).some((e) => e.date <= today && (!lastT || e.date > lastT.date))) {
+			due.delete(task.id);
+			waiting.push({
+				task,
+				after: before
+			});
+		}
+	}
+	const wd = weekday(today);
+	const ws = monday(today);
+	const baseCaps = capsFor(state, today);
+	const ids = activeIds(state);
+	const away = Object.fromEntries(ids.map((p) => [p, isAbsent(state, p, today)]));
+	const present = ids.filter((p) => !away[p]);
+	const capToday = (p) => away[p] ? 0 : capOf(baseCaps, p, wd);
+	const weekCap = Object.fromEntries(ids.map((p) => [p, sum((baseCaps[p] ?? []).map((v, i) => i === wd && away[p] ? 0 : v))]));
+	const load = zeros(ids);
+	for (const e of state.log) if (e.date >= ws && e.date < today) {
+		for (const p of e.by) if (p in load) load[p] += share(e, p);
+	}
+	const planned = zeros(ids);
+	const count = zeros(ids);
+	const candidates = (task) => {
+		const nev = neverOf(task);
+		const pool = present.length ? present : ids;
+		const ok = pool.filter((p) => !nev.includes(p));
+		return ok.length ? ok : pool;
+	};
+	const pickAuto = (w, pool) => {
+		const ratio = (p) => (load[p] + planned[p] + w) / Math.max(1, weekCap[p]);
+		const sorted = [...pool].sort((a, b) => ratio(a) - ratio(b) || ids.indexOf(a) - ids.indexOf(b));
+		return sorted.find((p) => planned[p] + w <= capToday(p)) ?? sorted[0];
+	};
+	const rank = (t) => t.assign.kind === "fixed" ? 0 : t.assign.kind === "alternate" ? 1 : 2;
+	const order = [...due.values()].sort((a, b) => rank(a.task) - rank(b.task) || b.late - a.late || taskWeight(b.task) - taskWeight(a.task) || (a.task.id < b.task.id ? -1 : 1));
+	const max = state.rules?.maxPerDay ?? null;
+	const postponed = [];
+	const rows = [];
+	for (const { task, due: d, late, urgent } of order) {
+		const w = taskWeight(task);
+		const pool = candidates(task);
+		let assigned;
+		if (task.assign.kind === "fixed" && pool.includes(task.assign.person)) assigned = task.assign.person;
+		else if (task.assign.kind === "alternate") {
+			const prev = lastEntry(idx, task.id, today, true);
+			const start = prev && prev.by.length === 1 ? ids.indexOf(prev.by[0]) : -1;
+			assigned = (start < 0 ? null : [...ids.slice(start + 1), ...ids.slice(0, start + 1)].find((p) => pool.includes(p))) ?? pickAuto(w, pool);
+		} else assigned = pickAuto(w, pool);
+		const swap = swapFor(state, task.id, today);
+		if (swap && swap.status === "accepted" && !away[swap.to]) assigned = swap.to;
+		const todays = entriesOn(idx, task.id, today);
+		const done = todays.find((e) => !e.coveredBy) ?? todays[0] ?? null;
+		if (max !== null && !task.time && !done && (count[assigned] ?? 0) >= max) {
+			const free = pool.filter((p) => p !== assigned && count[p] < max);
+			if (task.assign.kind !== "fixed" && free.length) assigned = pickAuto(w, free);
+			else {
+				postponed.push(task);
+				continue;
+			}
+		}
+		if (!(assigned in planned)) {
+			planned[assigned] = 0;
+			count[assigned] = 0;
+		}
+		if (!task.time) count[assigned]++;
+		planned[assigned] += w;
+		rows.push({
+			task,
+			points: w,
+			due: d,
+			late,
+			urgent,
+			assigned,
+			done
+		});
+	}
+	rows.sort((a, b) => {
+		if (a.task.time || b.task.time) {
+			if (a.task.time && b.task.time) return a.task.time < b.task.time ? -1 : a.task.time > b.task.time ? 1 : 0;
+			return a.task.time ? -1 : 1;
+		}
+		return b.late - a.late || b.points - a.points;
+	});
+	const inRows = new Set(rows.map((r) => r.task.id));
+	const extras = [];
+	const done = zeros(ids);
+	for (const e of state.log) {
+		if (e.date !== today) continue;
+		for (const p of e.by) done[p] = (done[p] ?? 0) + share(e, p);
+		if (!e.coveredBy && (!e.taskId || !inRows.has(e.taskId))) extras.push(e);
+	}
+	extras.sort((a, b) => a.at - b.at);
+	return {
+		rows,
+		waiting,
+		postponed,
+		skipped,
+		extras,
+		planned,
+		done
+	};
+}
+// src/engine/actions.ts
+const copyCaps = (c) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, [...v]]));
+const DEFAULT_CAP = 20;
+const COAT_CYCLE = [
+	"roux",
+	"blanc",
+	"noir",
+	"calico",
+	"siamois",
+	"gris",
+	"smoking",
+	"bleu",
+	"creme",
+	"ecaille",
+	"brun"
+];
+function emptyState(today, people = [{
+	id: "p1",
+	name: "Moi"
+}], home = {
+	name: "Mon foyer",
+	kind: "seul"
+}) {
+	const caps = Object.fromEntries(people.map((p) => [p.id, Array(7).fill(DEFAULT_CAP)]));
+	return {
+		version: 1,
+		createdOn: today,
+		home,
+		people: people.map((p, i) => ({
+			id: p.id,
+			name: p.name,
+			fur: COAT_CYCLE[i % COAT_CYCLE.length]
+		})),
+		rooms: [],
+		tasks: [],
+		log: [],
+		caps,
+		weekCaps: { [monday(today)]: copyCaps(caps) },
+		chrono: null,
+		absences: [],
+		swaps: [],
+		groups: [],
+		rules: { maxPerDay: null },
+		animals: []
+	};
+}
+// src/sync/entities.ts
+/** Reconstruit l'état à partir des entités. `base` fournit ce qui manquerait (prénoms, capacités). */
+function fromEntities(m, base) {
+	const meta = m.get("meta") ?? {
+		createdOn: base.createdOn,
+		roomOrder: []
+	};
+	const rooms = [];
+	const people = [];
+	const tasks = [];
+	const log = [];
+	const weekCaps = {};
+	const absences = [];
+	const swaps = [];
+	const animals = [];
+	for (const [key, data] of m) if (key.startsWith("absence:")) absences.push(data);
+	else if (key.startsWith("swap:")) swaps.push(data);
+	else if (key.startsWith("animal:")) animals.push(data);
+	else if (key.startsWith("person:")) people.push(data);
+	else if (key.startsWith("room:")) rooms.push(data);
+	else if (key.startsWith("task:")) tasks.push(data);
+	else if (key.startsWith("log:")) log.push(data);
+	else if (key.startsWith("week:")) weekCaps[key.slice(5)] = data;
+	const order = new Map(meta.roomOrder.map((id, i) => [id, i]));
+	rooms.sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999) || a.name.localeCompare(b.name));
+	tasks.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+	log.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+	const porder = new Map((meta.personOrder ?? []).map((id, i) => [id, i]));
+	people.sort((a, b) => (porder.get(a.id) ?? 999) - (porder.get(b.id) ?? 999) || (a.id < b.id ? -1 : 1));
+	return {
+		version: 1,
+		createdOn: meta.createdOn,
+		home: m.get("home") ?? base.home,
+		people: people.length ? people : base.people,
+		rooms,
+		tasks,
+		log,
+		caps: m.get("caps") ?? base.caps,
+		weekCaps,
+		chrono: m.get("chrono") ?? null,
+		absences: absences.sort((a, b) => a.from < b.from ? -1 : a.from > b.from ? 1 : a.id < b.id ? -1 : 1),
+		swaps: swaps.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
+		groups: m.get("groups") ?? base.groups ?? [],
+		rules: m.get("rules") ?? base.rules ?? { maxPerDay: null },
+		animals: animals.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1))
+	};
+}
+// src/notify/plan.ts
+const DEFAULT_PREFS = {
+	morning: true,
+	morningAt: "08:30",
+	fixed: true,
+	evening: false,
+	eveningAt: "20:30"
+};
+/** Fenêtres d'envoi : un rappel en retard (serveur en pause) part encore un moment, puis plus du tout. */
+const SUMMARY_WINDOW = 180;
+const FIXED_WINDOW = 90;
+const minutes = (hhmm) => {
+	const [h, m] = hhmm.split(":").map(Number);
+	return h * 60 + (m || 0);
+};
+const inWindow = (clock, from, span) => {
+	const d = minutes(clock) - minutes(from);
+	return d >= 0 && d < span;
+};
+const hourText = (t) => t.replace(/^0/, "").replace(":", "h");
+const listText = (rows, max = 4) => {
+	const names = rows.map((r) => r.task.name);
+	if (names.length <= max) return names.length > 1 ? names.slice(0, -1).join(", ") + " et " + names[names.length - 1] : names.join("");
+	return names.slice(0, max).join(", ") + ` et ${names.length - max} autre${names.length - max > 1 ? "s" : ""}`;
+};
+const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
+/** Date et heure locales (« 2026-12-10 », « 08:05 ») dans un fuseau horaire. */
+function localNow(at, timeZone) {
+	let parts;
+	try {
+		parts = new Intl.DateTimeFormat("en-CA", {
+			timeZone,
+			year: "numeric",
+			month: "2-digit",
+			day: "2-digit",
+			hour: "2-digit",
+			minute: "2-digit",
+			hourCycle: "h23"
+		}).formatToParts(at);
+	} catch {
+		return localNow(at, "Europe/Paris");
+	}
+	const get = (t) => parts.find((p) => p.type === t)?.value ?? "00";
+	return {
+		today: `${get("year")}-${get("month")}-${get("day")}`,
+		clock: `${get("hour")}:${get("minute")}`
+	};
+}
+/** Les rappels à envoyer maintenant à cette personne (hors ceux déjà envoyés aujourd'hui). */
+function notesFor(state, person, prefs, today, clock, sent) {
+	const me = state.people.find((p) => p.id === person && !p.left);
+	if (!me) return [];
+	const open = dayPlan(state, today).rows.filter((r) => r.assigned === person).filter((r) => !r.done);
+	const notes = [];
+	const add = (n) => {
+		if (!sent.has(n.tag)) notes.push(n);
+	};
+	if (prefs.morning && inWindow(clock, prefs.morningAt, SUMMARY_WINDOW) && open.length) {
+		const pts = Math.round(open.reduce((a, r) => a + r.points, 0));
+		add({
+			tag: "matin",
+			title: `${me.name}, ${plural(open.length, "tâche")} aujourd'hui (${pts} pts)`,
+			body: listText(open)
+		});
+	}
+	if (prefs.fixed) {
+		for (const r of open) if (r.task.time && inWindow(clock, r.task.time, FIXED_WINDOW)) add({
+			tag: "heure:" + r.task.id,
+			title: `${r.task.name} · ${hourText(r.task.time)}`,
+			body: r.late > 0 ? "En retard, à faire dès que possible." : "C'est l'heure !"
+		});
+	}
+	if (prefs.evening && inWindow(clock, prefs.eveningAt, SUMMARY_WINDOW) && open.length) add({
+		tag: "soir",
+		title: `Il reste ${plural(open.length, "tâche")} pour aujourd'hui`,
+		body: listText(open)
+	});
+	return notes;
+}
+// supabase/functions-src/notify.ts
+const CORS = {
+	"access-control-allow-origin": "*",
+	"access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
+	"access-control-allow-methods": "POST, OPTIONS"
+};
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+	status,
+	headers: {
+		"content-type": "application/json",
+		...CORS
+	}
+});
+/** Clé d'administration : la nouvelle clé secrète (sb_secret_...) si elle existe, sinon l'ancienne service_role. */
+const adminKey = () => {
+	try {
+		const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
+		if (keys.default) return keys.default;
+	} catch {}
+	return env("SUPABASE_SERVICE_ROLE_KEY");
+};
+const env = (name) => {
+	const v = Deno.env.get(name);
+	if (!v) throw new Error(`Secret manquant : ${name}`);
+	return v;
+};
+Deno.serve(async (req) => {
+	if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+	try {
+		const db = createClient(env("SUPABASE_URL"), adminKey(), { auth: { persistSession: false } });
+		webpush.setVapidDetails(env("VAPID_SUBJECT"), env("VAPID_PUBLIC_KEY"), env("VAPID_PRIVATE_KEY"));
+		const push = async (s, n) => {
+			try {
+				await webpush.sendNotification({
+					endpoint: s.endpoint,
+					keys: {
+						p256dh: s.p256dh,
+						auth: s.auth
+					}
+				}, JSON.stringify({
+					title: n.title,
+					body: n.body,
+					tag: n.tag
+				}), {
+					TTL: 3600,
+					urgency: n.tag.startsWith("heure:") ? "high" : "normal"
+				});
+				return "ok";
+			} catch (e) {
+				const code = e.statusCode;
+				if (code === 404 || code === 410) {
+					await db.from("push_subscriptions").delete().eq("id", s.id);
+					return "gone";
+				}
+				console.error("envoi impossible", code, e.message);
+				return "error";
+			}
+		};
+		if (req.headers.get("x-cron-secret") === null) {
+			const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+			const { data: user } = await db.auth.getUser(token);
+			if (!user?.user) return json({ error: "Connexion requise" }, 401);
+			const { endpoint } = await req.json().catch(() => ({}));
+			const { data: sub } = await db.from("push_subscriptions").select("*").eq("endpoint", endpoint ?? "").eq("user_id", user.user.id).maybeSingle();
+			if (!sub) return json({ error: "Cet appareil n’est pas abonné" }, 404);
+			const r = await push(sub, {
+				tag: "essai",
+				title: "Ménage : les rappels marchent",
+				body: "Vous recevrez ici vos rappels de tâches."
+			});
+			return json({ result: r });
+		}
+		if (req.headers.get("x-cron-secret") !== env("CRON_SECRET")) return json({ error: "Interdit" }, 401);
+		const { data: subs, error } = await db.from("push_subscriptions").select("*");
+		if (error) throw error;
+		const byHousehold = /* @__PURE__ */ new Map();
+		for (const s of subs ?? []) byHousehold.set(s.household_id, [...byHousehold.get(s.household_id) ?? [], s]);
+		let sent = 0;
+		for (const [household, list] of byHousehold) {
+			const items = /* @__PURE__ */ new Map();
+			for (let from = 0;; from += 1e3) {
+				const { data, error: e } = await db.from("items").select("id, data").eq("household_id", household).eq("deleted", false).range(from, from + 999);
+				if (e) throw e;
+				for (const it of data ?? []) items.set(it.id, it.data);
+				if (!data || data.length < 1e3) break;
+			}
+			if (!items.size) continue;
+			for (const s of list) {
+				const { today, clock } = localNow(/* @__PURE__ */ new Date(), s.time_zone);
+				const state = fromEntities(items, emptyState(today));
+				const { data: done } = await db.from("push_sent").select("tag").eq("subscription_id", s.id).eq("day", today);
+				const already = new Set((done ?? []).map((d) => d.tag));
+				const notes = notesFor(state, s.person, {
+					...DEFAULT_PREFS,
+					...s.prefs
+				}, today, clock, already);
+				for (const n of notes) {
+					const { data: claimed } = await db.from("push_sent").upsert({
+						subscription_id: s.id,
+						day: today,
+						tag: n.tag
+					}, {
+						onConflict: "subscription_id,day,tag",
+						ignoreDuplicates: true
+					}).select();
+					if (!claimed?.length) continue;
+					const r = await push(s, n);
+					if (r === "ok") sent++;
+					if (r === "gone") break;
+				}
+			}
+		}
+		return json({
+			ok: true,
+			sent
+		});
+	} catch (e) {
+		console.error(e);
+		return json({ error: e.message }, 500);
+	}
+});

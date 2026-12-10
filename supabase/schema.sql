@@ -1,6 +1,6 @@
--- App ménage : base de données (version 3, foyers de toutes tailles).
+-- App ménage : base de données (version 4 : foyers de toutes tailles, rappels sur le téléphone).
 -- À exécuter dans Supabase : SQL Editor, coller tout ce fichier, Run.
--- Le script peut être relancé sans risque, et il garde les données de la version 2.
+-- Le script peut être relancé sans risque, et il garde les données des versions 2 et 3.
 --
 -- Principe : un foyer réunit des personnes (seul, couple, colocation, famille).
 -- Chaque personne peut avoir un compte ou non (un petit enfant, par exemple).
@@ -277,3 +277,83 @@ begin
   end if;
 end;
 $$;
+
+-- ---------- Rappels (notifications sur le téléphone) ----------
+-- Chaque appareil qui veut des rappels enregistre ici son abonnement. La fonction « notify »
+-- (Edge Function), lancée toutes les 5 minutes, lit les tâches du foyer et envoie les rappels.
+
+create table if not exists public.push_subscriptions (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  household_id uuid not null references public.households (id) on delete cascade,
+  person       text not null check (person ~ '^[A-Za-z0-9_-]{1,64}$'),
+  endpoint     text not null unique check (endpoint ~ '^https://'),
+  p256dh       text not null,
+  auth         text not null,
+  time_zone    text not null default 'Europe/Paris',
+  prefs        jsonb not null default '{}'::jsonb,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+-- Ce qui a déjà été envoyé, pour ne jamais envoyer deux fois le même rappel le même jour
+create table if not exists public.push_sent (
+  subscription_id uuid not null references public.push_subscriptions (id) on delete cascade,
+  day             date not null,
+  tag             text not null,
+  sent_at         timestamptz not null default now(),
+  primary key (subscription_id, day, tag)
+);
+
+alter table public.push_subscriptions enable row level security;
+alter table public.push_sent enable row level security;
+-- Personne ne lit ces tables depuis l'app : tout passe par les fonctions ci-dessous
+revoke all on public.push_subscriptions, public.push_sent from anon, authenticated;
+
+-- Enregistre (ou met à jour) l'abonnement de cet appareil pour un foyer
+create or replace function public.save_push_subscription(
+  p_household uuid, p_person text, p_endpoint text, p_p256dh text, p_auth text, p_time_zone text, p_prefs jsonb
+) returns void
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_member(p_household) then raise exception 'Foyer inconnu'; end if;
+  if (select count(*) from public.push_subscriptions s where s.user_id = auth.uid() and s.endpoint <> p_endpoint) >= 20 then
+    raise exception 'Trop d''appareils abonnés';
+  end if;
+  insert into public.push_subscriptions as s (user_id, household_id, person, endpoint, p256dh, auth, time_zone, prefs)
+  values (auth.uid(), p_household, p_person, p_endpoint, p_p256dh, p_auth, coalesce(nullif(p_time_zone, ''), 'Europe/Paris'), coalesce(p_prefs, '{}'::jsonb))
+  on conflict (endpoint) do update
+    set user_id = auth.uid(), household_id = excluded.household_id, person = excluded.person,
+        p256dh = excluded.p256dh, auth = excluded.auth, time_zone = excluded.time_zone,
+        prefs = excluded.prefs, updated_at = now();
+end;
+$$;
+
+-- Désabonne cet appareil (seulement s'il appartient au compte connecté)
+create or replace function public.delete_push_subscription(p_endpoint text) returns void
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  delete from public.push_subscriptions s where s.endpoint = p_endpoint and s.user_id = auth.uid();
+end;
+$$;
+
+-- Quitter un foyer coupe aussi ses rappels
+create or replace function public.push_forget_member() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  delete from public.push_subscriptions s where s.household_id = old.household_id and s.user_id = old.user_id;
+  return old;
+end;
+$$;
+drop trigger if exists push_forget_member on public.members;
+create trigger push_forget_member after delete on public.members
+  for each row execute function public.push_forget_member();
+
+revoke execute on function public.save_push_subscription(uuid, text, text, text, text, text, jsonb), public.delete_push_subscription(text), public.push_forget_member() from public, anon;
+grant execute on function public.save_push_subscription(uuid, text, text, text, text, text, jsonb), public.delete_push_subscription(text) to authenticated;

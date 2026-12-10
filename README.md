@@ -66,6 +66,28 @@ Pour installer l'app sur Android : ouvrir l'adresse dans Chrome, menu ⋮ >
 "Ajouter à l'écran d'accueil" (ou "Installer l'application"). Sur ordinateur :
 l'icône d'installation dans la barre d'adresse de Chrome ou d'Edge.
 
+## Rappels (notifications)
+
+Les rappels partent d'une Edge Function Supabase, `notify`, lancée toutes les 5 minutes par
+pg_cron. Pour chaque appareil abonné, elle relit les tâches du foyer, calcule le plan du jour
+(le même moteur que l'app) et envoie : le résumé du matin, les tâches à heure fixe à l'heure
+dite, et ce qui reste le soir. Un rappel n'est jamais envoyé deux fois le même jour.
+
+Mise en place (une fois) :
+
+1. Relancer `supabase/schema.sql` (version 4) dans le SQL Editor.
+2. Edge Functions > créer la fonction `notify` dans l'éditeur, y coller
+   `supabase/functions/notify/index.ts` (fichier assemblé par `npm run build:notify` à partir
+   de `supabase/functions-src/notify.ts`), déployer, puis désactiver « Verify JWT » dans ses
+   réglages : la fonction vérifie elle-même qui l'appelle.
+3. Secrets de la fonction : `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (générées avec
+   `npx web-push generate-vapid-keys`), `VAPID_SUBJECT` (`mailto:` + une adresse) et
+   `CRON_SECRET` (une longue chaîne au hasard). La clé publique va aussi dans `.env`
+   (`VITE_VAPID_PUBLIC_KEY`).
+4. Remplir puis exécuter `supabase/cron.sql`.
+
+Dans l'app : Réglages > Rappels sur cet appareil > Activer, puis « Envoyer un essai ».
+
 ## Organisation du code
 
 - `src/engine/` : le moteur de règles, sans interface, couvert par les tests
@@ -78,10 +100,13 @@ l'icône d'installation dans la barre d'adresse de Chrome ou d'Edge.
   - `core.ts` : quoi envoyer, comment intégrer ce qui arrive (la modification la plus récente l'emporte)
   - `session.ts` : la synchronisation d'un appareil avec un compte
   - `client.ts`, `manager.ts` : la connexion à Supabase, les comptes et le foyer
-- `supabase/schema.sql` : la base à créer dans Supabase (foyers, membres, données)
+- `supabase/schema.sql` : la base à créer dans Supabase (foyers, membres, données, abonnements aux rappels)
+- `src/notify/` : les rappels (`plan.ts` : quoi envoyer et quand, partagé avec la fonction serveur ;
+  `client.ts` : permission et abonnement de l'appareil) ; `public/push-sw.js` : leur affichage
 - `src/ui/` : les écrans (Aujourd'hui, Pièces, Semaine, Bilan) et les feuilles
   (fiche et édition d'une tâche, tâche ponctuelle, réglages)
-- `src/ui/catArt.ts` : le pixel art des chats (pelages, humeurs, accessoires) et de la médaille
+- `src/ui/Animals.tsx` : les fiches des animaux ; `src/ui/Ceremony.tsx` : la remise des médailles
+- `src/ui/catArt.ts` : le pixel art des chats et du chien (pelages, humeurs, accessoires) et de la médaille
 - `src/ui/sprites.tsx` : son rendu, et les icônes
 
 ## Règles principales
@@ -113,11 +138,15 @@ l'icône d'installation dans la barre d'adresse de Chrome ou d'Edge.
   une autre tâche (le sol après l'aspirateur).
 - **Maximum par jour** (Réglages > Règles de répartition) : au-delà, la tâche passe à l'autre
   s'il a de la place, sinon elle est reportée. Les tâches à heure fixe ne comptent pas.
+- **Animaux** : une fiche par animal (Pièces > Nos animaux), avec ses soins et la dernière fois.
+  Les tâches qui parlent de chats ou de chien leur sont reliées d'office.
+- **Saisons** : une tâche peut n'être active que certains mois (arrosage d'été) ; hors saison, elle est en pause.
+- **Import** (Réglages > Sauvegarde > Importer) : un fichier `menage-import` remplace pièces et tâches
+  en gardant personnes, avatars et historique.
 - **Pièces et groupes** : choisis dans des menus, avec « + Nouvelle pièce » ou « + Nouveau
   groupe » en bas ; ajout, renommage et suppression dans les réglages.
 
 ## Ce qui n'est pas encore fait
 
-- Notifications de rappel.
 - Quitter un foyer depuis l'app.
-- Vie de couple (courses, envies, petits mots), appartement en pixel art, rappels.
+- Vie de couple (courses, envies, petits mots), appartement en pixel art.

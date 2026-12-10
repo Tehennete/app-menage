@@ -341,3 +341,4 @@ span.thanks { cursor: default; }
 @keyframes rays-in { to { opacity: 1; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ceremony, .ceremony-card, .medal-drop, .rays, .hop-loop { animation: none; } .rays { opacity: 1; } }
+.input.time { width: auto; flex: none; }

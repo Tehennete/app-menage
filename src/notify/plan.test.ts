@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { checkTask, seedState } from '../engine/actions';
+import { dayPlan } from '../engine/engine';
+import { DEFAULT_PREFS, localNow, notesFor } from './plan';
+
+const MON = '2026-12-07';
+
+describe('rappels', () => {
+  it("donne l'heure locale dans le fuseau demandé", () => {
+    expect(localNow(new Date('2026-12-07T07:05:00Z'), 'Europe/Paris')).toEqual({ today: '2026-12-07', clock: '08:05' });
+    expect(localNow(new Date('2026-07-01T22:30:00Z'), 'Europe/Paris')).toEqual({ today: '2026-07-02', clock: '00:30' });
+    expect(localNow(new Date('2026-12-07T07:05:00Z'), 'Pas/UnFuseau').clock).toBe('08:05');
+  });
+
+  it('le résumé du matin part une fois, dans sa fenêtre, avec les tâches de la personne', () => {
+    const s = seedState(MON);
+    const mine = dayPlan(s, MON).rows.filter((r) => r.assigned === 'p1');
+    const prefs = { ...DEFAULT_PREFS, fixed: false };
+    expect(notesFor(s, 'p1', prefs, MON, '08:00', new Set())).toEqual([]);
+    const [n] = notesFor(s, 'p1', prefs, MON, '08:35', new Set());
+    expect(n.tag).toBe('matin');
+    expect(n.title).toMatch(new RegExp(`^Hugo, ${mine.length} tâche`));
+    expect(notesFor(s, 'p1', prefs, MON, '08:40', new Set(['matin']))).toEqual([]);
+    expect(notesFor(s, 'p1', prefs, MON, '12:00', new Set())).toEqual([]); // trop tard
+  });
+
+  it("les tâches à heure fixe sonnent à l'heure pour la personne prévue, sauf si c'est fait", () => {
+    let s = seedState(MON);
+    const row = dayPlan(s, MON).rows.find((r) => r.task.id === 't-chats-soir')!;
+    const who = row.assigned;
+    const other = who === 'p1' ? 'p2' : 'p1';
+    const prefs = { ...DEFAULT_PREFS, morning: false };
+    expect(notesFor(s, who, prefs, MON, '19:10', new Set()).map((n) => n.tag)).toEqual(['heure:t-chats-soir']);
+    expect(notesFor(s, other, prefs, MON, '19:10', new Set())).toEqual([]);
+    expect(notesFor(s, who, prefs, MON, '18:55', new Set())).toEqual([]);
+    s = checkTask(s, 't-chats-soir', [other], MON, 1);
+    expect(notesFor(s, who, prefs, MON, '19:10', new Set())).toEqual([]);
+    expect(notesFor(s, who, { ...prefs, fixed: false }, MON, '19:10', new Set())).toEqual([]);
+  });
+
+  it('le rappel du soir ne part que s’il reste quelque chose', () => {
+    let s = seedState(MON);
+    const prefs = { ...DEFAULT_PREFS, morning: false, fixed: false, evening: true };
+    expect(notesFor(s, 'p2', prefs, MON, '20:31', new Set())[0].title).toMatch(/^Il reste/);
+    for (const r of dayPlan(s, MON).rows.filter((x) => x.assigned === 'p2')) s = checkTask(s, r.task.id, ['p2'], MON, 2);
+    expect(notesFor(s, 'p2', prefs, MON, '20:31', new Set())).toEqual([]);
+    expect(notesFor(s, 'inconnu', prefs, MON, '20:31', new Set())).toEqual([]);
+  });
+});
