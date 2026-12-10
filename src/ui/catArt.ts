@@ -161,10 +161,29 @@ export const ACCESSORY_IDS = Object.keys(ACCESSORIES) as Accessory[];
 
 const BASE: Palette = { K: '#0F0D1A', S: '#FFFFFF', N: '#FF8FA3', M: '#1A1626', B: '#FF9FB5', H: '#D9D3EE' };
 
-/** Grille et palette d'un chat. */
-export function catArt(coat: Coat, mood: Mood = 'normal', acc: Accessory = 'aucun'): { rows: string[]; pal: Palette } {
+/* Le chien : pas d'oreilles pointues ni de moustaches, des oreilles qui tombent et une truffe plus large. */
+const DOG_TOP = [
+  '........................',
+  '........................',
+  '........KKKKKKKK........',
+  '.....KKKFFFFFFFFKKK.....',
+  '...KKFFFFFFFFFFFFFFKK...',
+];
+const DOG_EAR: [number, number, string][] = [
+  [3, 1, 'K'], [3, 2, 'K'], [3, 3, 'K'],
+  [4, 0, 'K'], [4, 1, 'O'], [4, 2, 'O'], [4, 3, 'O'], [4, 4, 'K'],
+  [5, 0, 'K'], [5, 1, 'O'], [5, 2, 'O'], [5, 3, 'O'], [5, 4, 'K'],
+  [6, 0, 'K'], [6, 1, 'O'], [6, 2, 'O'], [6, 3, 'O'], [6, 4, 'K'],
+  [7, 0, 'K'], [7, 1, 'O'], [7, 2, 'O'], [7, 3, 'O'], [7, 4, 'K'],
+  [8, 0, 'K'], [8, 1, 'O'], [8, 2, 'O'], [8, 3, 'K'],
+  [9, 1, 'K'], [9, 2, 'K'],
+];
+
+/** Grille et palette d'un chat (ou d'un chien). */
+export function catArt(coat: Coat, mood: Mood = 'normal', acc: Accessory = 'aucun', species: 'chat' | 'chien' = 'chat', closed = false): { rows: string[]; pal: Palette } {
   const def = COATS[coat] ?? COATS.gris;
-  const g = HEAD.map((r) => r.split(''));
+  const dog = species === 'chien';
+  const g = HEAD.map((r, i) => (dog && i <= 4 ? DOG_TOP[i] : r).split('').map((ch) => (dog && ch === 'H' ? '.' : ch)));
   // Ombre douce sur le bas des joues, contre le contour
   for (let r = 11; r <= 14; r++) {
     for (let c = 1; c < WIDTH - 1; c++) {
@@ -179,14 +198,26 @@ export function catArt(coat: Coat, mood: Mood = 'normal', acc: Accessory = 'aucu
   const clearCh = new Set(['E', 'S', 'M']);
   for (let r = 7; r <= 11; r++) for (let c = 3; c <= 20; c++) if (clearCh.has(g[r][c])) g[r][c] = 'F';
   const m = MOODS[mood];
-  for (const [r, c, ch] of [...m.eyes, ...m.mouth]) {
+  // Yeux fermés (clignement) : on garde la bouche de l'humeur
+  for (const [r, c, ch] of [...(closed ? MOODS.sleep.eyes : m.eyes), ...m.mouth]) {
     g[r][c] = ch;
     g[r][WIDTH - 1 - c] = ch; // côté droit symétrique
+  }
+  if (dog) {
+    // Oreilles tombantes des deux côtés, truffe plus large
+    for (const [r, c, ch] of DOG_EAR) {
+      g[r][c] = ch;
+      g[r][WIDTH - 1 - c] = ch;
+    }
+    g[9][10] = 'N';
+    g[9][13] = 'N';
+    g[10][11] = 'N';
+    g[10][12] = 'N';
   }
   // Accessoire
   const a = ACCESSORIES[acc] ?? ACCESSORIES.aucun;
   for (const [r, c, ch] of a.cells) if (g[r] && c >= 0 && c < WIDTH) g[r][c] = ch;
-  return { rows: g.map((r) => r.join('')), pal: { ...BASE, ...def.pal, ...a.pal } };
+  return { rows: g.map((r) => r.join('')), pal: { ...BASE, O: def.pal.D, ...(dog ? { N: ['noir', 'smoking', 'ecaille'].includes(coat) ? '#8A6A86' : '#2A2236' } : {}), ...def.pal, ...a.pal } };
 }
 
 /** Médaille : une tête de chat en or, suspendue à un ruban. */

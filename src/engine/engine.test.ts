@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
-import { cycleShort, dayPlan, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, nextDue, roomsState, stats, taskCycleShort, typicalWeekNeed, weekNeed, weight } from './engine';
-import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, checkTask, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPerson, setupState, toggleThanks } from './actions';
+import { ageLabel, careLevel, careOf, cycleShort, dayPlan, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, nextDue, roomsState, stats, taskCycleShort, typicalWeekNeed, weekNeed, weight } from './engine';
+import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, checkTask, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPerson, setupState, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
 const THU = '2026-12-10';
@@ -348,6 +348,37 @@ describe('conditions avancées', () => {
     s = deleteGroup(s, 'Sols', 2);
     expect(allGroups(s)).toEqual(['Lessive']);
     expect(s.tasks[0].group).toBe('');
+  });
+});
+
+describe('animaux', () => {
+  it('un animal ajouté se relie tout seul aux tâches qui parlent de lui', () => {
+    let s = seedState(MON);
+    s = addAnimal(s, { name: 'Mimi', species: 'chat' }, 1, 'mimi');
+    s = addAnimal(s, { name: 'Pixel', species: 'chat', fur: 'noir' }, 2, 'pixel');
+    const linked = s.tasks.filter((t) => t.animals?.length).map((t) => t.id).sort();
+    expect(linked).toEqual(['t-chats-matin', 't-chats-soir', 't-litiere']);
+    expect(s.tasks.find((t) => t.id === 't-litiere')?.animals).toEqual(['mimi', 'pixel']);
+    expect(s.animals.map((a) => a.fur)).toEqual(['gris', 'noir']); // le 2e garde le pelage choisi
+    s = checkTask(s, 't-chats-matin', ['p2'], MON, 5);
+    const care = careOf(s, 'mimi', MON);
+    expect(care[0].task.id).toBe('t-chats-matin'); // par heure
+    expect(care[0].last?.by).toEqual(['p2']);
+    expect(careLevel(care)).toBe('todo'); // le repas du soir et la litière restent à faire
+    s = linkAnimal(s, 't-litiere', 'mimi', false, 6);
+    s = removeAnimal(s, 'pixel', 7);
+    expect(s.tasks.find((t) => t.id === 't-litiere')?.animals).toBeNull();
+    expect(s.tasks.find((t) => t.id === 't-chats-soir')?.animals).toEqual(['mimi']);
+  });
+
+  it("l'écran d'accueil peut créer les animaux, et l'âge se lit simplement", () => {
+    const s = setupState(MON, { kind: 'couple', name: 'X', people: ['A', 'B'], pets: ['chat', 'chien'], animals: [{ name: 'Mimi', species: 'chat' }, { name: 'Rex', species: 'chien' }], examples: true });
+    expect(s.animals.map((a) => a.name)).toEqual(['Mimi', 'Rex']);
+    expect(s.tasks.find((t) => t.id === 't-chien-matin')?.animals).toEqual(['a2']);
+    expect(s.tasks.find((t) => t.id === 't-litiere')?.animals).toEqual(['a1']);
+    expect(ageLabel('2026-09-01', MON)).toBe('3 mois');
+    expect(ageLabel('2023-05-20', MON)).toBe('3 ans et demi');
+    expect(ageLabel('2015-01-01', MON)).toBe('11 ans');
   });
 });
 

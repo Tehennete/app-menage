@@ -42,6 +42,7 @@ export const normalize = (s: AppState): AppState => ({
   swaps: s.swaps ?? [],
   groups: s.groups ?? [],
   rules: s.rules ?? { maxPerDay: null },
+  animals: s.animals ?? [],
 });
 
 const isState = (s: unknown): s is AppState => {

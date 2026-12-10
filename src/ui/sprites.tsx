@@ -1,3 +1,4 @@
+import { type CSSProperties, useState } from 'react';
 import type { Accessory, Coat, Level } from '../engine/types';
 import { type Mood, type Palette, catArt, coatUi, medalArt } from './catArt';
 
@@ -62,8 +63,23 @@ export type Fur = Coat;
 /** Couleur d'une personne dans l'interface (barres, prénoms), tirée de son chat. */
 export const furColor = (fur: Coat): string => coatUi(fur);
 
-export function Cat({ fur, acc = 'aucun', mood = 'normal', size = 24, label }: { fur: Coat; acc?: Accessory; mood?: Mood; size?: number; label?: string }) {
-  return <Pixels id={`cat-${fur}-${mood}-${acc}`} make={() => catArt(fur, mood, acc)} width={size} label={label} />;
+interface CatProps { fur: Coat; acc?: Accessory; mood?: Mood; size?: number; label?: string; species?: 'chat' | 'chien'; closed?: boolean }
+
+export function Cat({ fur, acc = 'aucun', mood = 'normal', size = 24, label, species = 'chat', closed = false }: CatProps) {
+  return <Pixels id={`${species}-${fur}-${mood}-${acc}${closed ? '-closed' : ''}`} make={() => catArt(fur, mood, acc, species, closed)} width={size} label={label} />;
+}
+
+let blinkSeed = 0;
+/** Un chat qui cligne des yeux de temps en temps (chacun à son rythme). */
+export function BlinkCat(props: CatProps) {
+  const [delay] = useState(() => ((blinkSeed++ * 1.7) % 5) + 0.5);
+  if (props.mood === 'sleep') return <Cat {...props} />;
+  return (
+    <span className="blinker" style={{ '--blink-delay': `${delay}s` } as CSSProperties}>
+      <Cat {...props} />
+      <span className="blink-lid" aria-hidden="true"><Cat {...props} label={undefined} closed /></span>
+    </span>
+  );
 }
 
 export const moodOf = (level: Level | null): Mood => level ?? 'ok';

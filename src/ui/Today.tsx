@@ -4,8 +4,8 @@ import { type LogIndex, type PlanRow, absenceOn, dayPlan, lastEntry, roomsState,
 import { answerSwap, cancelSwap, checkTask, removeEntry, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
-import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, namesOf, peopleOf, personOf, pts } from './common';
-import { Cat, Icon, furColor, moodOf } from './sprites';
+import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar } from './common';
+import { BlinkCat, Cat, Icon, furColor, moodOf } from './sprites';
 import { useMe } from '../sync/manager';
 import { playSound } from './sounds';
 
@@ -39,7 +39,7 @@ function Burst({ points }: { points: number }) {
 }
 
 /** Pluie de pattes et de cœurs quand toute la journée est faite. */
-function Rain() {
+export function Rain() {
   const drops = useMemo(
     () => Array.from({ length: 22 }, (_, i) => ({ left: (i * 47) % 100, delay: (i % 7) * 0.12, heart: i % 3 === 0, size: 12 + (i % 4) * 3 })),
     [],
@@ -157,7 +157,7 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
             <Icon name="gear" size={24} />
           </button>
           <button type="button" className="iconbtn" aria-label="Voir l'état de l'appartement" onClick={goRooms}>
-            <Cat fur="gris" mood={moodOf(overall.overallLevel)} size={40} />
+            <BlinkCat fur="gris" mood={moodOf(overall.overallLevel)} size={40} />
           </button>
         </div>
       </header>
@@ -179,7 +179,10 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
 
       {thanks.length ? (
         <section className="card thanks-card" role="status">
-          <span className="heart-icon"><Icon name="heart" size={22} /></span>
+          <span className="thanks-who">
+            <span className="wiggle"><Cats state={state} ids={thankers} size={30} /></span>
+            <span className="heart-icon beat"><Icon name="heart" size={16} /></span>
+          </span>
           <div className="col tight grow">
             <span className="px">{namesOf(state, thankers)} vous {thankers.length > 1 ? 'disent' : 'dit'} merci</span>
             <span className="sub">Pour : {[...new Set(thanks.map((e) => e.name))].join(', ')}</span>
@@ -295,7 +298,17 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
                 <span className={'box' + (row.done ? ' on' : '')}>{row.done ? <Icon name="paw" size={16} /> : null}</span>
               </button>
               <button type="button" className="row-main" onClick={() => open({ kind: 'task', id: row.task.id })}>
-                <span className={'px row-name' + (row.done ? ' done' : '')}>{row.task.name}</span>
+                <span className={'px row-name' + (row.done ? ' done' : '')}>
+                  {row.task.name}
+                  {row.task.animals?.length ? (
+                    <span className="row-animals" aria-hidden="true">
+                      {row.task.animals.slice(0, 3).map((aid) => {
+                        const a = state.animals.find((x) => x.id === aid);
+                        return a ? <AnimalAvatar key={aid} animal={a} size={18} /> : null;
+                      })}
+                    </span>
+                  ) : null}
+                </span>
                 <span className="row-meta">
                   <b style={{ color: c.color }}>{c.text}</b> · {roomName(row.task.roomId)}
                   {pending ? ' · échange proposé' : ''}
@@ -355,18 +368,39 @@ export function ThanksButton({ state, entry, me }: { state: AppState; entry: Log
     ) : null;
   }
   const on = thanksOf(entry).includes(me);
+  return <ThanksToggle state={state} entry={entry} me={me} on={on} />;
+}
+
+/** Le cœur « merci » : il bat et envoie de petits cœurs quand on l'allume. */
+function ThanksToggle({ state, entry, me, on }: { state: AppState; entry: LogEntry; me: PersonId; on: boolean }) {
+  const [pop, setPop] = useState(0);
+  useEffect(() => {
+    if (!pop) return;
+    const t = setTimeout(() => setPop(0), 1000);
+    return () => clearTimeout(t);
+  }, [pop]);
   return (
     <button
       type="button"
-      className={'thanks' + (on ? ' on' : '')}
+      className={'thanks' + (on ? ' on' : '') + (pop ? ' popping' : '')}
       aria-pressed={on}
       aria-label={(on ? 'Retirer le merci à ' : 'Dire merci à ') + namesOf(state, entry.by) + ' pour : ' + entry.name}
       onClick={() => {
-        if (!on) playSound('ronron');
+        if (!on) {
+          playSound('ronron');
+          setPop(Date.now());
+        }
         update((s) => toggleThanks(s, entry.id, me, Date.now()));
       }}
     >
       <Icon name="heart" size={14} />
+      {pop ? (
+        <span key={pop} className="thanks-burst" aria-hidden="true">
+          <span className="burst-heart h1"><Icon name="heart" size={10} /></span>
+          <span className="burst-heart h2"><Icon name="heart" size={8} /></span>
+          <span className="burst-heart h3"><Icon name="heart" size={9} /></span>
+        </span>
+      ) : null}
     </button>
   );
 }

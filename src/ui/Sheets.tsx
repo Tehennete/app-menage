@@ -8,7 +8,7 @@ import {
 import { DAY_LETTERS, DAY_NAMES, diffDays, formatRelative, formatShort } from '../engine/dates';
 import { getState, isStorageOk, parseBackup, replaceState, setDeviceMe, update, useNow, useStoreInfo } from '../store';
 import {
-  Avatar, Bar, Choice, Field, HardnessPicker, PickOrAdd, peopleOf, namesOf, LEVEL_COLOR, LEVEL_LABEL, type Modal, Sheet, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
+  AnimalAvatar, Avatar, Bar, Choice, Field, HardnessPicker, PickOrAdd, peopleOf, namesOf, LEVEL_COLOR, LEVEL_LABEL, type Modal, Sheet, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
 } from './common';
 import { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS, Cat, Icon } from './sprites';
 import { SOUNDS, type SoundPrefs, loadPrefs, playSound, savePrefs } from './sounds';
@@ -97,8 +97,18 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
         <div><span className="muted">Cycle : </span>{cycleLabel(task.cycle)}{task.months?.length && task.months.length < 12 ? `, ${monthsLabel(task.months)}` : ''}</div>
         <div>
           <span className="muted">Dernière fois : </span>
-          {last ? `${formatRelative(last.date, today)}${formatRelative(last.date, today) === formatShort(last.date) ? '' : ', le ' + formatShort(last.date)}, par ${last.by.map((p) => personOf(state, p).name).join(' et ')}` : 'jamais faite'}
+          {last ? `${formatRelative(last.date, today)}${formatRelative(last.date, today) === formatShort(last.date) ? '' : ', le ' + formatShort(last.date)}${last.by.length ? ', par ' + namesOf(state, last.by) : last.imported ? ' (ancienne app)' : ''}` : 'jamais faite'}
         </div>
+        {task.animals?.length ? (
+          <div className="with-icon">
+            <span className="muted">Pour : </span>
+            {task.animals.map((aid) => state.animals.find((a) => a.id === aid)).filter((a) => !!a).map((a) => (
+              <button key={a.id} type="button" className="linkbtn with-icon" onClick={() => open({ kind: 'animal', id: a.id })}>
+                <AnimalAvatar animal={a} size={20} />{a.name}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div><span className="muted">Prochaine fois : </span>{dueText}</div>
         <div><span className="muted">Attribution : </span>{assignLabel(state, task.assign)}</div>
         {covered.length ? <div><span className="muted">Englobe : </span>{covered.join(', ')} (sautées le même jour)</div> : null}
@@ -206,6 +216,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const [never, setNever] = useState<PersonId[]>(existing ? neverOf(existing) : []);
   const people = peopleOf(state);
   const [after, setAfter] = useState<string | null>(existing?.after ?? null);
+  const [animals, setAnimals] = useState<string[]>(existing?.animals ?? []);
 
   const groups = allGroups(state);
   const coverable = state.tasks.filter((t) => t.roomId !== null && t.id !== id && t.cycle.kind !== 'ondemand' && t.cycle.kind !== 'once');
@@ -219,6 +230,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
     const input: TaskInput = {
       name, roomId: room, group: group.trim(), minutes, hardness, cycle, time, assign,
       covers: room === null ? covers : [], startOn, never: never.length ? never : null, after, months: months.length && months.length < 12 ? months : null,
+      animals: animals.filter((a) => state.animals.some((x) => x.id === a)).length ? animals.filter((a) => state.animals.some((x) => x.id === a)) : null,
     };
     const now = Date.now();
     update((s) => (existing ? updateTask(s, existing.id, input, now) : addTask(s, input, now)));
@@ -331,6 +343,21 @@ export function TaskEditor({ state, today, id, roomId, close }: {
               return (
                 <button key={i} type="button" className={'pill' + (on ? ' on' : '')} aria-pressed={on} aria-label={MONTH_NAMES[i]} onClick={() => setMonths(on ? months.filter((m) => m !== i) : [...months, i].sort((a, b) => a - b))}>
                   {l}
+                </button>
+              );
+            })}
+          </div>
+        </Field>
+      ) : null}
+
+      {state.animals.length ? (
+        <Field label="Pour" hint="La tâche apparaîtra dans la fiche de ces animaux.">
+          <div className="choice" role="group" aria-label="Animaux concernés">
+            {state.animals.map((a) => {
+              const on = animals.includes(a.id);
+              return (
+                <button key={a.id} type="button" className={'pill with-icon' + (on ? ' on' : '')} aria-pressed={on} onClick={() => setAnimals(on ? animals.filter((x) => x !== a.id) : [...animals, a.id])}>
+                  <AnimalAvatar animal={a} size={22} />{a.name}
                 </button>
               );
             })}
@@ -513,15 +540,14 @@ async function pixelPhoto(file: File): Promise<string> {
   }
 }
 
-function PhotoPicker({ person }: { person: Person }) {
+export function PhotoPicker({ photo, onChange, what = 'le chat' }: { photo: string | null | undefined; onChange: (photo: string | null) => void; what?: string }) {
   const ref = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const pick = async (file: File | undefined) => {
     if (!file) return;
     setError('');
     try {
-      const photo = await pixelPhoto(file);
-      update((s) => setPerson(s, person.id, { photo }));
+      onChange(await pixelPhoto(file));
     } catch {
       setError("Cette image n'a pas pu être lue.");
     }
@@ -529,12 +555,12 @@ function PhotoPicker({ person }: { person: Person }) {
   return (
     <div className="col tight">
       <div className="grid2">
-        <button type="button" className="btn small" onClick={() => ref.current?.click()}>{person.photo ? 'Changer la photo' : 'Mettre une photo'}</button>
-        {person.photo ? (
-          <button type="button" className="btn small" onClick={() => update((s) => setPerson(s, person.id, { photo: null }))}>Revenir au chat</button>
+        <button type="button" className="btn small" onClick={() => ref.current?.click()}>{photo ? 'Changer la photo' : 'Mettre une photo'}</button>
+        {photo ? (
+          <button type="button" className="btn small" onClick={() => onChange(null)}>Revenir au dessin</button>
         ) : null}
       </div>
-      <span className="hint">{person.photo ? 'La photo remplace le chat, en petits pixels.' : 'En option : une photo, réduite en petits pixels, à la place du chat.'}</span>
+      <span className="hint">{photo ? `La photo remplace ${what}, en petits pixels.` : `En option : une photo, réduite en petits pixels, à la place ${what === 'le chat' ? 'du chat' : 'du dessin'}.`}</span>
       {error ? <span className="hint" style={{ color: 'var(--urgent)' }}>{error}</span> : null}
       <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
     </div>
@@ -684,7 +710,7 @@ function PersonCard({ p, editable, removable }: { p: Person; editable: boolean; 
         })}
       </div>
       <span className="hint">{COATS[p.fur]?.label ?? ''}{p.acc && p.acc !== 'aucun' ? ', ' + ACCESSORIES[p.acc].label.toLowerCase() : ''}</span>
-      <PhotoPicker person={p} />
+      <PhotoPicker photo={p.photo} onChange={(photo) => update((s) => setPerson(s, p.id, { photo }))} />
       <span className="field-label">Son quand {p.name} valide une tâche</span>
       <div className="choice" role="group" aria-label={'Son de ' + p.name}>
         {SOUNDS.map((snd) => {
@@ -794,7 +820,7 @@ export function SettingsSheet({ state, today, open, close }: { state: AppState; 
       <h3>{people.length === 1 ? 'Vous' : 'Les personnes'}</h3>
       {!online && people.length > 1 ? (
         <Field label="Qui utilise cet appareil ?" hint="Ses tâches cochées seront à son nom, et c'est lui qui dit merci.">
-          <select className="input" value={me ?? ''} onChange={(e) => setDeviceMe(e.target.value || null, scope)}>
+          <select className="input" aria-label="Qui utilise cet appareil" value={me ?? ''} onChange={(e) => setDeviceMe(e.target.value || null, scope)}>
             <option value="">Personne en particulier</option>
             {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
@@ -813,6 +839,17 @@ export function SettingsSheet({ state, today, open, close }: { state: AppState; 
       </form>
       {online ? <span className="hint">Une personne ajoutée ici peut ensuite rejoindre le foyer avec le code, ou rester sans compte.</span> : null}
       <SoundPrefsPanel />
+
+      <h3>Animaux</h3>
+      <div className="animals">
+        {state.animals.map((a) => (
+          <button key={a.id} type="button" className="animalcard" onClick={() => open({ kind: 'animal', id: a.id })}>
+            <AnimalAvatar animal={a} size={36} />
+            <span className="px animal-name">{a.name}</span>
+          </button>
+        ))}
+        <button type="button" className="animalcard add" onClick={() => open({ kind: 'animal', id: null })}>+ Ajouter un animal</button>
+      </div>
 
       <h3>Règles de répartition</h3>
       <RulesPanel state={state} />

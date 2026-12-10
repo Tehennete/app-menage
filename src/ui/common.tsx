@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { AppState, Level, Person, PersonId } from '../engine/types';
+import type { Animal, AppState, Level, Person, PersonId } from '../engine/types';
 import { HARDNESS_NAMES } from '../engine/engine';
-import { Cat, Icon, type Mood, furColor } from './sprites';
+import { BlinkCat, Cat, Icon, type Mood, furColor } from './sprites';
 
 export const LEVEL_COLOR: Record<Level, string> = { ok: 'var(--ok)', todo: 'var(--todo)', urgent: 'var(--urgent)' };
 export const LEVEL_LABEL: Record<Level, string> = { ok: 'Fait', todo: 'À faire', urgent: 'Urgent' };
@@ -16,7 +16,8 @@ export type Modal =
   | { kind: 'edit'; id: string | null; roomId?: string | null }
   | { kind: 'oneoff' }
   | { kind: 'settings' }
-  | { kind: 'newHome' };
+  | { kind: 'newHome' }
+  | { kind: 'animal'; id: string | null };
 
 export function Bar({ pct, color, height = 12, paw = false }: { pct: number; color: string; height?: number; paw?: boolean }) {
   const w = Math.max(0, Math.min(100, pct));
@@ -46,6 +47,20 @@ export function Avatar({ person, size = 24, mood, label }: { person: Person; siz
     );
   }
   return <Cat fur={person.fur} acc={person.acc} mood={mood} size={size} label={label} />;
+}
+
+/** Un animal du foyer : sa photo en pixels, ou son dessin (chat ou chien). */
+export function AnimalAvatar({ animal, size = 24, mood, label, blink = false }: { animal: Animal; size?: number; mood?: Mood; label?: string; blink?: boolean }) {
+  if (animal.photo) {
+    const h = Math.round((size * 16) / 24);
+    return (
+      <span className="photo-avatar" style={{ width: size, height: h }}>
+        <img src={animal.photo} alt={label ?? ''} width={h} height={h} />
+      </span>
+    );
+  }
+  const C = blink ? BlinkCat : Cat;
+  return <C species={animal.species} fur={animal.fur} acc={animal.acc} mood={mood} size={size} label={label} />;
 }
 
 export function Cats({ state, ids, size = 24 }: { state: AppState; ids: PersonId[]; size?: number }) {

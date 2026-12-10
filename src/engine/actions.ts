@@ -1,4 +1,4 @@
-import type { Accessory, AppState, Assign, Caps, Coat, Cycle, Home, HomeKind, ISODate, LogEntry, PersonId, Room, SoundId, Task } from './types';
+import type { Animal, Accessory, AppState, Assign, Caps, Coat, Cycle, Home, HomeKind, ISODate, LogEntry, PersonId, Room, SoundId, Species, Task } from './types';
 import { addDays, monday } from './dates';
 import { taskWeight, weight } from './engine';
 
@@ -116,10 +116,16 @@ export interface TaskInput {
   never?: PersonId[] | PersonId | null;
   after?: string | null;
   months?: number[] | null;
+  animals?: string[] | null;
 }
 
 export function addTask(state: AppState, input: TaskInput, now: number): AppState {
   const task: Task = { ...input, name: input.name.trim() || 'Nouvelle tâche', id: uid(), measures: [], updatedAt: now };
+  // Une nouvelle tâche qui parle des chats ou du chien leur est reliée d'office
+  if (!task.animals?.length) {
+    const match = state.animals.filter((a) => aboutSpecies(task.name, a.species)).map((a) => a.id);
+    task.animals = match.length ? match : null;
+  }
   return { ...state, tasks: [...state.tasks, task] };
 }
 
@@ -314,7 +320,8 @@ export function mergeImport(state: AppState, file: ImportFile, now: number): App
   const tasks = file.tasks.map((t) => {
     const never = (Array.isArray(t.never) ? t.never : t.never ? [t.never] : []).filter((p) => ids.has(p));
     const assign: Assign = t.assign.kind === 'fixed' && !ids.has(t.assign.person) ? { kind: 'auto' } : t.assign;
-    return { ...t, assign, never: never.length ? never : null, updatedAt: now };
+    const animals = (t.animals ?? []).filter((a) => state.animals.some((x) => x.id === a));
+    return { ...t, assign, never: never.length ? never : null, animals: animals.length ? animals : null, updatedAt: now };
   });
   const known = new Set(tasks.map((t) => t.id));
   const imported: LogEntry[] = file.history
@@ -324,7 +331,7 @@ export function mergeImport(state: AppState, file: ImportFile, now: number): App
       return { id: 'import-' + h.taskId + '-' + h.date, taskId: h.taskId, name: t.name, roomId: t.roomId, date: h.date, at: now - 1000 + i, by: [], points: 0, minutes: null, oneOff: false, coveredBy: null, imported: true };
     });
   const groups = [...new Set([...(file.groups ?? []), ...state.groups])];
-  return {
+  const merged: AppState = {
     ...state,
     home: file.home?.name ? { ...state.home, name: file.home.name } : state.home,
     rooms: file.rooms,
@@ -334,6 +341,7 @@ export function mergeImport(state: AppState, file: ImportFile, now: number): App
     swaps: [],
     chrono: null,
   };
+  return autoLink(merged, state.animals.map((a) => a.id), now);
 }
 
 /* ---------- État de départ ---------- */
@@ -355,16 +363,80 @@ export function emptyState(today: ISODate, people: { id: string; name: string }[
     swaps: [],
     groups: [],
     rules: { maxPerDay: null },
+    animals: [],
   };
 }
 
-export type Pet = 'chat' | 'chien';
+/* ---------- Animaux ---------- */
+
+export type Pet = Species;
+
+const ANIMAL_WORDS: Record<Species, RegExp> = {
+  chat: /\b(chats?|chatons?|minettes?|chatchats?|liti[eè]res?|fontaine|arbre à chat|griffoir|croquettes|p[aâ]t[ée]e)\b/i,
+  chien: /\b(chiens?|chiots?|promener|promenade|balade|gamelle|croquettes)\b/i,
+};
+
+/** La tâche parle-t-elle de ce genre d'animal (repas, litière, promenade...) ? */
+export const aboutSpecies = (name: string, species: Species): boolean => ANIMAL_WORDS[species].test(name);
+
+/** Relie à ces animaux les tâches qui parlent de leur espèce (« Nourrir les chats » va à tous les chats). */
+export function autoLink(state: AppState, animalIds: string[], now: number): AppState {
+  const animals = state.animals.filter((a) => animalIds.includes(a.id));
+  if (!animals.length) return state;
+  return {
+    ...state,
+    tasks: state.tasks.map((t) => {
+      const already = t.animals ?? [];
+      const add = animals.filter((a) => !already.includes(a.id) && aboutSpecies(t.name, a.species)).map((a) => a.id);
+      if (!add.length) return t;
+      return { ...t, animals: [...already, ...add], updatedAt: now };
+    }),
+  };
+}
+
+const ANIMAL_COATS: Coat[] = ['gris', 'roux', 'noir', 'calico', 'blanc', 'siamois', 'smoking', 'ecaille'];
+
+export function addAnimal(state: AppState, input: Partial<Animal> & { name: string; species: Species }, now: number, id = uid()): AppState {
+  const animal: Animal = { fur: ANIMAL_COATS[state.animals.length % ANIMAL_COATS.length], ...input, id, name: input.name.trim() || (input.species === 'chien' ? 'Le chien' : 'Le chat') };
+  return autoLink({ ...state, animals: [...state.animals, animal] }, [id], now);
+}
+
+export function updateAnimal(state: AppState, id: string, patch: Partial<Omit<Animal, 'id'>>): AppState {
+  return { ...state, animals: state.animals.map((a) => (a.id === id ? { ...a, ...patch } : a)) };
+}
+
+export function removeAnimal(state: AppState, id: string, now: number): AppState {
+  return {
+    ...state,
+    animals: state.animals.filter((a) => a.id !== id),
+    tasks: state.tasks.map((t) => {
+      if (!t.animals?.includes(id)) return t;
+      const rest = t.animals.filter((x) => x !== id);
+      return { ...t, animals: rest.length ? rest : null, updatedAt: now };
+    }),
+  };
+}
+
+/** Relie ou détache une tâche d'un animal. */
+export function linkAnimal(state: AppState, taskId: string, animalId: string, on: boolean, now: number): AppState {
+  return {
+    ...state,
+    tasks: state.tasks.map((t) => {
+      if (t.id !== taskId) return t;
+      const cur = t.animals ?? [];
+      const next = on ? (cur.includes(animalId) ? cur : [...cur, animalId]) : cur.filter((x) => x !== animalId);
+      return { ...t, animals: next.length ? next : null, updatedAt: now };
+    }),
+  };
+}
 
 export interface SetupInput {
   kind: HomeKind;
   name: string;
   people: string[];
   pets: Pet[];
+  /** Prénoms des animaux, s'ils ont été donnés. */
+  animals?: { name: string; species: Species }[];
   /** Pièces et tâches de départ, ou un foyer vide. */
   examples: boolean;
 }
@@ -381,7 +453,12 @@ export function setupState(today: ISODate, input: SetupInput): AppState {
   const names = input.people.map((n) => n.trim()).filter(Boolean);
   const people = (names.length ? names : ['Moi']).map((name, i) => ({ id: 'p' + (i + 1), name }));
   const base = emptyState(today, people, { name: input.name.trim() || 'Mon foyer', kind: input.kind });
-  if (!input.examples) return base;
+  const withAnimals = (s: AppState): AppState => {
+    let out = s;
+    (input.animals ?? []).filter((a) => a.name.trim()).forEach((a, i) => { out = addAnimal(out, a, 0, 'a' + (i + 1)); });
+    return out;
+  };
+  if (!input.examples) return withAnimals(base);
   const k = input.kind;
   const roomNames = ['Cuisine', 'Salon', 'Salle de bain', 'WC', 'Entrée'];
   if (k === 'seul' || k === 'couple') roomNames.splice(2, 0, 'Chambre');
@@ -436,7 +513,7 @@ export function setupState(today: ISODate, input: SetupInput): AppState {
       t('t-chien-repas', 'Nourrir le chien', room('Cuisine'), 'Animaux', 3, 1, { kind: 'weekdays', days: everyDay }, auto, 0, '18:30'),
     );
   }
-  return { ...base, rooms, tasks };
+  return withAnimals({ ...base, rooms, tasks });
 }
 
 /** Exemple de départ utilisé par les tests : un couple avec des chats. */

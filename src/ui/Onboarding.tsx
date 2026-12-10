@@ -29,6 +29,7 @@ export function Onboarding({ onDone, onJoin, onCancel }: {
   const [names, setNames] = useState<string[]>(['', '']);
   const [pets, setPets] = useState<Pet[]>([]);
   const [examples, setExamples] = useState(true);
+  const [petNames, setPetNames] = useState<Record<Pet, string>>({ chat: '', chien: '' });
   const [me, setMe] = useState(0);
   const filled = names.map((n) => n.trim()).filter(Boolean);
 
@@ -40,7 +41,8 @@ export function Onboarding({ onDone, onJoin, onCancel }: {
   };
   const togglePet = (p: Pet) => setPets(pets.includes(p) ? pets.filter((x) => x !== p) : [...pets, p]);
   const finish = () => {
-    const state = setupState(todayISO(), { kind, name: home, people: filled, pets, examples });
+    const animals = pets.flatMap((sp) => petNames[sp].split(/[,;]| et /).map((n) => n.trim()).filter(Boolean).map((name) => ({ name, species: sp })));
+    const state = setupState(todayISO(), { kind, name: home, people: filled, pets, animals, examples });
     onDone(state, state.people[Math.min(me, state.people.length - 1)].id);
   };
 
@@ -119,11 +121,16 @@ export function Onboarding({ onDone, onJoin, onCancel }: {
           <div className="grid2">
             {(['chat', 'chien'] as Pet[]).map((p) => (
               <button key={p} type="button" className={'btn' + (pets.includes(p) ? ' picked' : '')} aria-pressed={pets.includes(p)} onClick={() => togglePet(p)}>
-                {p === 'chat' ? <Cat fur="gris" size={26} /> : <Icon name="paw" size={18} />}
+                <Cat fur={p === 'chat' ? 'gris' : 'roux'} species={p} size={26} />
                 <span>{p === 'chat' ? 'Des chats' : 'Un chien'}</span>
               </button>
             ))}
           </div>
+          {pets.map((p) => (
+            <Field key={p} label={p === 'chat' ? 'Leurs prénoms (facultatif)' : 'Son prénom (facultatif)'} hint={p === 'chat' ? 'Séparés par des virgules. Chacun aura sa fiche.' : 'Il aura sa fiche, avec ses promenades et ses repas.'}>
+              <input className="input" aria-label={p === 'chat' ? 'Prénoms des chats' : 'Prénom du chien'} placeholder={p === 'chat' ? 'Mimi, Pixel' : 'Rex'} value={petNames[p]} onChange={(e) => setPetNames({ ...petNames, [p]: e.target.value })} />
+            </Field>
+          ))}
           <label className="checkline">
             <input type="checkbox" checked={examples} onChange={(e) => setExamples(e.target.checked)} />
             <span>Commencer avec des pièces et des tâches courantes (à adapter ensuite)</span>

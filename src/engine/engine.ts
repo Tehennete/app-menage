@@ -624,3 +624,43 @@ export function medals(state: AppState, today: ISODate) {
   past.sort((a, b) => (a.to < b.to ? 1 : a.to > b.to ? -1 : 0));
   return { current, tally, past };
 }
+
+/* ---------- Animaux ---------- */
+
+export interface CareRow {
+  task: Task;
+  last: LogEntry | null;
+  due: ISODate | null;
+  level: Level | null;
+  paused: boolean;
+}
+
+/** Les soins d'un animal : ses tâches, la dernière fois et l'état de chacune. */
+export const careOf = (state: AppState, animalId: string, today: ISODate, idx: LogIndex = indexLog(state.log)): CareRow[] =>
+  state.tasks
+    .filter((t) => t.animals?.includes(animalId))
+    .map((task) => {
+      const last = lastEntry(idx, task.id, today);
+      const g = gauge(task, last?.date ?? null, today);
+      return { task, last, due: g?.due ?? nextDue(task, last?.date ?? null), level: g?.level ?? null, paused: isPaused(task, today) };
+    })
+    .sort((a, b) => (a.task.time ?? '99').localeCompare(b.task.time ?? '99') || (a.due ?? '9999').localeCompare(b.due ?? '9999') || a.task.name.localeCompare(b.task.name));
+
+/** Pire état parmi les soins (pour la pastille de l'animal). */
+export const careLevel = (rows: CareRow[]): Level | null => {
+  const levels = rows.filter((r) => !r.paused).map((r) => r.level);
+  return levels.includes('urgent') ? 'urgent' : levels.includes('todo') ? 'todo' : levels.includes('ok') ? 'ok' : null;
+};
+
+/** Âge à partir d'une date de naissance : « 3 mois », « 2 ans ». */
+export const ageLabel = (born: ISODate, today: ISODate): string => {
+  const [y1, m1, d1] = born.split('-').map(Number);
+  const [y2, m2, d2] = today.split('-').map(Number);
+  let months = (y2 - y1) * 12 + (m2 - m1) - (d2 < d1 ? 1 : 0);
+  if (months < 0) return '';
+  if (months < 1) return 'moins d’un mois';
+  if (months < 24) return `${months} mois`;
+  const years = Math.floor(months / 12);
+  months -= years * 12;
+  return `${years} ans` + (years < 5 && months >= 6 ? ' et demi' : '');
+};

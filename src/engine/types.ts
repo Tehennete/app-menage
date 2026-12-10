@@ -31,6 +31,22 @@ export interface Home {
   kind: HomeKind;
 }
 
+export type Species = 'chat' | 'chien';
+
+/** Un animal du foyer, avec sa fiche. */
+export interface Animal {
+  id: string;
+  name: string;
+  species: Species;
+  fur: Coat;
+  acc?: Accessory;
+  /** Photo réduite en petits pixels (data URL), à la place du dessin. */
+  photo?: string | null;
+  /** Date de naissance ou d'adoption, approximative si besoin. */
+  born?: ISODate | null;
+  notes?: string;
+}
+
 export interface Room {
   id: string;
   name: string;
@@ -74,6 +90,8 @@ export interface Task {
   after?: string | null;
   /** Saison : mois où la tâche est active (0 = janvier). Hors saison, elle est en pause. */
   months?: number[] | null;
+  /** Animaux concernés par la tâche (repas, litière...). */
+  animals?: string[] | null;
   /** Date de la première échéance (pour une tâche jamais faite). */
   startOn: ISODate;
   updatedAt: number;
@@ -147,6 +165,7 @@ export interface AppState {
   /** Groupes créés (en plus de ceux déjà utilisés par les tâches). */
   groups: string[];
   rules: Rules;
+  animals: Animal[];
 }
 
 /** Règles générales de répartition. */

@@ -12,6 +12,8 @@ import { Week } from './ui/Week';
 import { Bilan } from './ui/Bilan';
 import { Onboarding } from './ui/Onboarding';
 import { AccountForm, JoinForm } from './ui/Account';
+import { AnimalSheet } from './ui/Animals';
+import { MedalCeremony } from './ui/Ceremony';
 import { OneOffSheet, SettingsSheet, TaskEditor, TaskSheet } from './ui/Sheets';
 
 type Tab = 'today' | 'rooms' | 'week' | 'bilan';
@@ -132,6 +134,8 @@ export function App() {
         {tab === 'bilan' ? <Bilan state={state} today={today} /> : null}
       </main>
 
+      {modal ? null : <MedalCeremony state={state} today={today} />}
+
       <nav className="nav" aria-label="Navigation">
         {TABS.map((t) => (
           <button type="button" key={t.id} className={'navbtn' + (t.id === tab ? ' on' : '')} aria-current={t.id === tab ? 'page' : undefined} onClick={() => setTab(t.id)}>
@@ -144,6 +148,7 @@ export function App() {
       {modal?.kind === 'task' ? <TaskSheet state={state} today={today} idx={idx} id={modal.id} open={setModal} close={close} /> : null}
       {modal?.kind === 'edit' ? <TaskEditor key={modal.id ?? 'new'} state={state} today={today} id={modal.id} roomId={modal.roomId} close={close} /> : null}
       {modal?.kind === 'oneoff' ? <OneOffSheet state={state} today={today} close={close} /> : null}
+      {modal?.kind === 'animal' ? <AnimalSheet key={modal.id ?? 'new'} state={state} today={today} idx={idx} id={modal.id} open={setModal} close={close} /> : null}
       {modal?.kind === 'settings' ? <SettingsSheet state={state} today={today} open={setModal} close={close} /> : null}
     </div>
   );

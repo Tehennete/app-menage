@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import type { AppState, ISODate } from '../engine/types';
 import { type LogIndex, type RoomState, cycleLabel, isPaused, lastEntry, roomsState, sinceLabel, taskCycleShort } from '../engine/engine';
 import { Bar, LEVEL_COLOR, LEVEL_LABEL, type Modal } from './common';
-import { Cat, moodOf } from './sprites';
+import { BlinkCat, Cat, moodOf } from './sprites';
+import { AnimalsStrip } from './Animals';
 
 const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
@@ -33,7 +34,7 @@ export function Rooms({ state, today, idx, open }: Props) {
       </header>
 
       <section className="card overall">
-        <Cat fur="gris" mood={moodOf(rs.overallLevel)} size={64} />
+        <BlinkCat fur="gris" mood={moodOf(rs.overallLevel)} size={64} />
         <div className="col tight grow">
           <div className="spread">
             <span className="sub">Propreté globale</span>
@@ -47,6 +48,8 @@ export function Rooms({ state, today, idx, open }: Props) {
           </span>
         </div>
       </section>
+
+      <AnimalsStrip state={state} today={today} idx={idx} open={open} />
 
       <div className="grid2">
         {all.map((r) => {
