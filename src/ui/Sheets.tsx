@@ -1,18 +1,19 @@
 import { useRef, useState } from 'react';
-import type { AppState, Assign, Cycle, ISODate, Person, PersonId, Task } from '../engine/types';
-import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, cycleLabel, dayPlan, gauge, lastEntry, other, swapFor, weight } from '../engine/engine';
+import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task } from '../engine/types';
+import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, cycleLabel, dayPlan, gauge, isAbsent, lastEntry, neverOf, swapFor, weight } from '../engine/engine';
 import {
-  type TaskInput, addOneOffDone, addRoom, addTask, checkTask, deleteRoom, deleteTask, emptyState, removeEntry,
-  addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, uid, seedState, setPerson, startChrono, stopChrono, updateTask,
+  HOME_KINDS, type TaskInput, addOneOffDone, addPerson, addRoom, addTask, checkTask, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
+  addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, uid, setPerson, startChrono, stopChrono, updateTask,
 } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, diffDays, formatRelative, formatShort } from '../engine/dates';
-import { getState, isStorageOk, parseBackup, replaceState, update, useNow } from '../store';
+import { getState, isStorageOk, parseBackup, replaceState, setDeviceMe, update, useNow, useStoreInfo } from '../store';
 import {
-  Avatar, Bar, Choice, Field, HardnessPicker, PickOrAdd, LEVEL_COLOR, LEVEL_LABEL, type Modal, Sheet, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
+  Avatar, Bar, Choice, Field, HardnessPicker, PickOrAdd, peopleOf, namesOf, LEVEL_COLOR, LEVEL_LABEL, type Modal, Sheet, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
 } from './common';
 import { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS, Cat, Icon } from './sprites';
 import { SOUNDS, type SoundPrefs, loadPrefs, playSound, savePrefs } from './sounds';
-import { chooseData, enterHousehold, signIn, signOut, signUp, startHousehold, syncNow, useSyncStatus } from '../sync/manager';
+import { useMe, useSyncStatus } from '../sync/manager';
+import { HouseholdsPanel } from './Account';
 
 const coefText = (h: number) => String(COEFS[h - 1]).replace('.', ',');
 const formula = (minutes: number, hardness: number) => `(${minutes} min + ${STARTUP_MINUTES} de mise en route) × ${coefText(hardness)}`;
@@ -101,7 +102,7 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
         <div><span className="muted">Prochaine fois : </span>{dueText}</div>
         <div><span className="muted">Attribution : </span>{assignLabel(state, task.assign)}</div>
         {covered.length ? <div><span className="muted">Englobe : </span>{covered.join(', ')} (sautées le même jour)</div> : null}
-        {task.never ? <div><span className="muted">Jamais pour : </span>{personOf(state, task.never).name}</div> : null}
+        {neverOf(task).length ? <div><span className="muted">Jamais pour : </span>{namesOf(state, neverOf(task))}</div> : null}
         {task.after ? <div><span className="muted">Seulement après : </span>{state.tasks.find((t) => t.id === task.after)?.name ?? 'tâche supprimée'}</div> : null}
         {task.measures.length ? <div><span className="muted">Dernières mesures : </span>{task.measures.join(', ')} min</div> : null}
       </div>
@@ -139,15 +140,34 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
             <button type="button" className="btn" onClick={() => update((s) => cancelSwap(s, swap.id))}>Annuler la proposition</button>
           </div>
         ) : (
-          <button type="button" className="btn" onClick={() => { update((s) => proposeSwap(s, id, today, row.assigned, other(row.assigned), Date.now())); close(); }}>
-            Proposer à {personOf(state, other(row.assigned)).name} pour aujourd'hui
-          </button>
+          <SwapPicker state={state} today={today} from={row.assigned} onPick={(to) => { update((s) => proposeSwap(s, id, today, row.assigned, to, Date.now())); close(); }} />
         )
       ) : null}
       {row && swap?.status === 'declined' ? <span className="hint">{personOf(state, swap.to).name} n'a pas pu la prendre aujourd'hui.</span> : null}
 
       <button type="button" className="btn" onClick={() => open({ kind: 'edit', id })}>Modifier la tâche</button>
     </Sheet>
+  );
+}
+
+/** « Proposer à ... » : une seule personne possible en couple, un choix au-delà. */
+function SwapPicker({ state, today, from, onPick }: { state: AppState; today: ISODate; from: PersonId; onPick: (to: PersonId) => void }) {
+  const others = peopleOf(state).filter((p) => p.id !== from && !isAbsent(state, p.id, today));
+  if (!others.length) return null;
+  if (others.length === 1) {
+    return <button type="button" className="btn" onClick={() => onPick(others[0].id)}>Proposer à {others[0].name} pour aujourd'hui</button>;
+  }
+  return (
+    <Field label="Proposer pour aujourd'hui à">
+      <div className="who">
+        {others.map((p) => (
+          <button key={p.id} type="button" className="btn" onClick={() => onPick(p.id)}>
+            <Avatar person={p} size={22} />
+            <span>{p.name}</span>
+          </button>
+        ))}
+      </div>
+    </Field>
   );
 }
 
@@ -175,7 +195,8 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const [assign, setAssign] = useState<Assign>(existing?.assign ?? { kind: 'auto' });
   const [covers, setCovers] = useState<string[]>(existing?.covers ?? []);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [never, setNever] = useState<PersonId | null>(existing?.never ?? null);
+  const [never, setNever] = useState<PersonId[]>(existing ? neverOf(existing) : []);
+  const people = peopleOf(state);
   const [after, setAfter] = useState<string | null>(existing?.after ?? null);
 
   const groups = allGroups(state);
@@ -189,7 +210,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       kind === 'weekdays' ? { kind, days } : kind === 'interval' ? { kind, every: Math.max(1, every) } : kind === 'once' ? { kind, date } : { kind: 'ondemand' };
     const input: TaskInput = {
       name, roomId: room, group: group.trim(), minutes, hardness, cycle, time, assign,
-      covers: room === null ? covers : [], startOn, never, after,
+      covers: room === null ? covers : [], startOn, never: never.length ? never : null, after,
     };
     const now = Date.now();
     update((s) => (existing ? updateTask(s, existing.id, input, now) : addTask(s, input, now)));
@@ -301,28 +322,36 @@ export function TaskEditor({ state, today, id, roomId, close }: {
         <Choice<string>
           label="Attribution"
           value={assignValue}
-          onChange={(v) => setAssign(v === 'p1' || v === 'p2' ? { kind: 'fixed', person: v } : v === 'alternate' ? { kind: 'alternate' } : { kind: 'auto' })}
+          onChange={(v) => setAssign(v === 'auto' ? { kind: 'auto' } : v === 'alternate' ? { kind: 'alternate' } : { kind: 'fixed', person: v })}
           options={[
             { value: 'auto', label: 'Automatique' },
-            { value: 'alternate', label: 'Alternance' },
-            { value: 'p1', label: personOf(state, 'p1').name },
-            { value: 'p2', label: personOf(state, 'p2').name },
+            ...(people.length > 1 ? [{ value: 'alternate', label: people.length > 2 ? 'Chacun son tour' : 'Alternance' }] : []),
+            ...people.map((p) => ({ value: p.id, label: p.name })),
           ]}
         />
       </Field>
 
-      <Field label="Jamais pour" hint="Même en automatique, en alternance ou pendant une absence, elle ira à l'autre.">
-        <Choice<string>
-          label="Jamais pour"
-          value={never ?? ''}
-          onChange={(v) => setNever(v === 'p1' || v === 'p2' ? v : null)}
-          options={[
-            { value: '', label: 'Personne' },
-            { value: 'p1', label: personOf(state, 'p1').name },
-            { value: 'p2', label: personOf(state, 'p2').name },
-          ]}
-        />
-      </Field>
+      {people.length > 1 ? (
+        <Field label="Jamais pour" hint="Même en automatique, à tour de rôle ou pendant une absence, elle ira à quelqu'un d'autre.">
+          <div className="choice" role="group" aria-label="Jamais pour">
+            {people.map((p) => {
+              const on = never.includes(p.id);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={'pill' + (on ? ' on' : '')}
+                  aria-pressed={on}
+                  disabled={!on && never.length >= people.length - 1}
+                  onClick={() => setNever(on ? never.filter((x) => x !== p.id) : [...never, p.id])}
+                >
+                  {p.name}
+                </button>
+              );
+            })}
+          </div>
+        </Field>
+      ) : null}
       <Field label="Seulement après" hint="Elle n'apparaît qu'une fois cette autre tâche faite, par exemple le sol après l'aspirateur.">
         <select className="input" aria-label="Seulement après" value={after ?? ''} onChange={(e) => setAfter(e.target.value || null)}>
           <option value="">Aucune condition</option>
@@ -583,152 +612,84 @@ function RulesPanel({ state }: { state: AppState }) {
   );
 }
 
-/* ---------- Synchronisation ---------- */
+/* ---------- Réglages ---------- */
 
-function SyncPanel({ state }: { state: AppState }) {
-  const st = useSyncStatus();
-  const [mail, setMail] = useState('');
-  const [password, setPassword] = useState('');
-  const [code, setCode] = useState('');
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
-  const act = async (fn: () => Promise<string>) => {
-    setBusy(true);
-    setMessage('');
-    setMessage(await fn());
-    setBusy(false);
-  };
-
-  if (st.phase === 'off') {
-    return <p className="sub">La synchronisation n'est pas activée dans cette version : les données restent sur cet appareil.</p>;
-  }
-
-  if (st.phase === 'signed-out') {
-    const run = (mode: 'in' | 'up') => {
-      if (!mail.trim() || !password) {
-        setMessage("Renseignez l'e-mail et le mot de passe.");
-        return;
-      }
-      void act(async () => {
-        if (mode === 'in') return signIn(mail, password);
-        const res = await signUp(mail, password);
-        return res.error || (res.confirm ? 'Un e-mail de confirmation vient de partir. Cliquez sur son lien, puis connectez-vous ici.' : '');
-      });
-    };
+/** Carte d'une personne : son prénom, son chat ou sa photo, son son. */
+function PersonCard({ p, editable, removable }: { p: Person; editable: boolean; removable: boolean }) {
+  const [confirm, setConfirm] = useState(false);
+  if (!editable) {
     return (
-      <form className="col" onSubmit={(e) => { e.preventDefault(); run('in'); }}>
-        <span className="sub">Chacun son compte. Le premier crée le foyer, le second le rejoint avec un code.</span>
-        <Field label="E-mail">
-          <input className="input" type="email" autoComplete="username" value={mail} onChange={(e) => setMail(e.target.value)} />
-        </Field>
-        <Field label="Mot de passe" hint="6 caractères au moins.">
-          <input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        </Field>
-        <div className="grid2">
-          <button type="submit" className="btn primary" disabled={busy}>Se connecter</button>
-          <button type="button" className="btn" disabled={busy} onClick={() => run('up')}>Créer mon compte</button>
+      <div className="card col">
+        <div className="personrow">
+          <Avatar person={p} size={48} label={'Avatar de ' + p.name} />
+          <span className="px">{p.name}</span>
         </div>
-        {message ? <p className="note" role="status">{message}</p> : null}
-      </form>
-    );
-  }
-
-  const account = (
-    <div className="spread wrap">
-      <span className="sub">Connecté : {st.email}</span>
-      <button type="button" className="btn small" onClick={() => void signOut()}>Se déconnecter</button>
-    </div>
-  );
-
-  if (st.phase === 'loading') {
-    return <div className="col">{account}<span className="sub">Chargement du foyer...</span></div>;
-  }
-
-  if (st.phase === 'no-household') {
-    return (
-      <div className="col">
-        {account}
-        <div className="card col">
-          <b>Créer le foyer</b>
-          <span className="sub">Vous recevrez un code à donner à l'autre. Qui êtes-vous dans l'app ?</span>
-          <div className="grid2">
-            {state.people.map((p) => (
-              <button key={p.id} type="button" className="btn" disabled={busy} onClick={() => void act(() => startHousehold(p.id))}>
-                <Avatar person={p} size={24} />
-                <span>Je suis {p.name}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-        <form className="card col" onSubmit={(e) => { e.preventDefault(); if (code.trim()) void act(() => enterHousehold(code)); }}>
-          <b>Rejoindre un foyer</b>
-          <span className="sub">Avec le code reçu de l'autre.</span>
-          <div className="roomedit">
-            <input className="input code" aria-label="Code du foyer" placeholder="ABCD-EFGH" autoCapitalize="characters" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
-            <button type="submit" className="btn primary" disabled={busy || !code.trim()}>Rejoindre</button>
-          </div>
-        </form>
-        {message ? <p className="note" role="status">{message}</p> : null}
+        <span className="readonly-note">Son prénom, son chat et son son se changent depuis son propre compte.</span>
       </div>
     );
-  }
-
-  const me = st.me ? personOf(state, st.me) : null;
-  const other = st.me ? personOf(state, st.me === 'p1' ? 'p2' : 'p1') : null;
-  const prettyCode = st.inviteCode ? st.inviteCode.slice(0, 4) + '-' + st.inviteCode.slice(4) : '';
-
-  if (st.phase === 'choose') {
-    return (
-      <div className="col">
-        {account}
-        <p className="note warn">Ce foyer contient déjà des données, et cet appareil aussi. Lesquelles garder ? Les autres seront remplacées.</p>
-        <div className="grid2">
-          <button type="button" className="btn" onClick={() => chooseData('remote')}>Celles du foyer</button>
-          <button type="button" className="btn" onClick={() => chooseData('local')}>Celles de cet appareil</button>
-        </div>
-      </div>
-    );
-  }
-
-  const waiting = st.pending > 0 ? `${st.pending} modification${st.pending > 1 ? 's' : ''} en attente` : '';
-  const time = st.lastSync ? new Date(st.lastSync).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
-  let text = 'À jour' + (time ? `, dernière synchronisation à ${time}.` : '.');
-  let color = 'var(--ok)';
-  if (st.phase === 'syncing') {
-    text = 'Synchronisation en cours...';
-    color = 'var(--muted)';
-  } else if (st.phase === 'offline') {
-    text = 'Hors ligne' + (waiting ? ` : ${waiting}, envoi au retour du réseau.` : '.');
-    color = 'var(--todo)';
-  } else if (st.phase === 'error') {
-    text = `La synchronisation a échoué${waiting ? ` (${waiting})` : ''}. Nouvel essai automatique dans quelques instants.`;
-    color = 'var(--urgent)';
   }
   return (
-    <div className="col">
-      {account}
-      {me ? (
-        <span className="with-icon"><Avatar person={me} size={22} />Vous êtes {me.name} dans l'app.</span>
+    <div className="card col">
+      <div className="personrow">
+        <Avatar person={p} size={48} label={'Avatar de ' + p.name} />
+        <input className="input" aria-label={'Prénom de ' + p.name} value={p.name} onChange={(e) => update((s) => setPerson(s, p.id, { name: e.target.value }))} />
+      </div>
+      <span className="field-label">Pelage</span>
+      <div className="avatar-grid" role="group" aria-label={'Pelage du chat de ' + p.name}>
+        {COAT_IDS.map((c) => (
+          <button key={c} type="button" className={'avatar-opt' + (p.fur === c ? ' on' : '')} aria-pressed={p.fur === c} aria-label={COATS[c].label} title={COATS[c].label} onClick={() => update((s) => setPerson(s, p.id, { fur: c }))}>
+            <Cat fur={c} acc={p.acc} size={40} />
+          </button>
+        ))}
+      </div>
+      <span className="field-label">Accessoire</span>
+      <div className="avatar-grid" role="group" aria-label={'Accessoire du chat de ' + p.name}>
+        {ACCESSORY_IDS.map((a) => {
+          const on = (p.acc ?? 'aucun') === a;
+          return (
+            <button key={a} type="button" className={'avatar-opt' + (on ? ' on' : '')} aria-pressed={on} aria-label={ACCESSORIES[a].label} title={ACCESSORIES[a].label} onClick={() => update((s) => setPerson(s, p.id, { acc: a }))}>
+              <Cat fur={p.fur} acc={a} size={40} />
+            </button>
+          );
+        })}
+      </div>
+      <span className="hint">{COATS[p.fur]?.label ?? ''}{p.acc && p.acc !== 'aucun' ? ', ' + ACCESSORIES[p.acc].label.toLowerCase() : ''}</span>
+      <PhotoPicker person={p} />
+      <span className="field-label">Son quand {p.name} valide une tâche</span>
+      <div className="choice" role="group" aria-label={'Son de ' + p.name}>
+        {SOUNDS.map((snd) => {
+          const on = (p.sound ?? 'grelot') === snd.id;
+          return (
+            <button key={snd.id} type="button" className={'pill' + (on ? ' on' : '')} aria-pressed={on} onClick={() => { update((s) => setPerson(s, p.id, { sound: snd.id })); playSound(snd.id, true); }}>
+              {snd.label}
+            </button>
+          );
+        })}
+      </div>
+      {removable ? (
+        confirm ? (
+          <div className="confirm-row">
+            <span className="sub grow">{p.name} quitte le foyer ? Son historique reste.</span>
+            <button type="button" className="btn small danger" onClick={() => update((s) => removePerson(s, p.id, Date.now()))}>Confirmer</button>
+            <button type="button" className="btn small" onClick={() => setConfirm(false)}>Annuler</button>
+          </div>
+        ) : (
+          <button type="button" className="linkbtn" onClick={() => setConfirm(true)}>Retirer {p.name} du foyer</button>
+        )
       ) : null}
-      {!st.complete && prettyCode ? (
-        <div className="card col invite">
-          <span className="sub">Code à donner à {other?.name ?? "l'autre"} pour rejoindre le foyer :</span>
-          <span className="px invite-code">{prettyCode}</span>
-          <span className="hint">Il ne sert qu'une fois : le foyer est complet dès que le second compte l'a rejoint.</span>
-        </div>
-      ) : null}
-      <b style={{ color, fontSize: 13 }} role="status">{text}</b>
-      {st.phase === 'error' && st.error ? <span className="hint">Détail : {st.error}</span> : null}
-      <button type="button" className="btn" onClick={syncNow}>Synchroniser</button>
     </div>
   );
 }
 
-/* ---------- Réglages ---------- */
-
-export function SettingsSheet({ state, today, close }: { state: AppState; today: ISODate; close: () => void }) {
-  const me = useSyncStatus().me;
+export function SettingsSheet({ state, today, open, close }: { state: AppState; today: ISODate; open: (m: Modal) => void; close: () => void }) {
+  const st = useSyncStatus();
+  const me = useMe();
+  const { scope } = useStoreInfo();
+  const online = !!st.current;
+  const claimed = st.current?.claimed ?? [];
+  const people = peopleOf(state);
   const [newRoom, setNewRoom] = useState('');
+  const [newPerson, setNewPerson] = useState('');
   const [message, setMessage] = useState('');
   const [confirm, setConfirm] = useState<'' | 'empty' | 'seed'>('');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -760,8 +721,9 @@ export function SettingsSheet({ state, today, close }: { state: AppState; today:
     setMessage('Sauvegarde importée.');
   };
   const reset = (kind: 'empty' | 'seed') => {
-    const fresh = kind === 'seed' ? seedState(today) : { ...emptyState(today), rooms: state.rooms };
-    replaceState({ ...fresh, people: state.people });
+    const example = setupState(today, { kind: state.home.kind, name: state.home.name, people: people.map((p) => p.name), pets: [], examples: true });
+    const cleared = { ...state, tasks: kind === 'seed' ? example.tasks : [], rooms: kind === 'seed' ? example.rooms : state.rooms, log: [], swaps: [], absences: [], chrono: null };
+    replaceState(cleared);
     setConfirm('');
     setMessage(kind === 'seed' ? "L'exemple de départ est rechargé." : 'Tâches et historique effacés.');
   };
@@ -770,58 +732,43 @@ export function SettingsSheet({ state, today, close }: { state: AppState; today:
     <Sheet title="Réglages" onClose={close}>
       {!isStorageOk() ? <p className="note warn">Ce navigateur ne permet pas d'enregistrer les données : elles seront perdues à la fermeture.</p> : null}
 
-      <h3>Synchronisation</h3>
-      <SyncPanel state={state} />
+      <h3>Compte et foyers</h3>
+      <HouseholdsPanel state={state} onNewHome={() => open({ kind: 'newHome' })} />
 
-      <h3>Vous deux</h3>
-      {state.people.map((p) => me && p.id !== me ? (
-        <div className="card col" key={p.id}>
-          <div className="personrow">
-            <Avatar person={p} size={48} label={'Avatar de ' + p.name} />
-            <span className="px">{p.name}</span>
-          </div>
-          <span className="readonly-note">Son prénom, son chat et son son se changent depuis son propre compte.</span>
-        </div>
-      ) : (
-        <div className="card col" key={p.id}>
-          <div className="personrow">
-            <Avatar person={p} size={48} label={'Avatar de ' + p.name} />
-            <input className="input" aria-label="Prénom" value={p.name} onChange={(e) => update((s) => setPerson(s, p.id, { name: e.target.value }))} />
-          </div>
-          <span className="field-label">Pelage</span>
-          <div className="avatar-grid" role="group" aria-label={'Pelage du chat de ' + p.name}>
-            {COAT_IDS.map((c) => (
-              <button key={c} type="button" className={'avatar-opt' + (p.fur === c ? ' on' : '')} aria-pressed={p.fur === c} aria-label={COATS[c].label} title={COATS[c].label} onClick={() => update((s) => setPerson(s, p.id, { fur: c }))}>
-                <Cat fur={c} acc={p.acc} size={40} />
-              </button>
-            ))}
-          </div>
-          <span className="field-label">Accessoire</span>
-          <div className="avatar-grid" role="group" aria-label={'Accessoire du chat de ' + p.name}>
-            {ACCESSORY_IDS.map((a) => {
-              const on = (p.acc ?? 'aucun') === a;
-              return (
-                <button key={a} type="button" className={'avatar-opt' + (on ? ' on' : '')} aria-pressed={on} aria-label={ACCESSORIES[a].label} title={ACCESSORIES[a].label} onClick={() => update((s) => setPerson(s, p.id, { acc: a }))}>
-                  <Cat fur={p.fur} acc={a} size={40} />
-                </button>
-              );
-            })}
-          </div>
-          <span className="hint">{COATS[p.fur]?.label ?? ''}{p.acc && p.acc !== 'aucun' ? ', ' + ACCESSORIES[p.acc].label.toLowerCase() : ''}</span>
-          <PhotoPicker person={p} />
-          <span className="field-label">Son quand {p.name} valide une tâche</span>
-          <div className="choice" role="group" aria-label={'Son de ' + p.name}>
-            {SOUNDS.map((snd) => {
-              const on = (p.sound ?? 'grelot') === snd.id;
-              return (
-                <button key={snd.id} type="button" className={'pill' + (on ? ' on' : '')} aria-pressed={on} onClick={() => { update((s) => setPerson(s, p.id, { sound: snd.id })); playSound(snd.id, true); }}>
-                  {snd.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ))}
+      <h3>Le foyer</h3>
+      <div className="card col">
+        <Field label="Nom">
+          <input className="input" aria-label="Nom du foyer" value={state.home.name} onChange={(e) => update((s) => setHome(s, { name: e.target.value }))} />
+        </Field>
+        <Choice<HomeKind>
+          label="Type de foyer"
+          value={state.home.kind}
+          onChange={(kind) => update((s) => setHome(s, { kind }))}
+          options={HOME_KINDS.map((k) => ({ value: k.id, label: k.label }))}
+        />
+      </div>
+
+      <h3>{people.length === 1 ? 'Vous' : 'Les personnes'}</h3>
+      {!online && people.length > 1 ? (
+        <Field label="Qui utilise cet appareil ?" hint="Ses tâches cochées seront à son nom, et c'est lui qui dit merci.">
+          <select className="input" value={me ?? ''} onChange={(e) => setDeviceMe(e.target.value || null, scope)}>
+            <option value="">Personne en particulier</option>
+            {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </Field>
+      ) : null}
+      {people.map((p) => {
+        const hasAccount = claimed.includes(p.id);
+        const editable = !online || p.id === me || !hasAccount;
+        return (
+          <PersonCard key={p.id} p={p} editable={editable} removable={people.length > 1 && !hasAccount && p.id !== me} />
+        );
+      })}
+      <form className="roomedit" onSubmit={(e) => { e.preventDefault(); update((s) => addPerson(s, newPerson, uid(), today)); setNewPerson(''); }}>
+        <input className="input" aria-label="Nouvelle personne" placeholder="Ajouter une personne" value={newPerson} onChange={(e) => setNewPerson(e.target.value)} />
+        <button type="submit" className="sq" aria-label="Ajouter la personne">+</button>
+      </form>
+      {online ? <span className="hint">Une personne ajoutée ici peut ensuite rejoindre le foyer avec le code, ou rester sans compte.</span> : null}
       <SoundPrefsPanel />
 
       <h3>Règles de répartition</h3>
@@ -864,7 +811,7 @@ export function SettingsSheet({ state, today, close }: { state: AppState; today:
       ) : (
         <div className="col">
           <span className="sub">
-            {confirm === 'seed' ? "Remplacer les tâches et l'historique par l'exemple de départ ?" : "Effacer toutes les tâches et tout l'historique ?"} Les prénoms sont conservés.
+            {confirm === 'seed' ? "Remplacer les tâches et l'historique par l'exemple de départ ?" : "Effacer toutes les tâches et tout l'historique ?"} Les personnes sont conservées.
           </span>
           <div className="grid2">
             <button type="button" className="btn danger" onClick={() => reset(confirm)}>Confirmer</button>

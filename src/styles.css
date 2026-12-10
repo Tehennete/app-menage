@@ -229,7 +229,7 @@ h2.paw-title::before { content: ''; width: 14px; height: 10px; background: var(-
 .avatar-opt.on { border-color: var(--accent); background: #3a3352; }
 
 /* Code d'invitation */
-.invite { border-color: var(--accent); align-items: center; text-align: center; }
+.invite { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px; border: 2px dashed var(--accent); text-align: center; }
 .invite-code { font-size: 30px; letter-spacing: 4px; color: var(--accent); user-select: all; }
 .input.code { font-family: var(--pixel); text-transform: uppercase; letter-spacing: 2px; }
 .me-tag { font-family: var(--body); font-size: 11px; color: var(--muted); margin-left: 4px; }
@@ -281,3 +281,11 @@ span.thanks { cursor: default; }
 .gauge-name { display: flex; flex-direction: column; }
 .gauge-sub { font-size: 11px; color: #8d86ab; }
 .readonly-note { font-size: 12px; color: var(--muted); }
+.btn.picked { border-color: var(--accent); background: #3a3352; }
+.takes { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; }
+
+/* Écran d'accueil */
+.kindcard { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; }
+.kindcard .cats { min-width: 92px; }
+.kind-name { font-size: 18px; }

@@ -1,4 +1,4 @@
-import type { Absence, AppState, Caps, Chrono, LogEntry, Person, Room, Rules, Swap, Task } from '../engine/types';
+import type { Absence, AppState, Caps, Chrono, Home, LogEntry, Person, Room, Rules, Swap, Task } from '../engine/types';
 
 /**
  * Pour la synchronisation, l'état de l'app est découpé en petites entités indépendantes
@@ -10,12 +10,14 @@ export type EntityMap = Map<string, unknown>;
 interface Meta {
   createdOn: string;
   roomOrder: string[];
+  personOrder?: string[];
 }
 
 export function toEntities(s: AppState): EntityMap {
   const m: EntityMap = new Map();
-  const meta: Meta = { createdOn: s.createdOn, roomOrder: s.rooms.map((r) => r.id) };
+  const meta: Meta = { createdOn: s.createdOn, roomOrder: s.rooms.map((r) => r.id), personOrder: s.people.map((p) => p.id) };
   m.set('meta', meta);
+  m.set('home', s.home);
   for (const p of s.people) m.set('person:' + p.id, p);
   for (const r of s.rooms) m.set('room:' + r.id, r);
   for (const t of s.tasks) m.set('task:' + t.id, t);
@@ -34,6 +36,7 @@ export function toEntities(s: AppState): EntityMap {
 export function fromEntities(m: EntityMap, base: AppState): AppState {
   const meta = (m.get('meta') as Meta | undefined) ?? { createdOn: base.createdOn, roomOrder: [] };
   const rooms: Room[] = [];
+  const people: Person[] = [];
   const tasks: Task[] = [];
   const log: LogEntry[] = [];
   const weekCaps: Record<string, Caps> = {};
@@ -42,6 +45,7 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
   for (const [key, data] of m) {
     if (key.startsWith('absence:')) absences.push(data as Absence);
     else if (key.startsWith('swap:')) swaps.push(data as Swap);
+    else if (key.startsWith('person:')) people.push(data as Person);
     else if (key.startsWith('room:')) rooms.push(data as Room);
     else if (key.startsWith('task:')) tasks.push(data as Task);
     else if (key.startsWith('log:')) log.push(data as LogEntry);
@@ -51,11 +55,13 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
   rooms.sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999) || a.name.localeCompare(b.name));
   tasks.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
   log.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
-  const people = base.people.map((p) => (m.get('person:' + p.id) as Person | undefined) ?? p);
+  const porder = new Map((meta.personOrder ?? []).map((id, i) => [id, i]));
+  people.sort((a, b) => (porder.get(a.id) ?? 999) - (porder.get(b.id) ?? 999) || (a.id < b.id ? -1 : 1));
   return {
     version: 1,
     createdOn: meta.createdOn,
-    people,
+    home: (m.get('home') as Home | undefined) ?? base.home,
+    people: people.length ? people : base.people,
     rooms,
     tasks,
     log,

@@ -4,7 +4,7 @@ import { type LogIndex, isAbsent, typicalWeekNeed, weekNeed, weekOneOffs } from 
 import { addAbsence, removeAbsence, setCap } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, addDays, formatShort, monday, weekday } from '../engine/dates';
 import { update } from '../store';
-import { Avatar, Field, Stepper, personOf, pts } from './common';
+import { Avatar, Field, Stepper, peopleOf, personOf, pts } from './common';
 import { Icon, furColor } from './sprites';
 
 interface Props {
@@ -17,17 +17,17 @@ export function Week({ state, today, idx }: Props) {
   const need = useMemo(() => weekNeed(state, today, idx), [state, today, idx]);
   const [day, setDay] = useState(weekday(today));
   const ws = monday(today);
-  const total = (p: PersonId) => state.caps[p].reduce((a, b) => a + b, 0);
-  const [p1, p2] = state.people;
-  const t1 = total('p1');
-  const t2 = total('p2');
+  const people = peopleOf(state);
+  const cap = (p: PersonId, d: number) => state.caps[p]?.[d] ?? 0;
+  const total = (p: PersonId) => (state.caps[p] ?? []).reduce((a, b) => a + b, 0);
+  const sumCaps = people.reduce((a, p) => a + total(p.id), 0);
   const needTotal = useMemo(() => typicalWeekNeed(state), [state]);
-  const rest = needTotal - t1 - t2;
-  const scale = Math.max(needTotal, t1 + t2, 1);
+  const rest = needTotal - sumCaps;
+  const scale = Math.max(needTotal, sumCaps, 1);
   const statusColor = rest > 0 ? 'var(--urgent)' : 'var(--ok)';
   const statusText = rest > 0 ? `Il manque ${rest} pts pour tout couvrir.` : rest < 0 ? `Tout est couvert, avec ${-rest} pts de marge.` : 'Tout est couvert.';
   const oneOffs = weekOneOffs(state, today);
-  const extra = state.people.filter((p) => oneOffs[p.id] > 0);
+  const extra = people.filter((p) => (oneOffs[p.id] ?? 0) > 0);
 
   return (
     <div className="screen">
@@ -44,11 +44,10 @@ export function Week({ state, today, idx }: Props) {
           <span className="px big accent with-icon"><Icon name="paw" size={22} />{needTotal} pts</span>
         </div>
         <div className="bar split" style={{ height: 14 }}>
-          <div style={{ width: (t1 / scale) * 100 + '%', background: furColor(p1.fur) }} />
-          <div style={{ width: (t2 / scale) * 100 + '%', background: furColor(p2.fur) }} />
+          {people.map((p) => <div key={p.id} style={{ width: (total(p.id) / scale) * 100 + '%', background: furColor(p.fur) }} />)}
         </div>
-        <div className="grid3">
-          {[p1, p2].map((p) => (
+        <div className="takes">
+          {people.map((p) => (
             <div className="col tight" key={p.id}>
               <span className="sub with-icon"><Avatar person={p} size={16} />{p.name}</span>
               <span className="px mid" style={{ color: furColor(p.fur) }}>{total(p.id)}</span>
@@ -63,7 +62,7 @@ export function Week({ state, today, idx }: Props) {
       </section>
 
       <section className="col">
-        <h2 className="paw-title">Ce que chacun prend, jour par jour</h2>
+        <h2 className="paw-title">{people.length === 1 ? 'Ce que vous prenez, jour par jour' : 'Ce que chacun prend, jour par jour'}</h2>
         <div className="grid7">
           {DAY_LETTERS.map((letter, i) => (
             <button
@@ -71,17 +70,18 @@ export function Week({ state, today, idx }: Props) {
               key={i}
               className={'daycell' + (i === day ? ' sel' : '')}
               aria-pressed={i === day}
-              aria-label={`${DAY_NAMES[i]} : besoin ${Math.round(need.perDay[i])}, ${p1.name} ${state.caps.p1[i]}, ${p2.name} ${state.caps.p2[i]}`}
+              aria-label={`${DAY_NAMES[i]} : besoin ${Math.round(need.perDay[i])}, ` + people.map((p) => `${p.name} ${cap(p.id, i)}`).join(', ')}
               onClick={() => setDay(i)}
             >
               <span className="px day-letter">{letter}</span>
               <span className="day-need">{Math.round(need.perDay[i])}</span>
-              <span className="px" style={{ color: furColor(p1.fur) }}>{isAbsent(state, 'p1', addDays(ws, i)) ? 'abs' : state.caps.p1[i]}</span>
-              <span className="px" style={{ color: furColor(p2.fur) }}>{isAbsent(state, 'p2', addDays(ws, i)) ? 'abs' : state.caps.p2[i]}</span>
+              {people.map((p) => (
+                <span key={p.id} className="px" style={{ color: furColor(p.fur) }}>{isAbsent(state, p.id, addDays(ws, i)) ? 'abs' : cap(p.id, i)}</span>
+              ))}
             </button>
           ))}
         </div>
-        <span className="sub">Sous chaque jour : le besoin estimé cette semaine (retards compris), puis les points que prend chacun.</span>
+        <span className="sub">Sous chaque jour : le besoin estimé cette semaine (retards compris), puis les points {people.length === 1 ? 'que vous prenez' : 'que prend chacun'}.</span>
       </section>
 
       <section className="card col">
@@ -89,13 +89,13 @@ export function Week({ state, today, idx }: Props) {
           <h2 className="light">{DAY_NAMES[day]}</h2>
           <span className="sub">Besoin : {Math.round(need.perDay[day])} pts</span>
         </div>
-        {[p1, p2].map((p) => (
+        {people.map((p) => (
           <div className="caprow" key={p.id}>
             <Avatar person={p} size={28} />
             <span className="grow">{p.name}</span>
             <Stepper
-              value={state.caps[p.id][day]}
-              label={state.caps[p.id][day] + ' pts'}
+              value={cap(p.id, day)}
+              label={cap(p.id, day) + ' pts'}
               color={furColor(p.fur)}
               onChange={(v) => update((s) => setCap(s, p.id, day, v, today))}
             />
@@ -103,9 +103,9 @@ export function Week({ state, today, idx }: Props) {
         ))}
       </section>
 
-      <Absences state={state} today={today} />
+      {people.length > 1 ? <Absences state={state} today={today} /> : null}
 
-      {extra.length ? (
+      {extra.length && people.length > 1 ? (
         <p className="note">
           Imprévus de la semaine : {extra.map((p) => `${p.name} +${pts(oneOffs[p.id])} pts`).join(', ')}. Les tâches en attribution automatique des jours suivants en tiennent compte.
         </p>
@@ -116,14 +116,15 @@ export function Week({ state, today, idx }: Props) {
 
 /** Mode absence : les tâches de la personne absente passent à l'autre pendant ces jours-là. */
 function Absences({ state, today }: { state: AppState; today: ISODate }) {
-  const [who, setWho] = useState<PersonId>('p1');
+  const people = peopleOf(state);
+  const [who, setWho] = useState<PersonId>(people[0]?.id ?? '');
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(addDays(today, 2));
   const list = state.absences.filter((a) => a.to >= today);
   return (
     <section className="col">
       <h2 className="paw-title">Absences</h2>
-      <span className="sub">Pendant une absence, toutes les tâches passent à l'autre, et ces jours-là ne comptent pas pour les médailles.</span>
+      <span className="sub">Pendant une absence, les tâches passent {people.length === 2 ? "à l'autre" : 'aux autres'}, et ces jours-là ne comptent pas pour les médailles.</span>
       {list.map((a) => {
         const p = personOf(state, a.person);
         return (
@@ -140,8 +141,8 @@ function Absences({ state, today }: { state: AppState; today: ISODate }) {
         );
       })}
       <div className="card col">
-        <div className="grid2">
-          {state.people.map((p) => (
+        <div className="choice">
+          {people.map((p) => (
             <button key={p.id} type="button" className={'pill' + (who === p.id ? ' on' : '')} aria-pressed={who === p.id} onClick={() => setWho(p.id)}>
               {p.name}
             </button>

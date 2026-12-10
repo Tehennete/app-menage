@@ -17,31 +17,44 @@ Pour installer l'app sur un téléphone, le contenu de `dist/` doit être servi 
 HTTPS par un hébergeur (GitHub Pages, Cloudflare Pages, Netlify...). Les chemins
 sont relatifs, donc n'importe quel sous-dossier convient.
 
+## Pour qui
+
+Au premier lancement, l'app demande le genre de foyer : seul, en couple, en colocation
+ou en famille, puis les prénoms et les animaux éventuels. Elle prépare des pièces et des
+tâches courantes adaptées, toutes modifiables, ou un foyer vide. Il n'y a aucune donnée
+personnelle par défaut.
+
+- **Seul** : la médaille se gagne en tenant au moins 80 % de ce qu'on avait prévu.
+- **À plusieurs** : la répartition, l'alternance (chacun son tour), les échanges, les merci
+  et les médailles fonctionnent quel que soit le nombre de personnes.
+
 ## Synchronisation (Supabase)
 
-L'app garde toujours ses données sur l'appareil, ce qui permet de s'en servir hors
-ligne. Elle les synchronise en plus entre vos appareils grâce à Supabase.
+L'app garde toujours ses données sur l'appareil, ce qui permet de s'en servir hors ligne,
+et sans compte. Avec un compte, elle les synchronise entre les appareils.
 
-Chacun a son propre compte. Le premier crée le foyer et reçoit un code
-d'invitation ; le second crée son compte et rejoint le foyer avec ce code. Le foyer
-est alors complet : le code ne sert plus, et personne d'autre ne peut entrer.
-Les données appartiennent au foyer, et seuls ses deux membres y ont accès.
+- Chaque personne peut avoir son compte ou non (un petit enfant, par exemple, est géré
+  par les autres). On ne modifie que son propre prénom, chat et son, ainsi que ceux des
+  personnes sans compte.
+- Un foyer se met en ligne depuis les réglages ; il reçoit un code. Les autres le rejoignent
+  avec ce code : ils voient le nom du foyer et ses personnes, et choisissent qui ils sont
+  (ou s'ajoutent).
+- Un compte peut faire partie de plusieurs foyers (un enfant entre deux maisons, par
+  exemple). Chaque foyer ne voit que ses propres membres et ses propres données.
 
 Mise en place, une seule fois :
 
-1. Dans Supabase, **SQL Editor** : coller le contenu de `supabase/schema.sql` et
-   cliquer sur Run. Le script peut être relancé sans risque.
-2. L'adresse du projet et sa clé publique sont dans le fichier `.env`. Cette clé est
-   faite pour être publique : la sécurité repose sur les règles de la base. Ne jamais
-   y mettre la clé secrète.
-3. Dans Supabase, Authentication > URL Configuration : mettre l'adresse de l'app en
-   ligne dans "Site URL", pour que le lien de confirmation reçu par e-mail ramène au
-   bon endroit.
-4. Dans l'app : Réglages > Synchronisation > Créer mon compte, puis Créer le foyer.
-   L'autre fait de même sur son appareil, mais choisit Rejoindre un foyer.
+1. Dans Supabase, **SQL Editor** : coller le contenu de `supabase/schema.sql` et cliquer
+   sur Run. Le script peut être relancé sans risque, et il garde les données des versions
+   précédentes.
+2. L'adresse du projet et sa clé publique sont dans le fichier `.env`. Cette clé est faite
+   pour être publique : la sécurité repose sur les règles de la base. Ne jamais y mettre la
+   clé secrète.
+3. Dans Supabase, Authentication > URL Configuration : mettre l'adresse de l'app en ligne
+   dans "Site URL", pour que le lien de confirmation reçu par e-mail ramène au bon endroit.
 
-Le fichier `supabase/schema.test.ts` vérifie ces règles sur un vrai Postgres en
-mémoire (trois comptes, accès refusés, foyer complet...).
+Le fichier `supabase/schema.test.ts` vérifie ces règles sur un vrai Postgres en mémoire :
+aperçu par code, choix de la personne, foyers séparés, accès refusés, passage de la version 2.
 
 ## Mettre en ligne (GitHub Pages)
 
@@ -60,6 +73,7 @@ l'icône d'installation dans la barre d'adresse de Chrome ou d'Edge.
   - `actions.ts` : toutes les modifications de données (cocher, créer une tâche...)
   - `dates.ts`, `types.ts`
 - `src/store.ts` : stockage des données sur l'appareil
+- `src/ui/Onboarding.tsx` : l'écran d'accueil ; `src/ui/Account.tsx` : comptes et foyers
 - `src/sync/` : la synchronisation
   - `core.ts` : quoi envoyer, comment intégrer ce qui arrive (la modification la plus récente l'emporte)
   - `session.ts` : la synchronisation d'un appareil avec un compte

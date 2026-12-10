@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, ISODate, LogEntry, PersonId } from '../engine/types';
-import { type LogIndex, type PlanRow, absenceOn, cycleShort, dayPlan, lastEntry, other, roomsState, sinceLabel } from '../engine/engine';
-import { answerSwap, cancelSwap, checkTask, removeEntry, stopChrono, toggleThanks } from '../engine/actions';
+import { type LogIndex, type PlanRow, absenceOn, cycleShort, dayPlan, lastEntry, roomsState, sinceLabel } from '../engine/engine';
+import { answerSwap, cancelSwap, checkTask, removeEntry, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
-import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, personOf, pts } from './common';
+import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, namesOf, peopleOf, personOf, pts } from './common';
 import { Cat, Icon, furColor, moodOf } from './sprites';
-import { useSyncStatus } from '../sync/manager';
+import { useMe } from '../sync/manager';
 import { playSound } from './sounds';
 
 interface Props {
@@ -60,7 +60,8 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
   const overall = useMemo(() => roomsState(state, today, idx), [state, today, idx]);
   const chrono = state.chrono;
   const now = useNow(!!chrono);
-  const me = useSyncStatus().me;
+  const me = useMe();
+  const people = peopleOf(state);
   const chronoTask = chrono ? state.tasks.find((t) => t.id === chrono.taskId) : null;
   const roomName = (id: string | null) => (id ? state.rooms.find((r) => r.id === id)?.name ?? 'Pièce supprimée' : 'Global');
 
@@ -123,13 +124,14 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
   const swaps = state.swaps.filter((s) => s.date === today && s.status === 'pending');
 
   /* Absences en cours */
-  const away = state.people.map((p) => ({ p, a: absenceOn(state, p.id, today) })).filter((x) => x.a);
+  const away = people.map((p) => ({ p, a: absenceOn(state, p.id, today) })).filter((x) => x.a);
 
   /* Merci reçus depuis trois jours, pas encore vus sur cet appareil */
   const [seen, setSeen] = useState<string[]>(loadSeen);
   const thanks = me
-    ? state.log.filter((e) => e.thankedAt && e.by.length === 1 && e.by[0] === me && e.date >= addDays(today, -3) && !seen.includes(e.id))
+    ? state.log.filter((e) => e.by.includes(me) && thanksOf(e).some((p) => p !== me) && e.date >= addDays(today, -3) && !seen.includes(e.id))
     : [];
+  const thankers = [...new Set(thanks.flatMap((e) => thanksOf(e)).filter((p) => p !== me))];
   const dismissThanks = () => {
     const next = [...seen, ...thanks.map((e) => e.id)].slice(-200);
     setSeen(next);
@@ -147,7 +149,7 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
       {rain ? <Rain /> : null}
       <header className="head">
         <div className="head-text">
-          <span className="sub">{formatLong(today)}</span>
+          <span className="sub">{formatLong(today)} · {state.home.name}</span>
           <h1>Aujourd'hui</h1>
         </div>
         <div className="head-actions">
@@ -161,9 +163,9 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
       </header>
 
       <section className="card sumgrid">
-        {state.people.map((p) => {
-          const done = plan.done[p.id];
-          const planned = plan.planned[p.id];
+        {people.map((p) => {
+          const done = plan.done[p.id] ?? 0;
+          const planned = plan.planned[p.id] ?? 0;
           return (
             <div className="sumrow" key={p.id}>
               <Avatar person={p} size={28} />
@@ -179,7 +181,7 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
         <section className="card thanks-card" role="status">
           <span className="heart-icon"><Icon name="heart" size={22} /></span>
           <div className="col tight grow">
-            <span className="px">{personOf(state, other(me!)).name} vous dit merci</span>
+            <span className="px">{namesOf(state, thankers)} vous {thankers.length > 1 ? 'disent' : 'dit'} merci</span>
             <span className="sub">Pour : {[...new Set(thanks.map((e) => e.name))].join(', ')}</span>
           </div>
           <button type="button" className="sq small" aria-label="Masquer" onClick={dismissThanks}><Icon name="close" size={12} /></button>
@@ -188,7 +190,7 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
 
       {away.map(({ p, a }) => (
         <p className="note" key={p.id}>
-          {p.name} n'est pas là jusqu'au {formatShort(a!.to)} : ses tâches passent à {personOf(state, other(p.id)).name}.
+          {p.name} n'est pas là jusqu'au {formatShort(a!.to)} : ses tâches passent {people.length === 2 ? 'à ' + people.find((x) => x.id !== p.id)!.name : 'aux autres'}.
         </p>
       ))}
 
@@ -198,12 +200,14 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
         const from = personOf(state, sw.from);
         const to = personOf(state, sw.to);
         const mine = me === sw.from;
+        const forMe = me === sw.to;
+        const canAnswer = !me || forMe;
         return (
           <section className="card swap-card" key={sw.id}>
             <div className="with-icon">
               <Avatar person={from} size={24} />
               <span className="grow">
-                {mine ? `Proposé à ${to.name} : ` : `${from.name} ${me ? 'vous' : 'à ' + to.name} propose : `}
+                {mine ? `Proposé à ${to.name} : ` : `${from.name} ${forMe ? 'vous' : 'à ' + to.name} propose : `}
                 <b>{task.name}</b>
               </span>
             </div>
@@ -212,6 +216,8 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
                 <span className="sub">En attente de sa réponse.</span>
                 <button type="button" className="btn small" onClick={() => update((s) => cancelSwap(s, sw.id))}>Annuler</button>
               </div>
+            ) : !canAnswer ? (
+              <span className="sub">En attente de la réponse de {to.name}.</span>
             ) : (
               <div className="grid2">
                 <button type="button" className="btn ok" onClick={() => update((s) => answerSwap(s, sw.id, true, Date.now()))}>Je la prends</button>
@@ -242,7 +248,7 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
           <div className="filters">
             <select className="input small" aria-label="Filtrer par personne" value={who} onChange={(e) => setWho(e.target.value as 'all' | PersonId)}>
               <option value="all">Tous</option>
-              {state.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
             <select className="input small" aria-label="Filtrer par pièce" value={room} onChange={(e) => setRoom(e.target.value)}>
               <option value="all">Pièces</option>
@@ -264,10 +270,10 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
         ) : null}
         {allDone && !filtered ? (
           <div className="card cat-scene done-card" role="status">
-            <Cats state={state} ids={['p1', 'p2']} size={36} />
+            <Cats state={state} ids={people.slice(0, 4).map((p) => p.id)} size={36} />
             <div className="col tight grow">
               <span className="px">Tout est fait pour aujourd'hui !</span>
-              <span className="sub">Les chats sont fiers de vous.</span>
+              <span className="sub">{people.length === 1 ? 'Le chat est fier de vous.' : 'Les chats sont fiers de vous.'}</span>
             </div>
           </div>
         ) : null}
@@ -338,26 +344,26 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
   );
 }
 
-/** Bouton merci, pour une tâche faite par l'autre. */
+/** Bouton merci, pour une tâche faite par quelqu'un d'autre. */
 export function ThanksButton({ state, entry, me }: { state: AppState; entry: LogEntry; me: PersonId | null }) {
-  if (entry.by.length !== 1) return null; // faite à deux : pas de merci
-  const doer = entry.by[0];
-  if (me && me === doer) {
-    // Sur l'appareil de celui qui l'a faite : on montre seulement le cœur reçu
-    return entry.thankedAt ? (
-      <span className="thanks on" title={`${personOf(state, other(doer)).name} vous dit merci`}><Icon name="heart" size={14} label="Merci reçu" /></span>
+  if (!me) return null; // on ne sait pas qui dit merci sur cet appareil
+  const from = thanksOf(entry).filter((p) => !entry.by.includes(p));
+  if (entry.by.includes(me)) {
+    // Sur l'appareil de celui qui l'a faite : on montre seulement les cœurs reçus
+    return from.length ? (
+      <span className="thanks on" title={`${namesOf(state, from)} : merci`}><Icon name="heart" size={14} label={'Merci de ' + namesOf(state, from)} /></span>
     ) : null;
   }
-  const on = !!entry.thankedAt;
+  const on = thanksOf(entry).includes(me);
   return (
     <button
       type="button"
       className={'thanks' + (on ? ' on' : '')}
       aria-pressed={on}
-      aria-label={(on ? 'Retirer le merci à ' : 'Dire merci à ') + personOf(state, doer).name + ' pour : ' + entry.name}
+      aria-label={(on ? 'Retirer le merci à ' : 'Dire merci à ') + namesOf(state, entry.by) + ' pour : ' + entry.name}
       onClick={() => {
         if (!on) playSound('ronron');
-        update((s) => toggleThanks(s, entry.id, Date.now()));
+        update((s) => toggleThanks(s, entry.id, me, Date.now()));
       }}
     >
       <Icon name="heart" size={14} />

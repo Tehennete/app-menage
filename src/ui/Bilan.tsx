@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import type { AppState, ISODate } from '../engine/types';
-import { type PeriodKind, PERIODS, keptPct, medals } from '../engine/engine';
+import { type PeriodKind, PERIODS, SOLO_TARGET, keptPct, medals } from '../engine/engine';
 import { removeEntry } from '../engine/actions';
 import { formatRelative } from '../engine/dates';
 import { update } from '../store';
-import { Cats, personOf, pts } from './common';
+import { Cats, peopleOf, personOf, pts } from './common';
 import { ThanksButton } from './Today';
-import { useSyncStatus } from '../sync/manager';
+import { useMe } from '../sync/manager';
 import { Icon, Medal, furColor } from './sprites';
 
 const LABEL: Record<PeriodKind, string> = { week: 'Semaine', month: 'Mois', year: 'Année' };
@@ -16,12 +16,14 @@ export function Bilan({ state, today }: { state: AppState; today: ISODate }) {
   const [period, setPeriod] = useState<PeriodKind>('week');
   const [shown, setShown] = useState(15);
   const cur = m.current[period].stats;
-  const [p1, p2] = state.people;
-  const totalDone = cur.p1.done + cur.p2.done;
-  const pct1 = totalDone ? Math.round((cur.p1.done / totalDone) * 100) : 50;
+  const people = peopleOf(state);
+  const solo = people.length === 1;
+  const done = (id: string) => cur[id]?.done ?? 0;
+  const totalDone = people.reduce((a, p) => a + done(p.id), 0);
+  const pct = (id: string) => (totalDone ? Math.round((done(id) / totalDone) * 100) : 0);
   const history = useMemo(() => state.log.filter((e) => !e.coveredBy).sort((a, b) => b.at - a.at), [state.log]);
-  const won = m.tally.p1 + m.tally.p2 > 0;
-  const me = useSyncStatus().me;
+  const won = people.some((p) => (m.tally[p.id] ?? 0) > 0);
+  const me = useMe();
 
   return (
     <div className="screen">
@@ -43,9 +45,11 @@ export function Bilan({ state, today }: { state: AppState; today: ISODate }) {
       <div className="grid3">
         {PERIODS.map((k) => {
           const r = m.current[k];
-          const scores = r.leaders.length
-            ? [keptPct(r.stats.p1), keptPct(r.stats.p2)].filter((x): x is number => x !== null).sort((a, b) => b - a).map((x) => x + ' %').join(' à ')
-            : 'Pas encore de points';
+          const best = r.leaders.length ? keptPct(r.stats[r.leaders[0]]) : null;
+          const mine = solo ? keptPct(r.stats[people[0].id] ?? { done: 0, planned: 0, kept: null }) : null;
+          const scores = solo
+            ? mine === null ? 'Rien de prévu' : `${mine} % tenu`
+            : r.leaders.length && best !== null ? `${best} % tenu` : 'Pas encore de points';
           return (
             <div key={k} className={'card medalcard' + (k === period ? ' sel' : '')}>
               <span className="px muted">{LABEL[k]}</span>
@@ -53,10 +57,10 @@ export function Bilan({ state, today }: { state: AppState; today: ISODate }) {
               {r.leaders.length ? (
                 <span className="px with-icon">
                   <Cats state={state} ids={r.leaders} size={18} />
-                  {r.leaders.length === 1 ? personOf(state, r.leaders[0]).name : 'Égalité'}
+                  {solo ? 'Gagnée' : r.leaders.length === 1 ? personOf(state, r.leaders[0]).name : 'Égalité'}
                 </span>
               ) : (
-                <span className="px muted">En attente</span>
+                <span className="px muted">{solo ? 'À gagner' : 'En attente'}</span>
               )}
               <span className="sub center">{scores}</span>
             </div>
@@ -64,28 +68,34 @@ export function Bilan({ state, today }: { state: AppState; today: ISODate }) {
         })}
       </div>
       <p className="sub">
-        En tête sur la période en cours. La médaille va à celui qui a tenu la plus grande part de ce qu'il avait prévu, et à chacun en cas d'égalité.
+        {solo
+          ? `Période en cours. La médaille se gagne en tenant au moins ${Math.round(SOLO_TARGET * 100)} % de ce que vous aviez prévu.`
+          : "En tête sur la période en cours. La médaille va à celui qui a tenu la plus grande part de ce qu'il avait prévu, et à chacun en cas d'égalité."}
       </p>
 
       {won ? (
         <div className="tally">
           <Icon name="paw" size={22} />
-          <span>Médailles gagnées : {p1.name} {m.tally.p1}, {p2.name} {m.tally.p2}</span>
+          <span>Médailles gagnées : {solo ? m.tally[people[0].id] ?? 0 : people.map((p) => `${p.name} ${m.tally[p.id] ?? 0}`).join(', ')}</span>
         </div>
       ) : null}
 
       <section className="card col">
-        <span className="sub">Équilibre des points réalisés ({LABEL[period].toLowerCase()})</span>
-        <div className="bar split" style={{ height: 14 }}>
-          <div style={{ width: (totalDone ? pct1 : 0) + '%', background: furColor(p1.fur) }} />
-          <div style={{ width: (totalDone ? 100 - pct1 : 0) + '%', background: furColor(p2.fur) }} />
-        </div>
-        <div className="spread wrap px">
-          <span style={{ color: furColor(p1.fur) }}>{p1.name} {pts(cur.p1.done)} ({totalDone ? pct1 : 0} %)</span>
-          <span style={{ color: furColor(p2.fur) }}>{p2.name} {pts(cur.p2.done)} ({totalDone ? 100 - pct1 : 0} %)</span>
+        <span className="sub">{solo ? 'Points réalisés' : 'Équilibre des points réalisés'} ({LABEL[period].toLowerCase()})</span>
+        {!solo ? (
+          <div className="bar split" style={{ height: 14 }}>
+            {people.map((p) => <div key={p.id} style={{ width: pct(p.id) + '%', background: furColor(p.fur) }} />)}
+          </div>
+        ) : null}
+        <div className="legend px">
+          {people.map((p) => (
+            <span key={p.id} style={{ color: furColor(p.fur) }}>
+              {p.name} {pts(done(p.id))}{solo ? ' pts' : ` (${pct(p.id)} %)`}
+            </span>
+          ))}
         </div>
         <span className="sub">
-          Prévu sur la période : {p1.name} {pts(cur.p1.planned)} pts, {p2.name} {pts(cur.p2.planned)} pts.
+          Prévu sur la période : {people.map((p) => `${solo ? '' : p.name + ' '}${pts(cur[p.id]?.planned ?? 0)} pts`).join(', ')}.
         </span>
       </section>
 

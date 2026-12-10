@@ -1,99 +1,95 @@
 import { useSyncExternalStore } from 'react';
-import type { PersonId } from '../engine/types';
-import { applyExternal, getState, setChangeListener } from '../store';
+import type { AppState, HomeKind, PersonId } from '../engine/types';
+import { addPerson } from '../engine/actions';
+import { todayISO } from '../engine/dates';
+import {
+  LOCAL, type Scope, applyExternal, copyScope, getDeviceMe, getScope, getState, isReady, peekScope, setChangeListener, setScope, update,
+  useStoreInfo,
+} from '../store';
 import { type SyncMeta, markChanges } from './core';
 import { toEntities } from './entities';
-import { type Membership, createHousehold, fetchMembership, joinHousehold, supabase, supabaseTransport } from './client';
+import {
+  type HouseholdPeek, type Membership, createHousehold, fetchMemberships, joinHousehold, leaveHousehold, peekHousehold, renameHousehold,
+  renewInviteCode, supabase, supabaseTransport,
+} from './client';
 import { SyncSession } from './session';
 
 /**
- * Fait le lien entre l'app, le compte connecté, son foyer et la session de synchronisation.
- * Chacun a son compte ; les données appartiennent au foyer qui réunit les deux comptes.
+ * Fait le lien entre l'app, le compte connecté, ses foyers et la synchronisation du foyer ouvert.
+ * Un compte peut faire partie de plusieurs foyers ; les données de chacun restent séparées.
  */
 
-export type SyncPhase = 'off' | 'signed-out' | 'loading' | 'no-household' | 'syncing' | 'choose' | 'ok' | 'offline' | 'error';
+export type SyncPhase = 'off' | 'signed-out' | 'loading' | 'local' | 'syncing' | 'choose' | 'ok' | 'offline' | 'error';
 
 export interface SyncStatus {
   phase: SyncPhase;
   email: string | null;
-  /** Qui est le compte connecté dans l'app, une fois dans un foyer. */
-  me: PersonId | null;
-  inviteCode: string | null;
-  /** Les deux comptes ont-ils rejoint le foyer ? */
-  complete: boolean;
+  /** Foyers du compte connecté. */
+  households: Membership[];
+  /** Foyer ouvert, s'il est en ligne. */
+  current: Membership | null;
   /** Modifications pas encore envoyées. */
   pending: number;
   lastSync: number | null;
   error: string;
 }
 
-const META_KEY = 'menage.sync.v1';
-const ME_KEY = 'menage.me.v1';
+const LEGACY_META = 'menage.sync.v1';
+const metaKey = (hid: string) => 'menage.sync.v2:' + hid;
 const RETRY_MS = 30000;
 
-const loadMe = (): PersonId | null => {
+const readJSON = <T,>(key: string): T | null => {
   try {
-    const v = localStorage.getItem(ME_KEY);
-    return v === 'p1' || v === 'p2' ? v : null;
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
   } catch {
     return null;
   }
 };
-
-let status: SyncStatus = {
-  phase: supabase ? 'signed-out' : 'off', email: null, me: null, inviteCode: null, complete: false, pending: 0, lastSync: null, error: '',
-};
-const listeners = new Set<() => void>();
-let session: SyncSession | null = null;
-let uid: string | null = null;
-let email: string | null = null;
-let membership: Membership | null = null;
-let accountError = '';
-let loading = false;
-let pushTimer: ReturnType<typeof setTimeout> | null = null;
-let retryTimer: ReturnType<typeof setTimeout> | null = null;
-
-function loadMeta(): SyncMeta | null {
+const writeJSON = (key: string, value: unknown) => {
   try {
-    const raw = localStorage.getItem(META_KEY);
-    return raw ? (JSON.parse(raw) as SyncMeta) : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveMeta(meta: SyncMeta) {
-  try {
-    localStorage.setItem(META_KEY, JSON.stringify(meta));
+    localStorage.setItem(key, JSON.stringify(value));
   } catch {
     /* sans stockage, la synchro repartira de zéro à la prochaine ouverture */
   }
-}
+};
+
+let status: SyncStatus = { phase: supabase ? 'signed-out' : 'off', email: null, households: [], current: null, pending: 0, lastSync: null, error: '' };
+const listeners = new Set<() => void>();
+let session: SyncSession | null = null;
+let sessionScope: Scope | null = null;
+let uid: string | null = null;
+let email: string | null = null;
+let households: Membership[] | null = null;
+let accountError = '';
+let pushTimer: ReturnType<typeof setTimeout> | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+const currentMembership = (): Membership | null => households?.find((h) => h.householdId === getScope()) ?? null;
 
 function refresh() {
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
   let phase: SyncPhase = supabase ? 'signed-out' : 'off';
   if (uid) {
-    if (loading) phase = 'loading';
-    else if (!membership) phase = accountError ? (offline ? 'offline' : 'error') : 'no-household';
+    if (households === null) phase = accountError ? (offline ? 'offline' : 'error') : 'loading';
+    else if (!currentMembership()) phase = 'local';
     else if (session) phase = session.phase === 'starting' ? 'syncing' : session.phase === 'error' && offline ? 'offline' : session.phase;
+    else phase = 'syncing';
   }
   status = {
     phase,
     email,
-    me: membership?.person ?? (uid ? loadMe() : null),
-    inviteCode: membership?.inviteCode ?? null,
-    complete: membership?.complete ?? false,
+    households: households ?? [],
+    current: currentMembership(),
     pending: session?.pending ?? 0,
     lastSync: session?.lastSync ?? null,
     error: session?.error || accountError,
   };
   listeners.forEach((l) => l());
-  // En cas d'échec, on retente régulièrement
   if ((phase === 'error' || phase === 'offline') && !retryTimer) {
     retryTimer = setTimeout(() => {
       retryTimer = null;
-      void retry();
+      void check();
     }, RETRY_MS);
   }
 }
@@ -106,97 +102,114 @@ function schedulePush() {
   }, 600);
 }
 
-/** Relit le foyer du compte ; démarre la synchronisation s'il en a un. */
-async function loadMembership(): Promise<void> {
+function stopSession() {
+  session?.stop();
+  session = null;
+  sessionScope = null;
+}
+
+/** Ouvre la synchronisation du foyer en ligne `hid` (qui doit être le foyer affiché). */
+async function startSession(hid: string, after?: () => void) {
+  if (!supabase || sessionScope === hid) return;
+  stopSession();
+  sessionScope = hid;
+  session = new SyncSession(
+    {
+      getState,
+      setState: (next: AppState) => applyExternal(next, hid),
+      loadMeta: () => readJSON<SyncMeta>(metaKey(hid)),
+      saveMeta: (m) => writeJSON(metaKey(hid), m),
+      now: () => Date.now(),
+      onChange: refresh,
+    },
+    supabaseTransport(supabase, hid),
+    hid,
+  );
+  refresh();
+  await session.start();
+  after?.();
+  refresh();
+}
+
+/** Relit les foyers du compte, et choisit lequel afficher. */
+async function loadHouseholds(): Promise<void> {
   if (!supabase || !uid) return;
   const forUid = uid;
-  loading = !membership;
-  refresh();
   try {
-    const m = await fetchMembership(supabase, forUid);
-    if (uid !== forUid) return; // déconnecté entre-temps
+    const list = await fetchMemberships(supabase, forUid);
+    if (uid !== forUid) return;
+    households = list;
     accountError = '';
-    const changedHome = m?.householdId !== membership?.householdId;
-    membership = m;
-    if (m) {
-      try {
-        localStorage.setItem(ME_KEY, m.person);
-      } catch {
-        /* rien */
-      }
-    }
-    if (changedHome) {
-      session?.stop();
-      session = null;
-      if (m) {
-        session = new SyncSession(
-          { getState, setState: applyExternal, loadMeta, saveMeta, now: () => Date.now(), onChange: refresh },
-          supabaseTransport(supabase, m.householdId),
-          m.householdId,
-        );
-        loading = false;
-        refresh();
-        await session.start();
-        return;
-      }
-    }
   } catch (e) {
     if (uid === forUid) accountError = String((e as Error)?.message ?? e);
+    refresh();
+    return;
   }
-  loading = false;
+  const ids = households.map((h) => h.householdId);
+  const scope = getScope();
+  // Appareil utilisé avec la version précédente : son foyer local était déjà relié à un foyer en ligne
+  const legacy = readJSON<SyncMeta>(LEGACY_META);
+  if (scope === LOCAL && legacy?.uid && ids.includes(legacy.uid) && !peekScope(legacy.uid)) {
+    copyScope(LOCAL, legacy.uid);
+    writeJSON(metaKey(legacy.uid), legacy);
+    try {
+      localStorage.removeItem(LEGACY_META);
+    } catch {
+      /* rien */
+    }
+    setScope(legacy.uid);
+  } else if (scope !== LOCAL && !ids.includes(scope)) {
+    setScope(LOCAL);
+  } else if (scope === LOCAL && !isReady() && ids.length) {
+    setScope(ids[0]);
+  }
+  const now = getScope();
+  if (now !== LOCAL) await startSession(now);
+  else stopSession();
   refresh();
 }
 
-async function retry() {
-  if (!uid) return;
-  if (!membership) await loadMembership();
-  else await session?.syncNow();
-}
-
-/** Vérifie s'il y a du nouveau : modifications des deux côtés, et arrivée de l'autre compte dans le foyer. */
 async function check() {
   if (!uid) return;
-  if (!membership || !membership.complete) await loadMembership();
+  if (households === null || households.some((h) => h.claimed.length < 2)) await loadHouseholds();
   await session?.syncNow();
 }
 
 async function attach(userId: string | null, userEmail: string | null) {
   if (userId === uid) return; // simple renouvellement de connexion
-  session?.stop();
-  session = null;
-  membership = null;
+  stopSession();
+  households = null;
   accountError = '';
   uid = userId;
   email = userEmail;
-  if (!userId) {
-    try {
-      localStorage.removeItem(ME_KEY);
-    } catch {
-      /* rien */
-    }
-  }
+  if (!userId && getScope() !== LOCAL) setScope(LOCAL);
   refresh();
-  if (userId) await loadMembership();
+  if (userId) await loadHouseholds();
 }
 
 /** À appeler une fois au démarrage de l'app. */
 export function initSync() {
   if (!supabase) return;
-  setChangeListener((prev, next) => {
-    if (session) {
+  setChangeListener((prev, next, scope) => {
+    if (scope === LOCAL) return;
+    if (session && sessionScope === scope) {
       session.localChange(prev, next);
       schedulePush();
-      return;
+    } else {
+      // Foyer en ligne sans session ouverte : on note ce qui change, pour l'envoyer plus tard
+      const meta = readJSON<SyncMeta>(metaKey(scope));
+      if (meta?.uid) writeJSON(metaKey(scope), markChanges(meta, toEntities(prev), toEntities(next), Date.now()));
     }
-    // Pas de session ouverte mais appareil déjà rattaché : on note ce qui change, pour l'envoyer plus tard
-    const meta = loadMeta();
-    if (meta?.uid) saveMeta(markChanges(meta, toEntities(prev), toEntities(next), Date.now()));
+    // Le nom et le type du foyer sont aussi connus du serveur (pour l'aperçu avant de rejoindre)
+    if (supabase && (prev.home.name !== next.home.name || prev.home.kind !== next.home.kind)) {
+      void renameHousehold(supabase, scope, next.home.name, next.home.kind).then(loadHouseholds).catch(() => {});
+    }
   });
   supabase.auth.onAuthStateChange((_event, s) => {
     // Supabase demande de ne pas rappeler sa bibliothèque directement depuis cette fonction
     setTimeout(() => void attach(s?.user.id ?? null, s?.user.email ?? null), 0);
   });
-  window.addEventListener('online', () => void retry());
+  window.addEventListener('online', () => void check());
   window.addEventListener('offline', refresh);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void check();
@@ -218,6 +231,17 @@ export function useSyncStatus(): SyncStatus {
   return useSyncExternalStore(subscribe, () => status);
 }
 
+/** Qui utilise l'app sur cet appareil : la personne du compte connecté, sinon celle choisie sur l'appareil. */
+export function useMe(): PersonId | null {
+  const st = useSyncStatus();
+  const { scope } = useStoreInfo();
+  if (st.current) return st.current.person;
+  const people = getState().people.filter((p) => !p.left);
+  const chosen = getDeviceMe(scope);
+  if (chosen && people.some((p) => p.id === chosen)) return chosen;
+  return people.length === 1 ? people[0].id : null;
+}
+
 export const syncNow = () => void check();
 export const chooseData = (which: 'remote' | 'local') => void session?.choose(which);
 
@@ -231,6 +255,7 @@ const translate = (message: string): string => {
   if (m.includes('fetch') || m.includes('network')) return 'Connexion impossible : vérifiez le réseau.';
   return message;
 };
+const errText = (e: unknown) => translate(String((e as Error)?.message ?? e));
 
 /** Renvoie un message d'erreur, ou une chaîne vide si tout s'est bien passé. */
 export async function signIn(mail: string, password: string): Promise<string> {
@@ -255,26 +280,85 @@ export async function signOut(): Promise<void> {
   await supabase?.auth.signOut();
 }
 
-/** Crée le foyer : le compte connecté est `person` dans l'app. */
-export async function startHousehold(person: PersonId): Promise<string> {
+/**
+ * Met un foyer en ligne : `initial` est son contenu (le foyer affiché, ou un nouveau foyer
+ * préparé par l'écran d'accueil), `person` est qui on y est.
+ */
+export async function publishHousehold(initial: AppState, person: PersonId): Promise<string> {
   if (!supabase) return '';
   try {
-    await createHousehold(supabase, person);
+    const hid = await createHousehold(supabase, person, initial.home.name, initial.home.kind);
+    stopSession();
+    setScope(hid, initial);
+    await loadHouseholds();
+    return '';
   } catch (e) {
-    return translate(String((e as Error)?.message ?? e));
+    return errText(e);
   }
-  await loadMembership();
+}
+
+export async function previewHousehold(code: string): Promise<HouseholdPeek | string> {
+  if (!supabase) return '';
+  try {
+    return await peekHousehold(supabase, code);
+  } catch (e) {
+    return errText(e);
+  }
+}
+
+/** Rejoint un foyer en tant que `person`, ou en tant que nouvelle personne si `newName` est donné. */
+export async function enterHousehold(code: string, person: PersonId, newName?: string): Promise<string> {
+  if (!supabase) return '';
+  try {
+    const hid = await joinHousehold(supabase, code, person);
+    stopSession();
+    setScope(hid);
+    await loadHouseholds();
+    if (newName) {
+      // Une fois les données du foyer arrivées, on s'y ajoute
+      const add = () => update((s) => (s.people.some((p) => p.id === person) ? s : addPerson(s, newName, person, todayISO())));
+      if (isReady()) add();
+      else await startSession(hid, add);
+    }
+    return '';
+  } catch (e) {
+    return errText(e);
+  }
+}
+
+/** Affiche un autre foyer. */
+export async function openHousehold(scope: Scope): Promise<void> {
+  if (scope === getScope()) return;
+  stopSession();
+  setScope(scope);
+  if (scope !== LOCAL) await startSession(scope);
+  refresh();
+}
+
+export async function quitHousehold(hid: string): Promise<string> {
+  if (!supabase) return '';
+  try {
+    await leaveHousehold(supabase, hid);
+  } catch (e) {
+    return errText(e);
+  }
+  if (getScope() === hid) {
+    stopSession();
+    setScope(LOCAL);
+  }
+  await loadHouseholds();
   return '';
 }
 
-/** Rejoint le foyer de l'autre avec son code d'invitation. */
-export async function enterHousehold(code: string): Promise<string> {
+export async function newInviteCode(hid: string): Promise<string> {
   if (!supabase) return '';
   try {
-    await joinHousehold(supabase, code);
+    await renewInviteCode(supabase, hid);
+    await loadHouseholds();
+    return '';
   } catch (e) {
-    return translate(String((e as Error)?.message ?? e));
+    return errText(e);
   }
-  await loadMembership();
-  return '';
 }
+
+export type { HomeKind };

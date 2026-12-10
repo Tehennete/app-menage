@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { indexLog } from './engine/engine';
 import { ensureWeek, pruneSwaps } from './engine/actions';
-import { update, useAppState, useToday } from './store';
+import { LOCAL, setDeviceMe, setScope, update, useAppState, useStoreInfo, useToday } from './store';
+import { publishHousehold, signOut, useSyncStatus } from './sync/manager';
+import { supabase } from './sync/client';
 import { type Modal } from './ui/common';
-import { Icon, type IconName } from './ui/sprites';
+import { Cat, Icon, type IconName } from './ui/sprites';
 import { Today } from './ui/Today';
 import { Rooms } from './ui/Rooms';
 import { Week } from './ui/Week';
 import { Bilan } from './ui/Bilan';
+import { Onboarding } from './ui/Onboarding';
+import { AccountForm, JoinForm } from './ui/Account';
 import { OneOffSheet, SettingsSheet, TaskEditor, TaskSheet } from './ui/Sheets';
 
 type Tab = 'today' | 'rooms' | 'week' | 'bilan';
@@ -18,18 +22,106 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'bilan', label: 'Bilan', icon: 'bilan' },
 ];
 
+/** Premier lancement : rejoindre un foyer existant avec son code. */
+function JoinScreen({ onBack }: { onBack: () => void }) {
+  const st = useSyncStatus();
+  return (
+    <div className="screen">
+      <header className="head">
+        <div className="head-text">
+          <span className="sub">Bienvenue</span>
+          <h1>Rejoindre un foyer</h1>
+        </div>
+        <button type="button" className="iconbtn" aria-label="Retour" onClick={onBack}><Icon name="close" size={16} /></button>
+      </header>
+      {st.phase === 'signed-out' ? (
+        <AccountForm intro="Connectez-vous, ou créez votre compte, puis saisissez le code reçu." />
+      ) : (
+        <>
+          <span className="sub">Connecté : {st.email}</span>
+          <JoinForm />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Foyer en ligne dont les données ne sont pas encore arrivées sur l'appareil. */
+function Loading() {
+  const st = useSyncStatus();
+  return (
+    <div className="screen">
+      <div className="card cat-scene">
+        <Cat fur="gris" mood="sleep" size={56} />
+        <div className="col tight grow">
+          <span className="px">Chargement du foyer...</span>
+          <span className="sub">{st.phase === 'error' || st.phase === 'offline' ? 'Connexion impossible pour le moment. Nouvel essai dans quelques instants.' : 'Les données arrivent.'}</span>
+        </div>
+      </div>
+      <button type="button" className="btn" onClick={() => setScope(LOCAL)}>Revenir à cet appareil</button>
+      {st.email ? <button type="button" className="linkbtn" onClick={() => void signOut()}>Se déconnecter</button> : null}
+    </div>
+  );
+}
+
 export function App() {
   const state = useAppState();
+  const { scope, ready } = useStoreInfo();
+  const st = useSyncStatus();
   const today = useToday();
   const [tab, setTab] = useState<Tab>('today');
   const [modal, setModal] = useState<Modal | null>(null);
+  const [joining, setJoining] = useState(false);
+  const [error, setError] = useState('');
   const idx = useMemo(() => indexLog(state.log), [state.log]);
   const close = useCallback(() => setModal(null), []);
 
   // Nouvelle semaine : on fige ce que chacun avait prévu, pour les médailles
   useEffect(() => {
-    update((s) => pruneSwaps(ensureWeek(s, today), today));
-  }, [today]);
+    if (ready) update((s) => pruneSwaps(ensureWeek(s, today), today));
+  }, [today, ready, scope]);
+
+  if (!ready) {
+    if (scope !== LOCAL) return <Loading />;
+    if (joining) return <JoinScreen onBack={() => setJoining(false)} />;
+    return (
+      <Onboarding
+        onJoin={supabase ? () => setJoining(true) : undefined}
+        onDone={(s, me) => {
+          setScope(LOCAL, s);
+          setDeviceMe(me, LOCAL);
+        }}
+      />
+    );
+  }
+
+  if (modal?.kind === 'newHome') {
+    // Un foyer de plus : il faut un compte, chaque foyer vit alors en ligne
+    if (st.phase === 'signed-out' || st.phase === 'off') {
+      return (
+        <div className="screen">
+          <header className="head">
+            <div className="head-text"><h1>Un autre foyer</h1></div>
+            <button type="button" className="iconbtn" aria-label="Annuler" onClick={close}><Icon name="close" size={16} /></button>
+          </header>
+          <p className="sub">Pour avoir plusieurs foyers (par exemple un enfant entre deux maisons), connectez-vous : chaque foyer vit alors en ligne, avec ses propres membres.</p>
+          {st.phase === 'signed-out' ? <AccountForm /> : null}
+        </div>
+      );
+    }
+    return (
+      <>
+        <Onboarding
+          onCancel={close}
+          onDone={(s, me) => {
+            setError('');
+            void publishHousehold(s, me).then((err) => (err ? setError(err) : close()));
+          }}
+        />
+        {error ? <p className="note warn">{error}</p> : null}
+      </>
+    );
+  }
 
   return (
     <div className="app">
@@ -52,7 +144,8 @@ export function App() {
       {modal?.kind === 'task' ? <TaskSheet state={state} today={today} idx={idx} id={modal.id} open={setModal} close={close} /> : null}
       {modal?.kind === 'edit' ? <TaskEditor key={modal.id ?? 'new'} state={state} today={today} id={modal.id} roomId={modal.roomId} close={close} /> : null}
       {modal?.kind === 'oneoff' ? <OneOffSheet state={state} today={today} close={close} /> : null}
-      {modal?.kind === 'settings' ? <SettingsSheet state={state} today={today} close={close} /> : null}
+      {modal?.kind === 'settings' ? <SettingsSheet state={state} today={today} open={setModal} close={close} /> : null}
     </div>
   );
 }
+

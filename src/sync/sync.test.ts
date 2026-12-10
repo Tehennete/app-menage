@@ -132,7 +132,7 @@ describe('synchronisation', () => {
     b.link.online = false;
     const edit = (minutes: number) => (s: AppState) => {
       const t = firstTask(s);
-      return updateTask(s, t.id, { ...t, minutes }, tick());
+      return updateTask(s, t.id, { ...t, minutes, never: null }, tick());
     };
     a.edit(edit(20));
     b.edit(edit(40)); // modification la plus récente
@@ -193,7 +193,7 @@ describe('synchronisation', () => {
     expect(b.state.swaps[0].status).toBe('pending');
     expect(b.state.people[0].photo).toBe('data:image/jpeg;base64,AAAA');
     b.edit((s) => answerSwap(s, s.swaps[0].id, true, tick()));
-    b.edit((s) => toggleThanks(s, s.log[0].id, tick()));
+    b.edit((s) => toggleThanks(s, s.log[0].id, 'p2', tick()));
     await b.session.syncNow();
     expect(a.state.swaps[0].status).toBe('accepted');
     expect(a.state.log[0].thankedAt).toBeTruthy();

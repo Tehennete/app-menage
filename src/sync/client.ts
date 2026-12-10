@@ -1,5 +1,5 @@
 import { type SupabaseClient, createClient } from '@supabase/supabase-js';
-import type { PersonId } from '../engine/types';
+import type { HomeKind, PersonId } from '../engine/types';
 import type { Row } from './core';
 import type { RemoteRow, Transport } from './session';
 
@@ -13,39 +13,90 @@ const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
 
 export const supabase: SupabaseClient | null = url && key ? createClient(url, key) : null;
 
-/* ---------- Foyer ---------- */
+/* ---------- Foyers ---------- */
 
 export interface Membership {
   householdId: string;
-  /** Qui est le compte connecté dans l'app. */
+  name: string;
+  kind: HomeKind;
+  /** Qui est le compte connecté dans ce foyer. */
   person: PersonId;
   inviteCode: string;
-  /** Les deux comptes sont-ils dans le foyer ? */
-  complete: boolean;
+  /** Personnes du foyer qui ont un compte. */
+  claimed: PersonId[];
 }
 
-/** Foyer du compte connecté, ou null s'il n'en a pas encore. */
-export async function fetchMembership(client: SupabaseClient, uid: string): Promise<Membership | null> {
-  const mine = await client.from('members').select('household_id,person').eq('user_id', uid).maybeSingle();
+/** Tous les foyers du compte connecté. */
+export async function fetchMemberships(client: SupabaseClient, uid: string): Promise<Membership[]> {
+  const mine = await client.from('members').select('household_id,person').eq('user_id', uid);
   if (mine.error) throw new Error(mine.error.message);
-  if (!mine.data) return null;
-  const hid = mine.data.household_id as string;
-  const [home, all] = await Promise.all([
-    client.from('households').select('invite_code').eq('id', hid).single(),
-    client.from('members').select('user_id').eq('household_id', hid),
+  const rows = (mine.data ?? []) as { household_id: string; person: string }[];
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.household_id);
+  const [homes, all] = await Promise.all([
+    client.from('households').select('id,name,kind,invite_code').in('id', ids),
+    client.from('members').select('household_id,person').in('household_id', ids),
   ]);
-  if (home.error) throw new Error(home.error.message);
+  if (homes.error) throw new Error(homes.error.message);
   if (all.error) throw new Error(all.error.message);
-  return { householdId: hid, person: mine.data.person as PersonId, inviteCode: home.data.invite_code as string, complete: (all.data ?? []).length >= 2 };
+  const byId = new Map(((homes.data ?? []) as { id: string; name: string; kind: HomeKind; invite_code: string }[]).map((h) => [h.id, h]));
+  const members = (all.data ?? []) as { household_id: string; person: string }[];
+  return rows
+    .filter((r) => byId.has(r.household_id))
+    .map((r) => {
+      const h = byId.get(r.household_id)!;
+      return {
+        householdId: h.id,
+        name: h.name,
+        kind: h.kind,
+        person: r.person,
+        inviteCode: h.invite_code,
+        claimed: members.filter((m) => m.household_id === h.id).map((m) => m.person),
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function createHousehold(client: SupabaseClient, person: PersonId): Promise<void> {
-  const { error } = await client.rpc('create_household', { p_person: person });
+export async function createHousehold(client: SupabaseClient, person: PersonId, name: string, kind: HomeKind): Promise<string> {
+  const { data, error } = await client.rpc('create_household', { p_person: person, p_name: name, p_kind: kind });
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as { household_id: string }[])[0].household_id;
+}
+
+export interface HouseholdPeek {
+  householdId: string;
+  name: string;
+  kind: HomeKind;
+  people: { id: string; name: string; fur: string; taken: boolean }[];
+}
+
+/** Aperçu d'un foyer à partir de son code : son nom, et qui y a déjà un compte. */
+export async function peekHousehold(client: SupabaseClient, code: string): Promise<HouseholdPeek> {
+  const { data, error } = await client.rpc('peek_household', { p_code: code });
+  if (error) throw new Error(error.message);
+  const row = ((data ?? []) as { household_id: string; name: string; kind: HomeKind; people: HouseholdPeek['people'] }[])[0];
+  if (!row) throw new Error('Code inconnu');
+  return { householdId: row.household_id, name: row.name, kind: row.kind, people: row.people ?? [] };
+}
+
+export async function joinHousehold(client: SupabaseClient, code: string, person: PersonId): Promise<string> {
+  const { data, error } = await client.rpc('join_household', { p_code: code, p_person: person });
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as { household_id: string }[])[0].household_id;
+}
+
+export async function leaveHousehold(client: SupabaseClient, householdId: string): Promise<void> {
+  const { error } = await client.rpc('leave_household', { p_household: householdId });
   if (error) throw new Error(error.message);
 }
 
-export async function joinHousehold(client: SupabaseClient, code: string): Promise<void> {
-  const { error } = await client.rpc('join_household', { p_code: code });
+export async function renewInviteCode(client: SupabaseClient, householdId: string): Promise<void> {
+  const { error } = await client.rpc('renew_invite_code', { p_household: householdId });
+  if (error) throw new Error(error.message);
+}
+
+export async function renameHousehold(client: SupabaseClient, householdId: string, name: string, kind: HomeKind): Promise<void> {
+  const { error } = await client.rpc('rename_household', { p_household: householdId, p_name: name, p_kind: kind });
   if (error) throw new Error(error.message);
 }
 

@@ -17,7 +17,17 @@ export const weight = (minutes: number, hardness: number): number => {
 
 export const taskWeight = (t: Task): number => weight(t.minutes, t.hardness);
 
-export const other = (p: PersonId): PersonId => (p === 'p1' ? 'p2' : 'p1');
+/** Personnes qui participent à la répartition (sans celles parties du foyer). */
+export const activePeople = (state: AppState) => state.people.filter((p) => !p.left);
+export const activeIds = (state: AppState): PersonId[] => activePeople(state).map((p) => p.id);
+
+/** Personnes exclues d'une tâche (condition « jamais pour »). */
+export const neverOf = (t: Task): PersonId[] => (Array.isArray(t.never) ? t.never : t.never ? [t.never] : []);
+
+/** Capacité d'une personne un jour de la semaine (0 si non renseignée). */
+export const capOf = (caps: Caps, p: PersonId, wd: number): number => caps[p]?.[wd] ?? 0;
+
+const zeros = (ids: PersonId[]): Record<PersonId, number> => Object.fromEntries(ids.map((id) => [id, 0]));
 
 /** Part des points d'une entrée qui revient à une personne. */
 export const share = (e: LogEntry, p: PersonId): number =>
@@ -297,24 +307,31 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
   const wd = weekday(today);
   const ws = monday(today);
   const baseCaps = capsFor(state, today);
-  const away: Record<PersonId, boolean> = { p1: isAbsent(state, 'p1', today), p2: isAbsent(state, 'p2', today) };
-  const caps: Caps = { p1: away.p1 ? baseCaps.p1.map((v, i) => (i === wd ? 0 : v)) : baseCaps.p1, p2: away.p2 ? baseCaps.p2.map((v, i) => (i === wd ? 0 : v)) : baseCaps.p2 };
-  const weekCap: Record<PersonId, number> = { p1: sum(caps.p1), p2: sum(caps.p2) };
-  const load: Record<PersonId, number> = { p1: 0, p2: 0 };
+  const ids = activeIds(state);
+  const away: Record<PersonId, boolean> = Object.fromEntries(ids.map((p) => [p, isAbsent(state, p, today)]));
+  const present = ids.filter((p) => !away[p]);
+  const capToday = (p: PersonId) => (away[p] ? 0 : capOf(baseCaps, p, wd));
+  const weekCap: Record<PersonId, number> = Object.fromEntries(
+    ids.map((p) => [p, sum((baseCaps[p] ?? []).map((v, i) => (i === wd && away[p] ? 0 : v)))]),
+  );
+  const load = zeros(ids);
   for (const e of state.log) {
-    if (e.date >= ws && e.date < today) {
-      load.p1 += share(e, 'p1');
-      load.p2 += share(e, 'p2');
-    }
+    if (e.date >= ws && e.date < today) for (const p of e.by) if (p in load) load[p] += share(e, p);
   }
-  const planned: Record<PersonId, number> = { p1: 0, p2: 0 };
-  const pickAuto = (w: number): PersonId => {
+  const planned = zeros(ids);
+  const count = zeros(ids);
+  // Qui peut prendre une tâche : les présents, sauf les exclus ; à défaut, tout le monde
+  const candidates = (task: Task): PersonId[] => {
+    const nev = neverOf(task);
+    const pool = present.length ? present : ids;
+    const ok = pool.filter((p) => !nev.includes(p));
+    return ok.length ? ok : pool;
+  };
+  // Le moins chargé par rapport à ce qu'il a pris dans la semaine, en préférant qui a encore de la place aujourd'hui
+  const pickAuto = (w: number, pool: PersonId[]): PersonId => {
     const ratio = (p: PersonId) => (load[p] + planned[p] + w) / Math.max(1, weekCap[p]);
-    const fits = (p: PersonId) => planned[p] + w <= caps[p][wd];
-    let best: PersonId = ratio('p1') <= ratio('p2') ? 'p1' : 'p2';
-    if (!fits(best) && fits(other(best))) best = other(best);
-    if (away[best] && !away[other(best)]) best = other(best);
-    return best;
+    const sorted = [...pool].sort((a, b) => ratio(a) - ratio(b) || ids.indexOf(a) - ids.indexOf(b));
+    return sorted.find((p) => planned[p] + w <= capToday(p)) ?? sorted[0];
   };
   const rank = (t: Task) => (t.assign.kind === 'fixed' ? 0 : t.assign.kind === 'alternate' ? 1 : 2);
   // L'ordre ne dépend que de l'état en début de journée, pour que la répartition ne bouge pas quand on coche.
@@ -324,38 +341,40 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
       rank(a.task) - rank(b.task) || b.late - a.late || taskWeight(b.task) - taskWeight(a.task) || (a.task.id < b.task.id ? -1 : 1),
   );
   const max = state.rules?.maxPerDay ?? null;
-  const count: Record<PersonId, number> = { p1: 0, p2: 0 };
   const postponed: Task[] = [];
   const rows: PlanRow[] = [];
   for (const { task, due: d, late, urgent } of order) {
     const w = taskWeight(task);
+    const pool = candidates(task);
     let assigned: PersonId;
-    if (task.assign.kind === 'fixed') {
+    if (task.assign.kind === 'fixed' && pool.includes(task.assign.person)) {
       assigned = task.assign.person;
+    } else if (task.assign.kind === 'alternate') {
+      // Chacun son tour, dans l'ordre des personnes, après celui qui l'a faite la dernière fois
+      const prev = lastEntry(idx, task.id, today, true);
+      const start = prev && prev.by.length === 1 ? ids.indexOf(prev.by[0]) : -1;
+      const turn = start < 0 ? null : [...ids.slice(start + 1), ...ids.slice(0, start + 1)].find((p) => pool.includes(p));
+      assigned = turn ?? pickAuto(w, pool);
     } else {
-      const prev = task.assign.kind === 'alternate' ? lastEntry(idx, task.id, today, true) : null;
-      assigned = prev && prev.by.length === 1 ? other(prev.by[0]) : pickAuto(w);
+      assigned = pickAuto(w, pool);
     }
-    // Condition : jamais pour cette personne
-    if (task.never && assigned === task.never && !away[other(assigned)]) assigned = other(assigned);
-    // Absent ce jour-là : la tâche passe à l'autre
-    if (away[assigned] && !away[other(assigned)] && task.never !== other(assigned)) assigned = other(assigned);
     // Échange accepté pour aujourd'hui
     const swap = swapFor(state, task.id, today);
-    if (swap && swap.status === 'accepted' && !(away[swap.to] && !away[swap.from])) assigned = swap.to;
+    if (swap && swap.status === 'accepted' && !away[swap.to]) assigned = swap.to;
     const todays = entriesOn(idx, task.id, today);
     const done = todays.find((e) => !e.coveredBy) ?? todays[0] ?? null;
-    // Maximum de tâches par jour : on passe à l'autre s'il a de la place, sinon on reporte
-    if (max !== null && !task.time && !done) {
-      if (count[assigned] >= max) {
-        const alt = other(assigned);
-        const canMove = task.assign.kind !== 'fixed' && task.never !== alt && !away[alt] && count[alt] < max;
-        if (canMove) assigned = alt;
-        else {
-          postponed.push(task);
-          continue;
-        }
+    // Maximum de tâches par jour : on passe à quelqu'un qui a de la place, sinon on reporte
+    if (max !== null && !task.time && !done && (count[assigned] ?? 0) >= max) {
+      const free = pool.filter((p) => p !== assigned && count[p] < max);
+      if (task.assign.kind !== 'fixed' && free.length) assigned = pickAuto(w, free);
+      else {
+        postponed.push(task);
+        continue;
       }
+    }
+    if (!(assigned in planned)) {
+      planned[assigned] = 0;
+      count[assigned] = 0;
     }
     if (!task.time) count[assigned]++;
     planned[assigned] += w;
@@ -373,11 +392,10 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
 
   const inRows = new Set(rows.map((r) => r.task.id));
   const extras: LogEntry[] = [];
-  const done: Record<PersonId, number> = { p1: 0, p2: 0 };
+  const done = zeros(ids);
   for (const e of state.log) {
     if (e.date !== today) continue;
-    done.p1 += share(e, 'p1');
-    done.p2 += share(e, 'p2');
+    for (const p of e.by) done[p] = (done[p] ?? 0) + share(e, p);
     if (!e.coveredBy && (!e.taskId || !inRows.has(e.taskId))) extras.push(e);
   }
   extras.sort((a, b) => a.at - b.at);
@@ -448,12 +466,9 @@ export function typicalWeekNeed(state: AppState): number {
 /** Points d'imprévus déclarés depuis lundi, par personne. */
 export function weekOneOffs(state: AppState, today: ISODate): Record<PersonId, number> {
   const ws = monday(today);
-  const out: Record<PersonId, number> = { p1: 0, p2: 0 };
+  const out = zeros(activeIds(state));
   for (const e of state.log) {
-    if (e.oneOff && e.date >= ws && e.date <= today) {
-      out.p1 += share(e, 'p1');
-      out.p2 += share(e, 'p2');
-    }
+    if (e.oneOff && e.date >= ws && e.date <= today) for (const p of e.by) out[p] = (out[p] ?? 0) + share(e, p);
   }
   return out;
 }
@@ -472,34 +487,37 @@ export type Stats = Record<PersonId, PersonStats>;
 export function stats(state: AppState, from: ISODate, to: ISODate, today: ISODate): Stats {
   const a = from < state.createdOn ? state.createdOn : from;
   const b = to > today ? today : to;
-  const out: Stats = { p1: { done: 0, planned: 0, kept: null }, p2: { done: 0, planned: 0, kept: null } };
+  const ids = activeIds(state);
+  const out: Stats = Object.fromEntries(ids.map((p) => [p, { done: 0, planned: 0, kept: null }]));
   if (a > b) return out;
   for (const e of state.log) {
-    if (e.date >= a && e.date <= b) {
-      out.p1.done += share(e, 'p1');
-      out.p2.done += share(e, 'p2');
-    }
+    if (e.date >= a && e.date <= b) for (const p of e.by) if (out[p]) out[p].done += share(e, p);
   }
   for (let d = a; d <= b; d = addDays(d, 1)) {
     const caps = capsFor(state, d);
     const wd = weekday(d);
-    if (!isAbsent(state, 'p1', d)) out.p1.planned += caps.p1[wd];
-    if (!isAbsent(state, 'p2', d)) out.p2.planned += caps.p2[wd];
+    for (const p of ids) if (!isAbsent(state, p, d)) out[p].planned += capOf(caps, p, wd);
   }
-  out.p1.kept = out.p1.planned > 0 ? out.p1.done / out.p1.planned : null;
-  out.p2.kept = out.p2.planned > 0 ? out.p2.done / out.p2.planned : null;
+  for (const p of ids) out[p].kept = out[p].planned > 0 ? out[p].done / out[p].planned : null;
   return out;
 }
 
 export const keptPct = (s: PersonStats): number | null => (s.kept === null ? null : Math.round(s.kept * 100));
 
-/** Qui a tenu la plus grande part de ce qu'il avait prévu. Égalité : les deux. Rien de fait : personne. */
+/** Part à tenir pour gagner la médaille quand on vit seul. */
+export const SOLO_TARGET = 0.8;
+
+/**
+ * Qui gagne la médaille : celui qui a tenu la plus grande part de ce qu'il avait prévu (égalité : chacun).
+ * Seul, la médaille se gagne en tenant au moins 80 % de ce qui était prévu. Rien de fait : personne.
+ */
 export function leaders(s: Stats): PersonId[] {
-  if (s.p1.done === 0 && s.p2.done === 0) return [];
-  const k1 = keptPct(s.p1) ?? -1;
-  const k2 = keptPct(s.p2) ?? -1;
-  if (k1 === k2) return ['p1', 'p2'];
-  return [k1 > k2 ? 'p1' : 'p2'];
+  const ids = Object.keys(s);
+  if (ids.every((p) => s[p].done === 0)) return [];
+  if (ids.length === 1) return (s[ids[0]].kept ?? 0) >= SOLO_TARGET ? ids : [];
+  const pct = (p: PersonId) => keptPct(s[p]) ?? -1;
+  const best = Math.max(...ids.map(pct));
+  return ids.filter((p) => pct(p) === best);
 }
 
 export type PeriodKind = 'week' | 'month' | 'year';
@@ -525,7 +543,7 @@ export function medals(state: AppState, today: ISODate) {
     return { kind, from, to, stats: st, leaders: leaders(st) };
   };
   const current = {} as Record<PeriodKind, PeriodResult>;
-  const tally: Record<PersonId, number> = { p1: 0, p2: 0 };
+  const tally = zeros(activeIds(state));
   const past: PeriodResult[] = [];
   for (const kind of PERIODS) {
     const [cf, ct] = periodRange(kind, today);
@@ -533,7 +551,7 @@ export function medals(state: AppState, today: ISODate) {
     let [from, to] = periodRange(kind, state.createdOn);
     while (to < today) {
       const r = result(kind, from, to);
-      for (const p of r.leaders) tally[p]++;
+      for (const p of r.leaders) tally[p] = (tally[p] ?? 0) + 1;
       if (r.leaders.length) past.push(r);
       [from, to] = periodRange(kind, addDays(to, 1));
     }

@@ -1,16 +1,11 @@
--- App ménage : base de données du foyer (version 2, deux comptes).
+-- App ménage : base de données (version 3, foyers de toutes tailles).
 -- À exécuter dans Supabase : SQL Editor, coller tout ce fichier, Run.
--- Le script peut être relancé sans risque. Il remplace la table "items" de la
--- version 1, qui n'a jamais servi (aucune version de l'app ne s'y est connectée).
+-- Le script peut être relancé sans risque, et il garde les données de la version 2.
 --
--- Principe : chacun a son compte. Le premier crée le foyer et reçoit un code
--- d'invitation, le second rejoint le foyer avec ce code. Les données (tâches,
--- pièces, historique...) appartiennent au foyer, et seuls ses deux membres y ont accès.
-
--- ---------- Nettoyage de la version 1 ----------
-drop trigger if exists items_keep_latest on public.items;
-drop table if exists public.items;
-drop function if exists public.items_keep_latest();
+-- Principe : un foyer réunit des personnes (seul, couple, colocation, famille).
+-- Chaque personne peut avoir un compte ou non (un petit enfant, par exemple).
+-- Un compte peut faire partie de plusieurs foyers (un enfant entre deux maisons) ;
+-- chaque foyer ne voit que ses propres membres et ses propres données.
 
 -- ---------- Foyers et membres ----------
 create table if not exists public.households (
@@ -19,118 +14,25 @@ create table if not exists public.households (
   created_by  uuid not null default auth.uid() references auth.users (id) on delete cascade,
   created_at  timestamptz not null default now()
 );
+alter table public.households add column if not exists name text not null default 'Mon foyer';
+alter table public.households add column if not exists kind text not null default 'couple';
 
 create table if not exists public.members (
   household_id uuid not null references public.households (id) on delete cascade,
-  user_id      uuid not null unique references auth.users (id) on delete cascade, -- un seul foyer par compte
-  person       text not null check (person in ('p1', 'p2')),                      -- qui on est dans l'app
+  user_id      uuid not null references auth.users (id) on delete cascade,
+  person       text not null, -- qui est ce compte parmi les personnes du foyer
   joined_at    timestamptz not null default now(),
   primary key (household_id, user_id),
   unique (household_id, person)
 );
+-- Version 2 : un compte n'avait qu'un foyer, et seulement deux personnes p1 et p2
+alter table public.members drop constraint if exists members_user_id_key;
+alter table public.members drop constraint if exists members_person_check;
+alter table public.members drop constraint if exists members_person_format;
+alter table public.members add constraint members_person_format check (person ~ '^[A-Za-z0-9_-]{1,64}$');
 
--- Foyer du compte connecté (fonction utilisée par les règles de sécurité)
-create or replace function public.my_household() returns uuid
-language sql stable security definer
-set search_path = ''
-as $$
-  select household_id from public.members where user_id = auth.uid()
-$$;
-
-alter table public.households enable row level security;
-alter table public.members enable row level security;
-
-drop policy if exists "households_select" on public.households;
-create policy "households_select" on public.households
-  for select to authenticated using (id = (select public.my_household()));
-
-drop policy if exists "members_select" on public.members;
-create policy "members_select" on public.members
-  for select to authenticated using (household_id = (select public.my_household()));
-
--- Les foyers et membres ne se créent que par les deux fonctions ci-dessous
-revoke all on public.households, public.members from anon, authenticated;
-grant select on public.households, public.members to authenticated;
-
--- Code d'invitation lisible : 8 caractères sans 0, O, 1, I ni L
-create or replace function public.new_invite_code() returns text
-language plpgsql volatile
-set search_path = ''
-as $$
-declare
-  alphabet constant text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  code text := '';
-begin
-  for i in 1..8 loop
-    code := code || substr(alphabet, 1 + floor(random() * length(alphabet))::int, 1);
-  end loop;
-  return code;
-end;
-$$;
-
--- Crée le foyer du compte connecté. `p_person` : qui il est dans l'app ('p1' ou 'p2').
-create or replace function public.create_household(p_person text)
-returns table (household_id uuid, invite_code text)
-language plpgsql security definer
-set search_path = ''
-as $$
-declare
-  uid uuid := auth.uid();
-  hid uuid;
-  code text;
-begin
-  if uid is null then raise exception 'Connexion requise'; end if;
-  if p_person not in ('p1', 'p2') then raise exception 'Personne inconnue'; end if;
-  if exists (select 1 from public.members m where m.user_id = uid) then
-    raise exception 'Ce compte fait déjà partie d''un foyer';
-  end if;
-  loop
-    code := public.new_invite_code();
-    exit when not exists (select 1 from public.households h where h.invite_code = code);
-  end loop;
-  insert into public.households (invite_code, created_by) values (code, uid) returning id into hid;
-  insert into public.members (household_id, user_id, person) values (hid, uid, p_person);
-  return query select hid, code;
-end;
-$$;
-
--- Rejoint un foyer avec son code. On y prend la place restante.
-create or replace function public.join_household(p_code text)
-returns table (household_id uuid, person text)
-language plpgsql security definer
-set search_path = ''
-as $$
-declare
-  uid uuid := auth.uid();
-  hid uuid;
-  taken text;
-  mine text;
-begin
-  if uid is null then raise exception 'Connexion requise'; end if;
-  if exists (select 1 from public.members m where m.user_id = uid) then
-    raise exception 'Ce compte fait déjà partie d''un foyer';
-  end if;
-  select h.id into hid from public.households h
-    where h.invite_code = upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g'));
-  if hid is null then raise exception 'Code inconnu'; end if;
-  perform 1 from public.households h where h.id = hid for update; -- deux arrivées en même temps
-  if (select count(*) from public.members m where m.household_id = hid) >= 2 then
-    raise exception 'Ce foyer est déjà complet';
-  end if;
-  select m.person into taken from public.members m where m.household_id = hid;
-  mine := case when taken = 'p1' then 'p2' else 'p1' end;
-  insert into public.members (household_id, user_id, person) values (hid, uid, mine);
-  return query select hid, mine;
-end;
-$$;
-
-revoke execute on function public.my_household(), public.new_invite_code(),
-  public.create_household(text), public.join_household(text) from public, anon;
-grant execute on function public.my_household(), public.create_household(text),
-  public.join_household(text) to authenticated;
-
--- ---------- Données du foyer ----------
--- Chaque ligne est une "entité" de l'app : une tâche, une pièce, une ligne d'historique...
+-- ---------- Données des foyers ----------
+-- Chaque ligne est une "entité" de l'app : une tâche, une pièce, une personne, une ligne d'historique...
 create table if not exists public.items (
   household_id uuid        not null references public.households (id) on delete cascade,
   id           text        not null,
@@ -144,20 +46,202 @@ create table if not exists public.items (
 
 create index if not exists items_server_at on public.items (household_id, server_at);
 
-alter table public.items enable row level security;
-
+-- Règles de sécurité : on les recrée après avoir remplacé la fonction de la version 2
+drop policy if exists "households_select" on public.households;
+drop policy if exists "members_select" on public.members;
 drop policy if exists "items_select" on public.items;
 drop policy if exists "items_insert" on public.items;
 drop policy if exists "items_update" on public.items;
+drop function if exists public.my_household();
+
+-- Le compte connecté fait-il partie de ce foyer ?
+create or replace function public.is_member(p_household uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.members m where m.household_id = p_household and m.user_id = auth.uid())
+$$;
+
+alter table public.households enable row level security;
+alter table public.members enable row level security;
+
+create policy "households_select" on public.households
+  for select to authenticated using ((select public.is_member(id)));
+create policy "members_select" on public.members
+  for select to authenticated using ((select public.is_member(household_id)));
+
+-- Foyers et membres ne se modifient que par les fonctions ci-dessous
+revoke all on public.households, public.members from anon, authenticated;
+grant select on public.households, public.members to authenticated;
+
+-- Code d'invitation lisible : 8 caractères sans 0, O, 1, I ni L
+create or replace function public.new_invite_code() returns text
+language plpgsql volatile
+set search_path = ''
+as $$
+declare
+  alphabet constant text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  code text;
+begin
+  loop
+    code := '';
+    for i in 1..8 loop
+      code := code || substr(alphabet, 1 + floor(random() * length(alphabet))::int, 1);
+    end loop;
+    exit when not exists (select 1 from public.households h where h.invite_code = code);
+  end loop;
+  return code;
+end;
+$$;
+
+create or replace function public.clean_code(p_code text) returns text
+language sql immutable
+set search_path = ''
+as $$
+  select upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g'))
+$$;
+
+-- Crée un foyer ; le compte connecté y est `p_person`.
+drop function if exists public.create_household(text);
+create or replace function public.create_household(p_person text, p_name text default 'Mon foyer', p_kind text default 'couple')
+returns table (household_id uuid, invite_code text)
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := auth.uid();
+  hid uuid;
+  code text := public.new_invite_code();
+begin
+  if uid is null then raise exception 'Connexion requise'; end if;
+  if p_person !~ '^[A-Za-z0-9_-]{1,64}$' then raise exception 'Personne inconnue'; end if;
+  if p_kind not in ('seul', 'couple', 'coloc', 'famille') then raise exception 'Type de foyer inconnu'; end if;
+  if (select count(*) from public.members m where m.user_id = uid) >= 10 then
+    raise exception 'Ce compte fait déjà partie de trop de foyers';
+  end if;
+  insert into public.households (invite_code, created_by, name, kind)
+    values (code, uid, left(coalesce(nullif(trim(p_name), ''), 'Mon foyer'), 80), p_kind)
+    returning id into hid;
+  insert into public.members (household_id, user_id, person) values (hid, uid, p_person);
+  return query select hid, code;
+end;
+$$;
+
+-- Aperçu d'un foyer avant de le rejoindre : son nom et ses personnes, avec celles déjà prises par un compte.
+create or replace function public.peek_household(p_code text)
+returns table (household_id uuid, name text, kind text, people jsonb)
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  hid uuid;
+begin
+  if auth.uid() is null then raise exception 'Connexion requise'; end if;
+  select h.id into hid from public.households h where h.invite_code = public.clean_code(p_code);
+  if hid is null then raise exception 'Code inconnu'; end if;
+  return query
+    select h.id, h.name, h.kind,
+      coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'id', i.data ->> 'id',
+          'name', i.data ->> 'name',
+          'fur', i.data ->> 'fur',
+          'taken', exists (select 1 from public.members m where m.household_id = hid and m.person = i.data ->> 'id')
+        ) order by i.id)
+        from public.items i
+        where i.household_id = hid and i.id like 'person:%' and not i.deleted
+          and coalesce((i.data ->> 'left')::boolean, false) = false
+      ), '[]'::jsonb)
+    from public.households h where h.id = hid;
+end;
+$$;
+
+-- Rejoint un foyer avec son code, en tant que `p_person` (une personne sans compte, ou une nouvelle).
+drop function if exists public.join_household(text);
+create or replace function public.join_household(p_code text, p_person text)
+returns table (household_id uuid, person text)
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := auth.uid();
+  hid uuid;
+begin
+  if uid is null then raise exception 'Connexion requise'; end if;
+  if p_person !~ '^[A-Za-z0-9_-]{1,64}$' then raise exception 'Personne inconnue'; end if;
+  select h.id into hid from public.households h where h.invite_code = public.clean_code(p_code);
+  if hid is null then raise exception 'Code inconnu'; end if;
+  perform 1 from public.households h where h.id = hid for update; -- deux arrivées en même temps
+  if exists (select 1 from public.members m where m.household_id = hid and m.user_id = uid) then
+    raise exception 'Vous faites déjà partie de ce foyer';
+  end if;
+  if exists (select 1 from public.members m where m.household_id = hid and m.person = p_person) then
+    raise exception 'Cette personne a déjà un compte dans ce foyer';
+  end if;
+  if (select count(*) from public.members m where m.household_id = hid) >= 12 then
+    raise exception 'Ce foyer est complet';
+  end if;
+  if (select count(*) from public.members m where m.user_id = uid) >= 10 then
+    raise exception 'Ce compte fait déjà partie de trop de foyers';
+  end if;
+  insert into public.members (household_id, user_id, person) values (hid, uid, p_person);
+  return query select hid, p_person;
+end;
+$$;
+
+-- Quitter un foyer (le foyer et ses données restent pour les autres).
+create or replace function public.leave_household(p_household uuid) returns void
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  delete from public.members m where m.household_id = p_household and m.user_id = auth.uid();
+end;
+$$;
+
+-- Change le code d'invitation (l'ancien ne marche plus).
+create or replace function public.renew_invite_code(p_household uuid) returns text
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  code text := public.new_invite_code();
+begin
+  if not public.is_member(p_household) then raise exception 'Foyer inconnu'; end if;
+  update public.households set invite_code = code where id = p_household;
+  return code;
+end;
+$$;
+
+-- Le nom et le type du foyer se changent depuis l'app
+create or replace function public.rename_household(p_household uuid, p_name text, p_kind text) returns void
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_member(p_household) then raise exception 'Foyer inconnu'; end if;
+  if p_kind not in ('seul', 'couple', 'coloc', 'famille') then raise exception 'Type de foyer inconnu'; end if;
+  update public.households set name = left(coalesce(nullif(trim(p_name), ''), 'Mon foyer'), 80), kind = p_kind where id = p_household;
+end;
+$$;
+
+revoke execute on function public.is_member(uuid), public.new_invite_code(), public.clean_code(text),
+  public.create_household(text, text, text), public.peek_household(text), public.join_household(text, text),
+  public.leave_household(uuid), public.renew_invite_code(uuid), public.rename_household(uuid, text, text) from public, anon;
+grant execute on function public.is_member(uuid), public.create_household(text, text, text),
+  public.peek_household(text), public.join_household(text, text), public.leave_household(uuid),
+  public.renew_invite_code(uuid), public.rename_household(uuid, text, text) to authenticated;
+
+alter table public.items enable row level security;
 
 create policy "items_select" on public.items
-  for select to authenticated using (household_id = (select public.my_household()));
+  for select to authenticated using ((select public.is_member(household_id)));
 create policy "items_insert" on public.items
-  for insert to authenticated with check (household_id = (select public.my_household()));
+  for insert to authenticated with check ((select public.is_member(household_id)));
 create policy "items_update" on public.items
   for update to authenticated
-  using (household_id = (select public.my_household()))
-  with check (household_id = (select public.my_household()));
+  using ((select public.is_member(household_id)))
+  with check ((select public.is_member(household_id)));
 
 revoke all on public.items from anon, authenticated;
 grant select, insert, update on public.items to authenticated;

@@ -1,5 +1,5 @@
-export type PersonId = 'p1' | 'p2';
-export const PERSON_IDS: PersonId[] = ['p1', 'p2'];
+/** Identifiant d'une personne du foyer ('p1', 'p2' pour les foyers créés avant, sinon un identifiant unique). */
+export type PersonId = string;
 
 /** Date locale au format AAAA-MM-JJ. */
 export type ISODate = string;
@@ -20,6 +20,15 @@ export interface Person {
   /** Photo pixelisée (petite image JPEG en data URL), affichée à la place du chat. */
   photo?: string | null;
   sound?: SoundId;
+  /** Partie du foyer : gardée pour l'historique, mais plus dans la répartition. */
+  left?: boolean;
+}
+
+export type HomeKind = 'seul' | 'couple' | 'coloc' | 'famille';
+
+export interface Home {
+  name: string;
+  kind: HomeKind;
 }
 
 export interface Room {
@@ -59,8 +68,8 @@ export interface Task {
   covers: string[];
   /** Dernières durées chronométrées, en minutes. */
   measures: number[];
-  /** Condition : jamais pour cette personne. */
-  never?: PersonId | null;
+  /** Condition : jamais pour ces personnes (une seule dans les anciennes données). */
+  never?: PersonId[] | PersonId | null;
   /** Condition : seulement une fois cette autre tâche faite (depuis la dernière fois). */
   after?: string | null;
   /** Date de la première échéance (pour une tâche jamais faite). */
@@ -84,8 +93,10 @@ export interface LogEntry {
   oneOff: boolean;
   /** Entrée créée automatiquement parce qu'une tâche globale a été faite. */
   coveredBy: string | null;
-  /** Instant où l'autre a dit merci, s'il l'a fait. */
+  /** Instant du dernier merci reçu. */
   thankedAt?: number | null;
+  /** Qui a dit merci. */
+  thanks?: PersonId[];
 }
 
 /** Période où une personne n'est pas là : ses tâches passent à l'autre. */
@@ -117,6 +128,7 @@ export interface Chrono {
 export interface AppState {
   version: 1;
   createdOn: ISODate;
+  home: Home;
   people: Person[];
   rooms: Room[];
   tasks: Task[];

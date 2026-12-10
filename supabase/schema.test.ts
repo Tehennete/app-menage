@@ -1,81 +1,134 @@
-import { it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import fs from 'fs';
 
 /**
  * Teste le script de la base sur un vrai Postgres (en mémoire), avec ce que Supabase
- * fournit d'office : rôles, schéma auth, publication du direct. Trois comptes A, B et C.
+ * fournit d'office : rôles, schéma auth, publication du direct.
  */
-it('la base protège chaque foyer et accueille deux comptes', async () => {
+
+const SUPABASE = `
+  create role anon nologin; create role authenticated nologin;
+  create schema auth;
+  create table auth.users (id uuid primary key);
+  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  grant usage on schema auth to anon, authenticated;
+  grant usage on schema public to anon, authenticated;
+  create publication supabase_realtime;
+`;
+const V3 = fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
+const V2 = fs.readFileSync(new URL('./tests/schema-v2.sql', import.meta.url), 'utf8');
+
+const U = (n: number) => `${n}${n}${n}${n}${n}${n}${n}${n}-${n}${n}${n}${n}-${n}${n}${n}${n}-${n}${n}${n}${n}-${n}${n}${n}${n}${n}${n}${n}${n}${n}${n}${n}${n}`;
+const [A, B, C, D, E] = [1, 2, 3, 4, 5].map(U);
+
+async function fresh(scripts: string[]) {
   const db = new PGlite();
-  const failures: string[] = [];
-  const check = (name: string, cond: boolean) => {
-    if (!cond) failures.push(name);
+  await db.exec(SUPABASE);
+  await db.exec(`insert into auth.users values ('${A}'), ('${B}'), ('${C}'), ('${D}'), ('${E}')`);
+  for (const sql of scripts) await db.exec(sql);
+  const as = async (uid: string | null) => {
+    await db.exec(`reset role; select set_config('request.jwt.claim.sub', '${uid ?? ''}', false); set role ${uid ? 'authenticated' : 'anon'};`);
   };
   const fails = async (sql: string, params: unknown[] = []) => {
     try {
       await db.query(sql, params);
-      return null;
+      return '';
     } catch (e) {
       return (e as Error).message;
     }
   };
-  // Ce que Supabase fournit d'office : rôles, schéma auth, publication du direct
-  await db.exec(`
-    create role anon nologin; create role authenticated nologin;
-    create schema auth;
-    create table auth.users (id uuid primary key);
-    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-    grant usage on schema auth to anon, authenticated;
-    grant usage on schema public to anon, authenticated;
-    create publication supabase_realtime;
-    -- table de la version 1, déjà créée chez Hugo
-    create table public.items (user_id uuid, id text, data jsonb, updated_at bigint, deleted boolean, server_at timestamptz, primary key (user_id, id));
-    create function public.items_keep_latest() returns trigger language plpgsql as $$ begin return new; end; $$;
-    create trigger items_keep_latest before insert or update on public.items for each row execute function public.items_keep_latest();
-  `);
-  const schema = fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
-  await db.exec(schema);
-  await db.exec(schema); // relancer ne casse rien
-  check('le script passe, deux fois de suite', true);
+  const count = async (sql: string, params: unknown[] = []) => (await db.query<{ n: number }>(`select count(*)::int n from (${sql}) x`, params)).rows[0].n;
+  const person = (hid: string, id: string, name: string) =>
+    db.query(`insert into public.items (household_id, id, data, updated_at) values ($1, $2, $3, 1)`, [hid, 'person:' + id, JSON.stringify({ id, name, fur: 'roux' })]);
+  return { db, as, fails, count, person };
+}
 
-  const A = '11111111-1111-1111-1111-111111111111', B = '22222222-2222-2222-2222-222222222222', C = '33333333-3333-3333-3333-333333333333';
-  await db.exec(`insert into auth.users values ('${A}'), ('${B}'), ('${C}')`);
-  const as = async (uid: string | null) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '${uid ?? ''}', false); set role ${uid ? 'authenticated' : 'anon'};`); };
+describe('base de données', () => {
+  it('le script passe sur une base neuve, deux fois de suite', async () => {
+    const { db, count } = await fresh([V3, V3]);
+    await db.exec('reset role');
+    expect(await count(`select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'items'`)).toBe(1);
+  }, 60000);
 
-  await as(A);
-  const created = (await db.query<{ household_id: string; invite_code: string }>(`select * from public.create_household('p1')`)).rows[0];
-  check('A crée le foyer, code de 8 caractères', /^[A-HJKMNP-Z2-9]{8}$/.test(created.invite_code));
-  const H = created.household_id;
-  check('A ne peut pas créer un second foyer', !!(await fails(`select * from public.create_household('p2')`))?.includes('déjà'));
-  await db.query(`insert into public.items (household_id, id, data, updated_at) values ($1, 'task:a', '{"v":1}', 10)`, [H]);
-  check('A écrit dans son foyer', (await db.query<{ n: number }>(`select count(*)::int n from public.items`)).rows[0].n === 1);
-  check("A ne peut pas s'ajouter un membre à la main", !!(await fails(`insert into public.members values ($1, $2, 'p2')`, [H, B])));
+  it('colocation : aperçu, chacun choisit qui il est, foyers séparés', async () => {
+    const { db, as, fails, count, person } = await fresh([V3]);
 
-  await as(B);
-  check('B ne voit rien avant de rejoindre', (await db.query<{ n: number }>(`select count(*)::int n from public.items`)).rows[0].n === 0);
-  check('B ne voit ni le foyer ni ses membres avant de rejoindre', (await db.query<{ n: number }>(`select count(*)::int n from public.members`)).rows[0].n === 0 && (await db.query(`select * from public.households`)).rows.length === 0);
-  check("B ne peut pas écrire dans le foyer de A", !!(await fails(`insert into public.items (household_id, id, data, updated_at) values ($1, 'task:x', '{}', 1)`, [H])));
-  check('mauvais code refusé', !!(await fails(`select * from public.join_household('ZZZZZZZZ')`))?.includes('Code inconnu'));
-  const code = created.invite_code.toLowerCase().slice(0, 4) + '-' + created.invite_code.toLowerCase().slice(4);
-  const joined = (await db.query<{ household_id: string; person: string }>(`select * from public.join_household($1)`, [code])).rows[0];
-  check('B rejoint avec le code (minuscules et tiret acceptés), place p2', joined.household_id === H && joined.person === 'p2');
-  check('B voit les données du foyer', (await db.query<{ n: number }>(`select count(*)::int n from public.items`)).rows[0].n === 1);
-  check('B voit les deux membres et le code', (await db.query<{ n: number }>(`select count(*)::int n from public.members`)).rows[0].n === 2 && (await db.query(`select invite_code from public.households`)).rows.length === 1);
-  await db.query(`insert into public.items (household_id, id, data, updated_at) values ($1, 'task:a', '{"v":2}', 20) on conflict (household_id, id) do update set data = excluded.data, updated_at = excluded.updated_at`, [H]);
-  await db.query(`insert into public.items (household_id, id, data, updated_at) values ($1, 'task:a', '{"v":0}', 5) on conflict (household_id, id) do update set data = excluded.data, updated_at = excluded.updated_at`, [H]);
-  const row = (await db.query<{ data: { v: number }; updated_by: string }>(`select data, updated_by from public.items where id = 'task:a'`)).rows[0];
-  check('la modification la plus récente l\'emporte', row.data.v === 2 && row.updated_by === B);
-  check('suppression directe interdite', !!(await fails(`delete from public.items`)) || (await db.query<{ n: number }>(`select count(*)::int n from public.items`)).rows[0].n === 1);
+    await as(A);
+    const h = (await db.query<{ household_id: string; invite_code: string }>(`select * from public.create_household('p1', 'La coloc', 'coloc')`)).rows[0];
+    expect(h.invite_code).toMatch(/^[A-HJKMNP-Z2-9]{8}$/);
+    await person(h.household_id, 'p1', 'Alice');
+    await person(h.household_id, 'p2', 'Bruno');
+    await person(h.household_id, 'p3', 'Chloé');
+    expect(await fails(`insert into public.members values ($1, $2, 'p2')`, [h.household_id, B])).not.toBe('');
 
-  await as(C);
-  check('un troisième compte ne peut pas rejoindre', !!(await fails(`select * from public.join_household($1)`, [created.invite_code]))?.includes('complet'));
-  await db.query(`select * from public.create_household('p2')`);
-  check('C a son propre foyer, sans voir celui de A', (await db.query<{ n: number }>(`select count(*)::int n from public.items`)).rows[0].n === 0);
+    // Bruno regarde le foyer avant de le rejoindre
+    await as(B);
+    expect(await count(`select * from public.items`)).toBe(0);
+    expect(await count(`select * from public.members`)).toBe(0);
+    const peek = (await db.query<{ name: string; kind: string; people: { id: string; name: string; taken: boolean }[] }>(`select * from public.peek_household($1)`, [h.invite_code.toLowerCase()])).rows[0];
+    expect(peek.name).toBe('La coloc');
+    expect(peek.kind).toBe('coloc');
+    expect(peek.people.map((p) => [p.name, p.taken])).toEqual([['Alice', true], ['Bruno', false], ['Chloé', false]]);
+    expect(await fails(`select * from public.peek_household('ZZZZZZZZ')`)).toContain('Code inconnu');
+    expect(await fails(`select * from public.join_household($1, 'p1')`, [h.invite_code])).toContain('déjà un compte');
+    await db.query(`select * from public.join_household($1, 'p2')`, [h.invite_code]);
+    expect(await fails(`select * from public.join_household($1, 'p3')`, [h.invite_code])).toContain('déjà partie');
+    expect(await count(`select * from public.items`)).toBe(3);
 
-  await as(null);
-  check('sans compte : aucun accès', !!(await fails(`select * from public.items`)) && !!(await fails(`select * from public.create_household('p1')`)));
-  await db.exec('reset role');
-  check('table dans le direct', (await db.query<{ n: number }>(`select count(*)::int n from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'items'`)).rows[0].n === 1);
-  expect(failures).toEqual([]);
-}, 60000);
+    // Chloé rejoint, puis une nouvelle personne
+    await as(C);
+    await db.query(`select * from public.join_household($1, 'p3')`, [h.invite_code]);
+    await as(D);
+    await db.query(`select * from public.join_household($1, 'pnew')`, [h.invite_code]);
+    expect(await count(`select * from public.members`)).toBe(4);
+
+    // Bruno a aussi un autre foyer, que les autres ne voient pas
+    await as(B);
+    const h2 = (await db.query<{ household_id: string }>(`select * from public.create_household('p1', 'Chez papa', 'famille')`)).rows[0];
+    await person(h2.household_id, 'p1', 'Bruno');
+    expect(await count(`select * from public.households`)).toBe(2);
+    expect(await count(`select * from public.items`)).toBe(4);
+    await as(A);
+    expect(await count(`select * from public.households`)).toBe(1);
+    expect(await count(`select * from public.items where household_id = $1`, [h2.household_id])).toBe(0);
+    expect(await fails(`insert into public.items (household_id, id, data, updated_at) values ($1, 'task:x', '{}', 1)`, [h2.household_id])).not.toBe('');
+
+    // La plus récente l'emporte
+    await db.query(`insert into public.items (household_id, id, data, updated_at) values ($1, 'task:a', '{"v":2}', 20) on conflict (household_id, id) do update set data = excluded.data, updated_at = excluded.updated_at`, [h.household_id]);
+    await db.query(`insert into public.items (household_id, id, data, updated_at) values ($1, 'task:a', '{"v":1}', 10) on conflict (household_id, id) do update set data = excluded.data, updated_at = excluded.updated_at`, [h.household_id]);
+    expect((await db.query<{ data: { v: number } }>(`select data from public.items where id = 'task:a'`)).rows[0].data.v).toBe(2);
+    expect(await fails(`delete from public.items`)).not.toBe('');
+
+    // Nouveau code : l'ancien ne marche plus ; quitter le foyer coupe l'accès
+    const code2 = (await db.query<{ renew_invite_code: string }>(`select public.renew_invite_code($1)`, [h.household_id])).rows[0].renew_invite_code;
+    expect(code2).not.toBe(h.invite_code);
+    await as(E);
+    expect(await fails(`select * from public.join_household($1, 'p9')`, [h.invite_code])).toContain('Code inconnu');
+    await as(C);
+    await db.query(`select public.leave_household($1)`, [h.household_id]);
+    expect(await count(`select * from public.items`)).toBe(0);
+
+    // Sans compte : rien
+    await as(null);
+    expect(await fails(`select * from public.items`)).not.toBe('');
+    expect(await fails(`select * from public.create_household('p1', 'x', 'seul')`)).not.toBe('');
+  }, 60000);
+
+  it('passer de la version 2 garde le foyer et ses données', async () => {
+    const { db, as, count } = await fresh([V2]);
+    await as(A);
+    const h = (await db.query<{ household_id: string; invite_code: string }>(`select * from public.create_household('p1')`)).rows[0];
+    await db.query(`insert into public.items (household_id, id, data, updated_at) values ($1, 'task:a', '{}', 1)`, [h.household_id]);
+    await as(B);
+    await db.query(`select * from public.join_household($1)`, [h.invite_code]);
+    await db.exec('reset role');
+    await db.exec(V3);
+    await as(B);
+    expect(await count(`select * from public.items`)).toBe(1);
+    expect((await db.query<{ name: string; kind: string }>(`select name, kind from public.households`)).rows[0]).toEqual({ name: 'Mon foyer', kind: 'couple' });
+    // Désormais, un compte peut avoir un autre foyer
+    await db.query(`select * from public.create_household('p1', 'Autre', 'seul')`);
+    expect(await count(`select * from public.households`)).toBe(2);
+  }, 60000);
+});

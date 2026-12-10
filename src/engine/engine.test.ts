@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
 import { dayPlan, gauge, leaders, medals, nextDue, roomsState, stats, typicalWeekNeed, weekNeed, weight } from './engine';
-import { addAbsence, addGroup, addOneOffDone, allGroups, answerSwap, checkTask, deleteGroup, deleteTask, emptyState, proposeSwap, removeEntry, renameGroup, seedState, setCap, setMaxPerDay, toggleThanks } from './actions';
+import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, checkTask, deleteGroup, deleteTask, emptyState, proposeSwap, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setupState, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
 const THU = '2026-12-10';
@@ -24,7 +24,7 @@ const task = (id: string, over: Partial<Task> = {}): Task => ({
   ...over,
 });
 
-const stateWith = (tasks: Task[], today = MON): AppState => ({ ...emptyState(today), rooms: [{ id: 'r1', name: 'Chambre' }], tasks });
+const stateWith = (tasks: Task[], today = MON): AppState => ({ ...emptyState(today, [{ id: 'p1', name: 'Hugo' }, { id: 'p2', name: 'Jennifer' }]), rooms: [{ id: 'r1', name: 'Chambre' }], tasks });
 
 describe('dates', () => {
   it('connaît les jours de la semaine', () => {
@@ -279,9 +279,10 @@ describe('absences, échanges et merci', () => {
   it('merci se donne et se retire', () => {
     let s = stateWith([task('a')]);
     s = checkTask(s, 'a', ['p1'], MON, 1);
-    s = toggleThanks(s, s.log[0].id, 5);
+    s = toggleThanks(s, s.log[0].id, 'p2', 5);
     expect(s.log[0].thankedAt).toBe(5);
-    s = toggleThanks(s, s.log[0].id, 6);
+    expect(s.log[0].thanks).toEqual(['p2']);
+    s = toggleThanks(s, s.log[0].id, 'p2', 6);
     expect(s.log[0].thankedAt).toBeNull();
   });
 
@@ -347,5 +348,63 @@ describe('conditions avancées', () => {
     s = deleteGroup(s, 'Sols', 2);
     expect(allGroups(s)).toEqual(['Lessive']);
     expect(s.tasks[0].group).toBe('');
+  });
+});
+
+describe('foyers de toutes tailles', () => {
+  it('colocation à trois : chacun son tour, et la charge se répartit', () => {
+    const base = setupState(MON, { kind: 'coloc', name: 'Coloc', people: ['A', 'B', 'C'], pets: [], examples: false });
+    let s = { ...base, rooms: [{ id: 'r1', name: 'Cuisine' }], tasks: [task('tour', { assign: { kind: 'alternate' }, cycle: { kind: 'interval', every: 1 } }), ...['x', 'y', 'z'].map((id) => task(id))] };
+    const plan = dayPlan(s, MON);
+    expect(new Set(plan.rows.map((r) => r.assigned)).size).toBe(3);
+    const who: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const d = addDays(MON, i);
+      const r = dayPlan(s, d).rows.find((x) => x.task.id === 'tour')!;
+      who.push(r.assigned);
+      s = checkTask(s, 'tour', [r.assigned], d, i + 1);
+    }
+    expect(new Set(who.slice(0, 3)).size).toBe(3); // les trois y passent avant que ça recommence
+    expect(who[3]).toBe(who[0]);
+  });
+
+  it('jamais pour plusieurs personnes', () => {
+    const base = setupState(MON, { kind: 'famille', name: 'Famille', people: ['Papa', 'Maman', 'Léo'], pets: [], examples: false });
+    const s = { ...base, rooms: [{ id: 'r1', name: 'Cuisine' }], tasks: [task('four', { never: ['p3', 'p2'] })] };
+    expect(dayPlan(s, MON).rows[0].assigned).toBe('p1');
+  });
+
+  it('seul : la médaille se gagne en tenant 80 % de ce qui était prévu', () => {
+    let s = setupState(MON, { kind: 'seul', name: 'Chez moi', people: ['Moi'], pets: [], examples: false });
+    s = { ...s, rooms: [{ id: 'r1', name: 'Cuisine' }], tasks: [task('a', { minutes: 15 })] }; // 16 pts
+    for (let d = 0; d < 7; d++) s = setCap(s, 'p1', d, d === 0 ? 20 : 0, MON);
+    s = checkTask(s, 'a', ['p1'], MON, 1);
+    expect(leaders(stats(s, MON, MON, MON))).toEqual(['p1']); // 16 sur 20 : 80 %
+    s = setCap(s, 'p1', 0, 30, MON);
+    expect(leaders(stats(s, MON, MON, MON))).toEqual([]); // 16 sur 30
+  });
+
+  it('une personne qui part garde son historique mais sort de la répartition', () => {
+    let s = setupState(MON, { kind: 'coloc', name: 'Coloc', people: ['A', 'B', 'C'], pets: [], examples: false });
+    s = { ...s, rooms: [{ id: 'r1', name: 'Cuisine' }], tasks: [task('a', { assign: { kind: 'fixed', person: 'p3' } }), task('b'), task('c')] };
+    s = checkTask(s, 'a', ['p3'], MON, 1);
+    s = removePerson(s, 'p3', 2);
+    expect(s.people.find((p) => p.id === 'p3')?.left).toBe(true);
+    expect(s.log).toHaveLength(1);
+    expect(dayPlan(s, addDays(MON, 7)).rows.every((r) => r.assigned !== 'p3')).toBe(true);
+    s = addPerson(s, 'D', 'pd', MON);
+    expect(s.caps.pd).toHaveLength(7);
+    expect(dayPlan(s, addDays(MON, 7)).rows.some((r) => r.assigned === 'pd')).toBe(true);
+  });
+
+  it('chaque type de foyer a un contenu de départ cohérent', () => {
+    for (const kind of ['seul', 'couple', 'coloc', 'famille'] as const) {
+      const s = setupState(MON, { kind, name: 'X', people: kind === 'seul' ? ['A'] : ['A', 'B', 'C'].slice(0, kind === 'couple' ? 2 : 3), pets: ['chat', 'chien'], examples: true });
+      expect(s.home.kind).toBe(kind);
+      expect(s.rooms.length).toBeGreaterThan(4);
+      expect(s.tasks.every((t) => t.roomId === null || s.rooms.some((r) => r.id === t.roomId))).toBe(true);
+      expect(s.tasks.some((t) => t.id === 't-chien-matin')).toBe(true);
+      expect(dayPlan(s, MON).rows.length).toBeGreaterThan(3);
+    }
   });
 });

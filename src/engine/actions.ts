@@ -1,4 +1,4 @@
-import type { Accessory, AppState, Assign, Caps, Coat, Cycle, ISODate, LogEntry, PersonId, SoundId, Task } from './types';
+import type { Accessory, AppState, Assign, Caps, Coat, Cycle, Home, HomeKind, ISODate, LogEntry, PersonId, SoundId, Task } from './types';
 import { addDays, monday } from './dates';
 import { taskWeight, weight } from './engine';
 
@@ -11,7 +11,7 @@ export const uid = (): string => {
   return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 };
 
-const copyCaps = (c: Caps): Caps => ({ p1: [...c.p1], p2: [...c.p2] });
+const copyCaps = (c: Caps): Caps => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, [...v]]));
 
 /** Fige les capacités de la semaine en cours si ce n'est pas déjà fait. */
 export function ensureWeek(state: AppState, today: ISODate): AppState {
@@ -22,6 +22,7 @@ export function ensureWeek(state: AppState, today: ISODate): AppState {
 
 export function setCap(state: AppState, person: PersonId, day: number, value: number, today: ISODate): AppState {
   const caps = copyCaps(state.caps);
+  if (!caps[person]) caps[person] = [0, 0, 0, 0, 0, 0, 0];
   caps[person][day] = Math.max(0, Math.round(value));
   return { ...state, caps, weekCaps: { ...state.weekCaps, [monday(today)]: copyCaps(caps) } };
 }
@@ -112,7 +113,7 @@ export interface TaskInput {
   assign: Assign;
   covers: string[];
   startOn: ISODate;
-  never?: PersonId | null;
+  never?: PersonId[] | PersonId | null;
   after?: string | null;
 }
 
@@ -172,8 +173,47 @@ export function stopChrono(state: AppState): AppState {
 /* ---------- Merci ---------- */
 
 /** Dire merci pour une tâche faite (ou retirer son merci). */
-export function toggleThanks(state: AppState, entryId: string, now: number): AppState {
-  return { ...state, log: state.log.map((e) => (e.id === entryId ? { ...e, thankedAt: e.thankedAt ? null : now } : e)) };
+export function toggleThanks(state: AppState, entryId: string, by: PersonId, now: number): AppState {
+  return {
+    ...state,
+    log: state.log.map((e) => {
+      if (e.id !== entryId) return e;
+      const list = e.thanks ?? [];
+      const thanks = list.includes(by) ? list.filter((p) => p !== by) : [...list, by];
+      return { ...e, thanks, thankedAt: thanks.length ? now : null };
+    }),
+  };
+}
+
+/** Qui a dit merci (les anciennes données n'ont que la date). */
+export const thanksOf = (e: LogEntry): PersonId[] => e.thanks ?? [];
+
+/* ---------- Personnes ---------- */
+
+const DEFAULT_CAP = 20;
+const COAT_CYCLE: Coat[] = ['roux', 'blanc', 'noir', 'calico', 'siamois', 'gris', 'smoking', 'bleu', 'creme', 'ecaille', 'brun'];
+
+export function addPerson(state: AppState, name: string, id: string = uid(), today?: ISODate): AppState {
+  const n = name.trim();
+  if (!n) return state;
+  const fur = COAT_CYCLE[state.people.length % COAT_CYCLE.length];
+  const caps = { ...copyCaps(state.caps), [id]: Array(7).fill(DEFAULT_CAP) };
+  const weekCaps = today ? { ...state.weekCaps, [monday(today)]: copyCaps(caps) } : state.weekCaps;
+  return { ...state, people: [...state.people, { id, name: n, fur }], caps, weekCaps };
+}
+
+/** Une personne quitte le foyer : son historique reste, elle sort de la répartition. */
+export function removePerson(state: AppState, id: string, now: number): AppState {
+  if (state.people.filter((p) => !p.left).length <= 1) return state;
+  return {
+    ...state,
+    people: state.people.map((p) => (p.id === id ? { ...p, left: true } : p)),
+    tasks: state.tasks.map((t) => (t.assign.kind === 'fixed' && t.assign.person === id ? { ...t, assign: { kind: 'auto' }, updatedAt: now } : t)),
+  };
+}
+
+export function setHome(state: AppState, patch: Partial<Home>): AppState {
+  return { ...state, home: { ...state.home, ...patch } };
 }
 
 /* ---------- Absences ---------- */
@@ -247,15 +287,13 @@ export function setMaxPerDay(state: AppState, max: number | null): AppState {
 
 /* ---------- État de départ ---------- */
 
-export function emptyState(today: ISODate): AppState {
-  const caps: Caps = { p1: [25, 25, 25, 25, 25, 25, 25], p2: [25, 25, 25, 25, 25, 25, 25] };
+export function emptyState(today: ISODate, people: { id: string; name: string }[] = [{ id: 'p1', name: 'Moi' }], home: Home = { name: 'Mon foyer', kind: 'seul' }): AppState {
+  const caps: Caps = Object.fromEntries(people.map((p) => [p.id, Array(7).fill(DEFAULT_CAP)]));
   return {
     version: 1,
     createdOn: today,
-    people: [
-      { id: 'p1', name: 'Hugo', fur: 'roux' },
-      { id: 'p2', name: 'Jennifer', fur: 'blanc' },
-    ],
+    home,
+    people: people.map((p, i) => ({ id: p.id, name: p.name, fur: COAT_CYCLE[i % COAT_CYCLE.length] })),
     rooms: [],
     tasks: [],
     log: [],
@@ -269,31 +307,88 @@ export function emptyState(today: ISODate): AppState {
   };
 }
 
-/** Exemple de départ : quelques pièces et tâches courantes, toutes modifiables. */
-export function seedState(today: ISODate): AppState {
-  const base = emptyState(today);
-  const rooms = ['Cuisine', 'Salon', 'Chambre', 'Salle de bain', 'Entrée', 'WC'].map((name, i) => ({ id: 'room-' + i, name }));
-  const [cuisine, salon, chambre, sdb, entree, wc] = rooms.map((r) => r.id);
+export type Pet = 'chat' | 'chien';
+
+export interface SetupInput {
+  kind: HomeKind;
+  name: string;
+  people: string[];
+  pets: Pet[];
+  /** Pièces et tâches de départ, ou un foyer vide. */
+  examples: boolean;
+}
+
+export const HOME_KINDS: { id: HomeKind; label: string; hint: string }[] = [
+  { id: 'seul', label: 'Seul', hint: 'Votre ménage, à votre rythme' },
+  { id: 'couple', label: 'En couple', hint: 'Deux personnes qui se répartissent tout' },
+  { id: 'coloc', label: 'Colocation', hint: 'Parties communes, chacun son tour' },
+  { id: 'famille', label: 'Famille', hint: 'Adultes et enfants, avec ou sans compte' },
+];
+
+/** Crée un foyer à partir des réponses de l'écran d'accueil. */
+export function setupState(today: ISODate, input: SetupInput): AppState {
+  const names = input.people.map((n) => n.trim()).filter(Boolean);
+  const people = (names.length ? names : ['Moi']).map((name, i) => ({ id: 'p' + (i + 1), name }));
+  const base = emptyState(today, people, { name: input.name.trim() || 'Mon foyer', kind: input.kind });
+  if (!input.examples) return base;
+  const k = input.kind;
+  const roomNames = ['Cuisine', 'Salon', 'Salle de bain', 'WC', 'Entrée'];
+  if (k === 'seul' || k === 'couple') roomNames.splice(2, 0, 'Chambre');
+  if (k === 'famille') roomNames.splice(2, 0, 'Chambre des parents', 'Chambre des enfants');
+  if (k === 'coloc') roomNames.push('Couloir');
+  const rooms = roomNames.map((name, i) => ({ id: 'room-' + i, name }));
+  const room = (name: string) => rooms.find((r) => r.name === name)?.id ?? null;
+  const bedroom = room('Chambre') ?? room('Chambre des parents');
   const everyDay = [0, 1, 2, 3, 4, 5, 6];
   const auto: Assign = { kind: 'auto' };
-  const alt: Assign = { kind: 'alternate' };
+  // En colocation, les grosses tâches tournent ; en couple, elles alternent ; sinon, l'app répartit
+  const turn: Assign = k === 'coloc' || k === 'couple' ? { kind: 'alternate' } : auto;
   const t = (
     id: string, name: string, roomId: string | null, group: string, minutes: number, hardness: number,
     cycle: Cycle, assign: Assign, startIn = 0, time: string | null = null, covers: string[] = [],
   ): Task => ({ id, name, roomId, group, minutes, hardness, cycle, time, assign, covers, measures: [], startOn: addDays(today, startIn), updatedAt: 0 });
   const tasks: Task[] = [
-    t('t-chats-matin', 'Nourrir les chats (matin)', cuisine, 'Chats', 3, 1, { kind: 'weekdays', days: everyDay }, auto, 0, '08:00'),
-    t('t-chats-soir', 'Nourrir les chats (soir)', cuisine, 'Chats', 3, 1, { kind: 'weekdays', days: everyDay }, auto, 0, '19:00'),
-    t('t-litiere', 'Litière des chats', entree, 'Chats', 5, 4, { kind: 'interval', every: 2 }, alt, 0),
-    t('t-vaisselle', 'Vaisselle', cuisine, 'Cuisine', 15, 3, { kind: 'weekdays', days: everyDay }, auto, 0),
-    t('t-poubelle', 'Sortir la poubelle', cuisine, 'Cuisine', 5, 2, { kind: 'interval', every: 3 }, auto, 1),
-    t('t-balai-chambre', 'Balai, chambre', chambre, 'Sols', 8, 2, { kind: 'interval', every: 3 }, auto, 0),
-    t('t-balai-global', "Balai, tout l'appartement", null, 'Sols', 25, 3, { kind: 'interval', every: 7 }, alt, 2, null, ['t-balai-chambre']),
-    t('t-aspirateur', 'Aspirateur', salon, 'Sols', 15, 3, { kind: 'interval', every: 7 }, auto, 3),
-    t('t-sdb', 'Nettoyer la salle de bain', sdb, 'Nettoyage', 30, 5, { kind: 'interval', every: 7 }, alt, 1),
-    t('t-wc', 'Nettoyer les WC', wc, 'Nettoyage', 10, 5, { kind: 'interval', every: 7 }, alt, 4),
-    t('t-lessive', 'Lancer une lessive', sdb, 'Linge', 10, 2, { kind: 'interval', every: 4 }, auto, 2),
-    t('t-draps', 'Changer les draps', chambre, 'Linge', 15, 3, { kind: 'interval', every: 14 }, auto, 5),
+    t('t-vaisselle', 'Vaisselle', room('Cuisine'), 'Cuisine', 15, 3, { kind: 'weekdays', days: everyDay }, auto, 0),
+    t('t-poubelle', 'Sortir la poubelle', room('Cuisine'), 'Cuisine', 5, 2, { kind: 'interval', every: 3 }, auto, 1),
+    t('t-aspirateur', 'Aspirateur', room('Salon'), 'Sols', 15, 3, { kind: 'interval', every: 7 }, auto, 3),
+    t('t-sdb', 'Nettoyer la salle de bain', room('Salle de bain'), 'Nettoyage', 30, 5, { kind: 'interval', every: 7 }, turn, 1),
+    t('t-wc', 'Nettoyer les WC', room('WC'), 'Nettoyage', 10, 5, { kind: 'interval', every: 7 }, turn, 4),
+    t('t-lessive', 'Lancer une lessive', room('Salle de bain'), 'Linge', 10, 2, { kind: 'interval', every: k === 'famille' ? 2 : 4 }, auto, 2),
   ];
+  if (bedroom) {
+    tasks.push(
+      t('t-balai-chambre', 'Balai, chambre', bedroom, 'Sols', 8, 2, { kind: 'interval', every: 3 }, auto, 0),
+      t('t-draps', 'Changer les draps', bedroom, 'Linge', 15, 3, { kind: 'interval', every: 14 }, auto, 5),
+    );
+  }
+  tasks.push(t('t-balai-global', 'Balai, tout le logement', null, 'Sols', 25, 3, { kind: 'interval', every: 7 }, turn, 2, null, bedroom ? ['t-balai-chambre'] : []));
+  if (k === 'coloc') {
+    tasks.push(
+      t('t-frigo', 'Nettoyer le frigo', room('Cuisine'), 'Cuisine', 20, 4, { kind: 'interval', every: 14 }, turn, 6),
+      t('t-recyclage', 'Sortir le recyclage', room('Cuisine'), 'Cuisine', 5, 2, { kind: 'interval', every: 7 }, turn, 3),
+    );
+  }
+  if (k === 'famille') {
+    tasks.push(t('t-chambre-enfants', 'Ranger la chambre des enfants', room('Chambre des enfants'), 'Rangement', 15, 3, { kind: 'interval', every: 2 }, auto, 1));
+  }
+  if (input.pets.includes('chat')) {
+    tasks.push(
+      t('t-chats-matin', 'Nourrir les chats (matin)', room('Cuisine'), 'Animaux', 3, 1, { kind: 'weekdays', days: everyDay }, auto, 0, '08:00'),
+      t('t-chats-soir', 'Nourrir les chats (soir)', room('Cuisine'), 'Animaux', 3, 1, { kind: 'weekdays', days: everyDay }, auto, 0, '19:00'),
+      t('t-litiere', 'Litière des chats', room('Entrée'), 'Animaux', 5, 4, { kind: 'interval', every: 2 }, turn, 0),
+    );
+  }
+  if (input.pets.includes('chien')) {
+    tasks.push(
+      t('t-chien-matin', 'Promener le chien (matin)', null, 'Animaux', 30, 2, { kind: 'weekdays', days: everyDay }, auto, 0, '08:30'),
+      t('t-chien-soir', 'Promener le chien (soir)', null, 'Animaux', 30, 2, { kind: 'weekdays', days: everyDay }, auto, 0, '19:30'),
+      t('t-chien-repas', 'Nourrir le chien', room('Cuisine'), 'Animaux', 3, 1, { kind: 'weekdays', days: everyDay }, auto, 0, '18:30'),
+    );
+  }
   return { ...base, rooms, tasks };
+}
+
+/** Exemple de départ utilisé par les tests : un couple avec des chats. */
+export function seedState(today: ISODate): AppState {
+  return setupState(today, { kind: 'couple', name: 'Notre foyer', people: ['Hugo', 'Jennifer'], pets: ['chat'], examples: true });
 }

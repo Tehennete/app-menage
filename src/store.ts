@@ -1,55 +1,90 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { AppState } from './engine/types';
-import { ensureWeek, seedState } from './engine/actions';
+import type { AppState, PersonId } from './engine/types';
+import { emptyState, ensureWeek } from './engine/actions';
 import { todayISO } from './engine/dates';
 
 /**
- * Stockage local de l'app : les données vivent d'abord sur l'appareil, ce qui permet
- * de s'en servir hors ligne. La synchronisation (src/sync) se branche dessus.
+ * Stockage de l'app sur l'appareil : les données vivent d'abord ici, ce qui permet de s'en
+ * servir hors ligne. Chaque foyer a son propre espace ("scope") : `local` pour un foyer
+ * sans compte, ou l'identifiant du foyer en ligne. La synchronisation (src/sync) se branche dessus.
  */
-const KEY = 'menage.v1';
+export type Scope = string;
+export const LOCAL: Scope = 'local';
+
+const SCOPE_KEY = 'menage.scope.v1';
+const stateKey = (scope: Scope) => (scope === LOCAL ? 'menage.v1' : 'menage.h.' + scope);
+const meKey = (scope: Scope) => 'menage.me.' + scope;
 let storageOk = true;
 
+const read = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    storageOk = false;
+    return null;
+  }
+};
+const write = (key: string, value: string | null) => {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+    storageOk = true;
+  } catch {
+    storageOk = false;
+  }
+};
+
 /** Complète un état venu d'une version précédente de l'app. */
-export const normalize = (s: AppState): AppState =>
-  Array.isArray(s.absences) && Array.isArray(s.swaps) && Array.isArray(s.groups) && s.rules
-    ? s
-    : { ...s, absences: s.absences ?? [], swaps: s.swaps ?? [], groups: s.groups ?? [], rules: s.rules ?? { maxPerDay: null } };
+export const normalize = (s: AppState): AppState => ({
+  ...s,
+  home: s.home ?? { name: 'Notre foyer', kind: s.people.length === 1 ? 'seul' : s.people.length === 2 ? 'couple' : 'coloc' },
+  absences: s.absences ?? [],
+  swaps: s.swaps ?? [],
+  groups: s.groups ?? [],
+  rules: s.rules ?? { maxPerDay: null },
+});
 
 const isState = (s: unknown): s is AppState => {
   const x = s as AppState | null;
   return !!x && x.version === 1 && Array.isArray(x.tasks) && Array.isArray(x.log) && Array.isArray(x.rooms) && Array.isArray(x.people) && !!x.caps;
 };
 
-function load(): AppState | null {
+function load(scope: Scope): AppState | null {
+  const raw = read(stateKey(scope));
+  if (!raw) return null;
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return null;
     const s = JSON.parse(raw);
-    return isState(s) ? normalize(s) : null;
+    return isState(s) ? ensureWeek(normalize(s), todayISO()) : null;
   } catch {
-    storageOk = false;
     return null;
   }
 }
 
-function save(s: AppState) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(s));
-    storageOk = true;
-  } catch {
-    storageOk = false;
-  }
-}
+const save = (scope: Scope, s: AppState) => write(stateKey(scope), JSON.stringify(s));
 
-let state: AppState = ensureWeek(load() ?? seedState(todayISO()), todayISO());
+let scope: Scope = read(SCOPE_KEY) ?? LOCAL;
+let loaded = load(scope);
+if (!loaded && scope !== LOCAL) {
+  scope = LOCAL;
+  loaded = load(LOCAL);
+}
+let state: AppState = loaded ?? emptyState(todayISO());
+/** Le foyer en cours a-t-il des données ? Sinon : écran d'accueil (local) ou chargement (en ligne). */
+let ready = !!loaded;
+let info = { scope, ready };
+
 const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((l) => l());
+const emit = () => {
+  info = { scope, ready };
+  listeners.forEach((l) => l());
+};
 
 export const getState = (): AppState => state;
+export const getScope = (): Scope => scope;
+export const isReady = (): boolean => ready;
 export const isStorageOk = (): boolean => storageOk;
 
-type ChangeListener = (prev: AppState, next: AppState) => void;
+type ChangeListener = (prev: AppState, next: AppState, scope: Scope) => void;
 let changeListener: ChangeListener | null = null;
 
 /** La synchronisation s'abonne ici pour connaître chaque modification faite sur l'appareil. */
@@ -62,20 +97,47 @@ export function update(fn: (s: AppState) => AppState) {
   const next = fn(state);
   if (next === prev) return;
   state = next;
-  save(state);
-  changeListener?.(prev, next);
+  ready = true;
+  save(scope, state);
+  changeListener?.(prev, next, scope);
   emit();
 }
 
 /** Remplace l'état par des données venues d'un autre appareil (pas une modification locale). */
-export function applyExternal(next: AppState) {
-  state = next;
-  save(state);
+export function applyExternal(next: AppState, forScope: Scope = scope) {
+  if (forScope !== scope) {
+    save(forScope, next);
+    return;
+  }
+  state = ensureWeek(normalize(next), todayISO());
+  ready = true;
+  save(scope, state);
   emit();
 }
 
 export function replaceState(s: AppState) {
-  update(() => ensureWeek(s, todayISO()));
+  update(() => ensureWeek(normalize(s), todayISO()));
+}
+
+/** Passe à un autre foyer. `initial` sert si l'appareil n'a encore rien pour ce foyer. */
+export function setScope(next: Scope, initial: AppState | null = null) {
+  if (next === scope && (ready || !initial)) return;
+  scope = next;
+  write(SCOPE_KEY, next);
+  const s = load(next) ?? (initial ? ensureWeek(normalize(initial), todayISO()) : null);
+  if (s && !load(next)) save(next, s);
+  state = s ?? emptyState(todayISO());
+  ready = !!s;
+  emit();
+}
+
+/** Données d'un foyer enregistrées sur l'appareil (sans changer de foyer). */
+export const peekScope = (s: Scope): AppState | null => load(s);
+
+/** Copie les données d'un foyer vers un autre espace (rattachement d'un foyer local à un compte). */
+export function copyScope(from: Scope, to: Scope) {
+  const raw = read(stateKey(from));
+  if (raw) write(stateKey(to), raw);
 }
 
 /** Lit une sauvegarde exportée. Renvoie null si le fichier n'est pas reconnu. */
@@ -99,16 +161,29 @@ export function useAppState(): AppState {
   return useSyncExternalStore(subscribe, getState);
 }
 
+export function useStoreInfo(): { scope: Scope; ready: boolean } {
+  return useSyncExternalStore(subscribe, () => info);
+}
+
 // Un autre onglet a modifié les données : on se met à jour
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
-    if (e.key !== KEY) return;
-    const s = load();
+    if (e.key !== stateKey(scope)) return;
+    const s = load(scope);
     if (s) {
       state = s;
+      ready = true;
       emit();
     }
   });
+}
+
+/* ---------- Qui utilise cet appareil (sans compte) ---------- */
+
+export const getDeviceMe = (s: Scope = scope): PersonId | null => read(meKey(s));
+export function setDeviceMe(id: PersonId | null, s: Scope = scope) {
+  write(meKey(s), id);
+  emit();
 }
 
 /** Date du jour, mise à jour au passage de minuit et au retour sur l'app. */

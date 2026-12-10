@@ -15,7 +15,8 @@ export type Modal =
   | { kind: 'task'; id: string }
   | { kind: 'edit'; id: string | null; roomId?: string | null }
   | { kind: 'oneoff' }
-  | { kind: 'settings' };
+  | { kind: 'settings' }
+  | { kind: 'newHome' };
 
 export function Bar({ pct, color, height = 12, paw = false }: { pct: number; color: string; height?: number; paw?: boolean }) {
   const w = Math.max(0, Math.min(100, pct));
@@ -104,19 +105,68 @@ export function Choice<T extends string>({ value, options, onChange, label }: {
 }
 
 /** Boutons "Fait par ..." : chacune des deux personnes, ou les deux. */
+/** Personnes qui participent encore à la répartition. */
+export const peopleOf = (state: AppState): Person[] => state.people.filter((p) => !p.left);
+
+/** Liste de prénoms lisible : « Alice », « Alice et Bruno », « Alice, Bruno et Chloé ». */
+export const namesOf = (state: AppState, ids: PersonId[]): string => {
+  const names = ids.map((id) => personOf(state, id).name);
+  return names.length <= 1 ? names.join('') : names.slice(0, -1).join(', ') + ' et ' + names[names.length - 1];
+};
+
+/** Boutons « Fait par » : chaque personne, ou plusieurs ensemble. */
 export function WhoButtons({ state, onPick }: { state: AppState; onPick: (by: PersonId[]) => void }) {
+  const people = peopleOf(state);
+  const [multi, setMulti] = useState(false);
+  const [picked, setPicked] = useState<PersonId[]>([]);
+  if (people.length === 1) {
+    return (
+      <div className="who">
+        <button type="button" className="btn" onClick={() => onPick([people[0].id])}>
+          <Avatar person={people[0]} size={24} />
+          <span>C'est fait</span>
+        </button>
+      </div>
+    );
+  }
+  if (multi) {
+    const toggle = (id: PersonId) => setPicked(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
+    return (
+      <div className="col">
+        <div className="who">
+          {people.map((p) => (
+            <button key={p.id} type="button" className={'btn' + (picked.includes(p.id) ? ' picked' : '')} aria-pressed={picked.includes(p.id)} onClick={() => toggle(p.id)}>
+              <Avatar person={p} size={24} />
+              <span style={{ color: furColor(p.fur) }}>{p.name}</span>
+            </button>
+          ))}
+        </div>
+        <div className="grid2">
+          <button type="button" className="btn primary" disabled={picked.length < 2} onClick={() => onPick(picked)}>Valider ({picked.length})</button>
+          <button type="button" className="btn" onClick={() => setMulti(false)}>Annuler</button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="who">
-      {state.people.map((p) => (
+      {people.map((p) => (
         <button key={p.id} type="button" className="btn" onClick={() => onPick([p.id])}>
           <Avatar person={p} size={24} />
           <span style={{ color: furColor(p.fur) }}>{p.name}</span>
         </button>
       ))}
-      <button type="button" className="btn" onClick={() => onPick(['p1', 'p2'])}>
-        <Cats state={state} ids={['p1', 'p2']} size={20} />
-        <span>À deux</span>
-      </button>
+      {people.length === 2 ? (
+        <button type="button" className="btn" onClick={() => onPick(people.map((p) => p.id))}>
+          <Cats state={state} ids={people.map((p) => p.id)} size={20} />
+          <span>À deux</span>
+        </button>
+      ) : (
+        <button type="button" className="btn" onClick={() => { setPicked([]); setMulti(true); }}>
+          <Cats state={state} ids={people.slice(0, 3).map((p) => p.id)} size={18} />
+          <span>À plusieurs</span>
+        </button>
+      )}
     </div>
   );
 }
