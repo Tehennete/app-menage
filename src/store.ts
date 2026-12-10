@@ -10,6 +10,10 @@ import { todayISO } from './engine/dates';
 const KEY = 'menage.v1';
 let storageOk = true;
 
+/** Complète un état venu d'une version précédente de l'app. */
+export const normalize = (s: AppState): AppState =>
+  Array.isArray(s.absences) && Array.isArray(s.swaps) ? s : { ...s, absences: s.absences ?? [], swaps: s.swaps ?? [] };
+
 const isState = (s: unknown): s is AppState => {
   const x = s as AppState | null;
   return !!x && x.version === 1 && Array.isArray(x.tasks) && Array.isArray(x.log) && Array.isArray(x.rooms) && Array.isArray(x.people) && !!x.caps;
@@ -20,7 +24,7 @@ function load(): AppState | null {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const s = JSON.parse(raw);
-    return isState(s) ? s : null;
+    return isState(s) ? normalize(s) : null;
   } catch {
     storageOk = false;
     return null;
@@ -76,7 +80,7 @@ export function replaceState(s: AppState) {
 export function parseBackup(text: string): AppState | null {
   try {
     const s = JSON.parse(text);
-    return isState(s) ? s : null;
+    return isState(s) ? normalize(s) : null;
   } catch {
     return null;
   }

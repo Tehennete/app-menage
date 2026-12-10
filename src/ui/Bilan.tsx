@@ -5,6 +5,8 @@ import { removeEntry } from '../engine/actions';
 import { formatRelative } from '../engine/dates';
 import { update } from '../store';
 import { Cats, personOf, pts } from './common';
+import { ThanksButton } from './Today';
+import { useSyncStatus } from '../sync/manager';
 import { Icon, Medal, furColor } from './sprites';
 
 const LABEL: Record<PeriodKind, string> = { week: 'Semaine', month: 'Mois', year: 'Année' };
@@ -19,6 +21,7 @@ export function Bilan({ state, today }: { state: AppState; today: ISODate }) {
   const pct1 = totalDone ? Math.round((cur.p1.done / totalDone) * 100) : 50;
   const history = useMemo(() => state.log.filter((e) => !e.coveredBy).sort((a, b) => b.at - a.at), [state.log]);
   const won = m.tally.p1 + m.tally.p2 > 0;
+  const me = useSyncStatus().me;
 
   return (
     <div className="screen">
@@ -101,6 +104,7 @@ export function Bilan({ state, today }: { state: AppState; today: ISODate }) {
                 {e.minutes ? ` · chrono ${e.minutes} min` : ''}
               </span>
             </div>
+            <ThanksButton state={state} entry={e} me={me} />
             <span className="px accent">+{pts(e.points)}</span>
             <button type="button" className="sq small" aria-label={'Retirer de l\'historique : ' + e.name} onClick={() => update((s) => removeEntry(s, e.id))}>
               <Icon name="close" size={12} />

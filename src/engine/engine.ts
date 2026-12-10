@@ -181,6 +181,19 @@ export function roomsState(state: AppState, today: ISODate, idx: LogIndex = inde
   return { global, rooms, overall, overallLevel: overall === null ? null : levelOf(overall) };
 }
 
+/* ---------- Absences et échanges ---------- */
+
+export const isAbsent = (state: AppState, p: PersonId, date: ISODate): boolean =>
+  state.absences.some((a) => a.person === p && a.from <= date && date <= a.to);
+
+/** Absence en cours ou à venir la plus proche, pour l'affichage. */
+export const absenceOn = (state: AppState, p: PersonId, date: ISODate) =>
+  state.absences.find((a) => a.person === p && a.from <= date && date <= a.to) ?? null;
+
+/** Échange en cours pour une tâche un jour donné (en attente ou accepté). */
+export const swapFor = (state: AppState, taskId: string, date: ISODate) =>
+  state.swaps.filter((s) => s.taskId === taskId && s.date === date && s.status !== 'declined').sort((a, b) => b.at - a.at)[0] ?? null;
+
 /* ---------- Capacités ---------- */
 
 /** Capacités en vigueur une semaine donnée : celles figées cette semaine-là, sinon les plus récentes avant. */
@@ -248,7 +261,9 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
   // 3. Attribution
   const wd = weekday(today);
   const ws = monday(today);
-  const caps = capsFor(state, today);
+  const baseCaps = capsFor(state, today);
+  const away: Record<PersonId, boolean> = { p1: isAbsent(state, 'p1', today), p2: isAbsent(state, 'p2', today) };
+  const caps: Caps = { p1: away.p1 ? baseCaps.p1.map((v, i) => (i === wd ? 0 : v)) : baseCaps.p1, p2: away.p2 ? baseCaps.p2.map((v, i) => (i === wd ? 0 : v)) : baseCaps.p2 };
   const weekCap: Record<PersonId, number> = { p1: sum(caps.p1), p2: sum(caps.p2) };
   const load: Record<PersonId, number> = { p1: 0, p2: 0 };
   for (const e of state.log) {
@@ -263,6 +278,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     const fits = (p: PersonId) => planned[p] + w <= caps[p][wd];
     let best: PersonId = ratio('p1') <= ratio('p2') ? 'p1' : 'p2';
     if (!fits(best) && fits(other(best))) best = other(best);
+    if (away[best] && !away[other(best)]) best = other(best);
     return best;
   };
   const rank = (t: Task) => (t.assign.kind === 'fixed' ? 0 : t.assign.kind === 'alternate' ? 1 : 2);
@@ -278,6 +294,11 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
       const prev = task.assign.kind === 'alternate' ? lastEntry(idx, task.id, today, true) : null;
       assigned = prev && prev.by.length === 1 ? other(prev.by[0]) : pickAuto(w);
     }
+    // Absent ce jour-là : la tâche passe à l'autre
+    if (away[assigned] && !away[other(assigned)]) assigned = other(assigned);
+    // Échange accepté pour aujourd'hui
+    const swap = swapFor(state, task.id, today);
+    if (swap && swap.status === 'accepted' && !(away[swap.to] && !away[swap.from])) assigned = swap.to;
     planned[assigned] += w;
     const todays = entriesOn(idx, task.id, today);
     const done = todays.find((e) => !e.coveredBy) ?? todays[0] ?? null;
@@ -405,8 +426,8 @@ export function stats(state: AppState, from: ISODate, to: ISODate, today: ISODat
   for (let d = a; d <= b; d = addDays(d, 1)) {
     const caps = capsFor(state, d);
     const wd = weekday(d);
-    out.p1.planned += caps.p1[wd];
-    out.p2.planned += caps.p2[wd];
+    if (!isAbsent(state, 'p1', d)) out.p1.planned += caps.p1[wd];
+    if (!isAbsent(state, 'p2', d)) out.p2.planned += caps.p2[wd];
   }
   out.p1.kept = out.p1.planned > 0 ? out.p1.done / out.p1.planned : null;
   out.p2.kept = out.p2.planned > 0 ? out.p2.done / out.p2.planned : null;

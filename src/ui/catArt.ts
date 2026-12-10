@@ -139,6 +139,17 @@ export const ACCESSORIES: Record<Accessory, AccDef> = {
     pal: { p: '#FF5FA2', c: '#FFE066', l: '#6FD3A8' },
     cells: cellsOf({ 2: [[7, 'p'], [9, 'p']], 3: [[6, 'p'], [7, 'p'], [8, 'c'], [9, 'p'], [10, 'p']], 4: [[7, 'p'], [8, 'p'], [9, 'p']], 5: [[8, 'l']] }),
   },
+  bonnet: {
+    label: 'Bonnet de Noël',
+    pal: { r: '#E5484D', s: '#B83237', w: '#F7F3FF' },
+    cells: cellsOf({
+      0: [...run(10, 14, 'r'), [19, 'w'], [20, 'w']],
+      1: [...run(8, 15, 'r'), [16, 's'], [17, 's'], [18, 's'], [19, 'w'], [20, 'w']],
+      2: [...run(7, 15, 'r'), [16, 's']],
+      3: run(6, 16, 'r'),
+      4: run(5, 18, 'w'),
+    }),
+  },
   foulard: {
     label: 'Foulard',
     pal: { r: '#FF6B6B', d: '#C94545' },

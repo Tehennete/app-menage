@@ -1,4 +1,4 @@
-import type { Accessory, AppState, Assign, Caps, Coat, Cycle, ISODate, LogEntry, PersonId, Task } from './types';
+import type { Accessory, AppState, Assign, Caps, Coat, Cycle, ISODate, LogEntry, PersonId, SoundId, Task } from './types';
 import { addDays, monday } from './dates';
 import { taskWeight, weight } from './engine';
 
@@ -153,7 +153,7 @@ export function deleteRoom(state: AppState, id: string): AppState {
   return { ...state, rooms: state.rooms.filter((r) => r.id !== id) };
 }
 
-export function setPerson(state: AppState, id: PersonId, patch: { name?: string; fur?: Coat; acc?: Accessory }): AppState {
+export function setPerson(state: AppState, id: PersonId, patch: { name?: string; fur?: Coat; acc?: Accessory; photo?: string | null; sound?: SoundId }): AppState {
   return { ...state, people: state.people.map((p) => (p.id === id ? { ...p, ...patch } : p)) };
 }
 
@@ -163,6 +163,56 @@ export function startChrono(state: AppState, taskId: string, now: number): AppSt
 
 export function stopChrono(state: AppState): AppState {
   return { ...state, chrono: null };
+}
+
+/* ---------- Merci ---------- */
+
+/** Dire merci pour une tâche faite (ou retirer son merci). */
+export function toggleThanks(state: AppState, entryId: string, now: number): AppState {
+  return { ...state, log: state.log.map((e) => (e.id === entryId ? { ...e, thankedAt: e.thankedAt ? null : now } : e)) };
+}
+
+/* ---------- Absences ---------- */
+
+export function addAbsence(state: AppState, person: PersonId, from: ISODate, to: ISODate): AppState {
+  if (!from || !to) return state;
+  const [a, b] = from <= to ? [from, to] : [to, from];
+  return { ...state, absences: [...state.absences, { id: uid(), person, from: a, to: b }] };
+}
+
+export function removeAbsence(state: AppState, id: string): AppState {
+  return { ...state, absences: state.absences.filter((a) => a.id !== id) };
+}
+
+/* ---------- Échanges ---------- */
+
+/** Propose à l'autre de prendre une tâche aujourd'hui. Remplace une proposition précédente. */
+export function proposeSwap(state: AppState, taskId: string, date: ISODate, from: PersonId, to: PersonId, now: number): AppState {
+  const swaps = state.swaps.filter((s) => !(s.taskId === taskId && s.date === date));
+  return { ...state, swaps: [...swaps, { id: uid(), taskId, date, from, to, status: 'pending', at: now }] };
+}
+
+export function answerSwap(state: AppState, id: string, accept: boolean, now: number): AppState {
+  return { ...state, swaps: state.swaps.map((s) => (s.id === id ? { ...s, status: accept ? 'accepted' : 'declined', at: now } : s)) };
+}
+
+export function cancelSwap(state: AppState, id: string): AppState {
+  return { ...state, swaps: state.swaps.filter((s) => s.id !== id) };
+}
+
+/** Oublie les échanges des jours passés. */
+export function pruneSwaps(state: AppState, today: ISODate): AppState {
+  const keep = state.swaps.filter((s) => s.date >= addDays(today, -7));
+  return keep.length === state.swaps.length ? state : { ...state, swaps: keep };
+}
+
+/* ---------- Groupes ---------- */
+
+/** Renomme un groupe sur toutes les tâches qui l'utilisent (et fusionne s'il existe déjà). */
+export function renameGroup(state: AppState, from: string, to: string, now: number): AppState {
+  const name = to.trim();
+  if (!from || from === name) return state;
+  return { ...state, tasks: state.tasks.map((t) => (t.group === from ? { ...t, group: name, updatedAt: now } : t)) };
 }
 
 /* ---------- État de départ ---------- */
@@ -182,6 +232,8 @@ export function emptyState(today: ISODate): AppState {
     caps,
     weekCaps: { [monday(today)]: copyCaps(caps) },
     chrono: null,
+    absences: [],
+    swaps: [],
   };
 }
 

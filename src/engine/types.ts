@@ -6,7 +6,9 @@ export type ISODate = string;
 
 /** Pelage du chat qui représente la personne. */
 export type Coat = 'roux' | 'blanc' | 'noir' | 'gris' | 'smoking' | 'calico' | 'siamois' | 'ecaille' | 'bleu' | 'creme' | 'brun';
-export type Accessory = 'aucun' | 'noeud' | 'lunettes' | 'couronne' | 'fleur' | 'foulard';
+export type Accessory = 'aucun' | 'noeud' | 'lunettes' | 'couronne' | 'fleur' | 'foulard' | 'bonnet';
+/** Son joué quand la personne valide une tâche. */
+export type SoundId = 'aucun' | 'grelot' | 'clochette' | 'mrrp' | 'miaou' | 'ronron';
 /** Ancien nom, gardé pour les données déjà enregistrées. */
 export type FurColor = Coat;
 
@@ -15,6 +17,9 @@ export interface Person {
   name: string;
   fur: Coat;
   acc?: Accessory;
+  /** Photo pixelisée (petite image JPEG en data URL), affichée à la place du chat. */
+  photo?: string | null;
+  sound?: SoundId;
 }
 
 export interface Room {
@@ -75,6 +80,27 @@ export interface LogEntry {
   oneOff: boolean;
   /** Entrée créée automatiquement parce qu'une tâche globale a été faite. */
   coveredBy: string | null;
+  /** Instant où l'autre a dit merci, s'il l'a fait. */
+  thankedAt?: number | null;
+}
+
+/** Période où une personne n'est pas là : ses tâches passent à l'autre. */
+export interface Absence {
+  id: string;
+  person: PersonId;
+  from: ISODate;
+  to: ISODate;
+}
+
+/** Proposition de confier une tâche du jour à l'autre. */
+export interface Swap {
+  id: string;
+  taskId: string;
+  date: ISODate;
+  from: PersonId;
+  to: PersonId;
+  status: 'pending' | 'accepted' | 'declined';
+  at: number;
 }
 
 export type Caps = Record<PersonId, number[]>;
@@ -96,6 +122,8 @@ export interface AppState {
   /** Capacités figées par semaine (clé = lundi), pour le calcul des médailles. */
   weekCaps: Record<ISODate, Caps>;
   chrono: Chrono | null;
+  absences: Absence[];
+  swaps: Swap[];
 }
 
 export type Level = 'ok' | 'todo' | 'urgent';

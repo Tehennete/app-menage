@@ -1,16 +1,17 @@
 import { useRef, useState } from 'react';
-import type { AppState, Assign, Cycle, ISODate, PersonId, Task } from '../engine/types';
-import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, cycleLabel, gauge, lastEntry, weight } from '../engine/engine';
+import type { AppState, Assign, Cycle, ISODate, Person, PersonId, Task } from '../engine/types';
+import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, cycleLabel, dayPlan, gauge, lastEntry, other, swapFor, weight } from '../engine/engine';
 import {
   type TaskInput, addOneOffDone, addRoom, addTask, checkTask, deleteRoom, deleteTask, emptyState, removeEntry,
-  renameRoom, seedState, setPerson, startChrono, stopChrono, updateTask,
+  cancelSwap, proposeSwap, renameGroup, renameRoom, seedState, setPerson, startChrono, stopChrono, updateTask,
 } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, diffDays, formatShort } from '../engine/dates';
 import { getState, isStorageOk, parseBackup, replaceState, update, useNow } from '../store';
 import {
-  Bar, Choice, Field, HardnessPicker, LEVEL_COLOR, LEVEL_LABEL, type Modal, Sheet, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
+  Avatar, Bar, Choice, Field, HardnessPicker, LEVEL_COLOR, LEVEL_LABEL, type Modal, Sheet, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
 } from './common';
 import { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS, Cat, Icon } from './sprites';
+import { SOUNDS, type SoundPrefs, loadPrefs, playSound, savePrefs } from './sounds';
 import { chooseData, enterHousehold, signIn, signOut, signUp, startHousehold, syncNow, useSyncStatus } from '../sync/manager';
 
 const coefText = (h: number) => String(COEFS[h - 1]).replace('.', ',');
@@ -60,8 +61,12 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
   const check = (by: PersonId[]) => {
     const minutes = chrono ? chronoMinutes(chrono.startedAt, Date.now()) : null;
     update((s) => checkTask(s, id, by, today, Date.now(), minutes));
+    playSound(personOf(state, by[0]).sound ?? 'grelot');
     close();
   };
+  // Échange : seulement pour une tâche prévue aujourd'hui et pas encore faite
+  const row = entry ? null : dayPlan(state, today, idx).rows.find((r) => r.task.id === id) ?? null;
+  const swap = row ? swapFor(state, id, today) : null;
   let dueText = 'Non planifiée';
   if (g) {
     const n = diffDays(g.due, today);
@@ -121,12 +126,28 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
         </Field>
       )}
 
+      {row ? (
+        swap && swap.status === 'pending' ? (
+          <div className="card col">
+            <span className="sub">Proposée à {personOf(state, swap.to).name} aujourd'hui, en attente de réponse.</span>
+            <button type="button" className="btn" onClick={() => update((s) => cancelSwap(s, swap.id))}>Annuler la proposition</button>
+          </div>
+        ) : (
+          <button type="button" className="btn" onClick={() => { update((s) => proposeSwap(s, id, today, row.assigned, other(row.assigned), Date.now())); close(); }}>
+            Proposer à {personOf(state, other(row.assigned)).name} pour aujourd'hui
+          </button>
+        )
+      ) : null}
+      {row && swap?.status === 'declined' ? <span className="hint">{personOf(state, swap.to).name} n'a pas pu la prendre aujourd'hui.</span> : null}
+
       <button type="button" className="btn" onClick={() => open({ kind: 'edit', id })}>Modifier la tâche</button>
     </Sheet>
   );
 }
 
 /* ---------- Création et modification d'une tâche ---------- */
+
+const NEW_GROUP = '__nouveau__';
 
 type CycleKind = Cycle['kind'];
 
@@ -149,6 +170,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const [assign, setAssign] = useState<Assign>(existing?.assign ?? { kind: 'auto' });
   const [covers, setCovers] = useState<string[]>(existing?.covers ?? []);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [newGroup, setNewGroup] = useState(false);
 
   const groups = [...new Set(state.tasks.map((t) => t.group).filter(Boolean))].sort();
   const coverable = state.tasks.filter((t) => t.roomId !== null && t.id !== id && t.cycle.kind !== 'ondemand' && t.cycle.kind !== 'once');
@@ -181,8 +203,24 @@ export function TaskEditor({ state, today, id, roomId, close }: {
           </select>
         </Field>
         <Field label="Groupe">
-          <input className="input" value={group} onChange={(e) => setGroup(e.target.value)} list="groupes" placeholder="Linge, sols..." />
-          <datalist id="groupes">{groups.map((g) => <option key={g} value={g} />)}</datalist>
+          {newGroup ? (
+            <input className="input" autoFocus value={group} onChange={(e) => setGroup(e.target.value)} placeholder="Nom du groupe" />
+          ) : (
+            <select
+              className="input"
+              value={group}
+              onChange={(e) => {
+                if (e.target.value === NEW_GROUP) {
+                  setNewGroup(true);
+                  setGroup('');
+                } else setGroup(e.target.value);
+              }}
+            >
+              <option value="">Aucun</option>
+              {groups.map((g) => <option key={g} value={g}>{g}</option>)}
+              <option value={NEW_GROUP}>+ Nouveau groupe...</option>
+            </select>
+          )}
         </Field>
       </div>
 
@@ -297,6 +335,7 @@ export function OneOffSheet({ state, today, close }: { state: AppState; today: I
 
   const done = (by: PersonId[]) => {
     update((s) => addOneOffDone(s, { name, minutes, hardness, roomId: room }, by, today, Date.now()));
+    playSound(personOf(state, by[0]).sound ?? 'grelot');
     close();
   };
   const plan = () => {
@@ -343,6 +382,126 @@ export function OneOffSheet({ state, today, close }: { state: AppState; today: I
         </>
       )}
     </Sheet>
+  );
+}
+
+/* ---------- Photo, sons, groupes ---------- */
+
+/** Réduit une photo en 32 x 32 pixels, recadrée au centre : elle garde le style pixel de l'app. */
+async function pixelPhoto(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('image illisible'));
+      i.src = url;
+    });
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    const canvas = document.createElement('canvas');
+    canvas.width = 32;
+    canvas.height = 32;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('canvas indisponible');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 32, 32);
+    return canvas.toDataURL('image/jpeg', 0.85);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function PhotoPicker({ person }: { person: Person }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState('');
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setError('');
+    try {
+      const photo = await pixelPhoto(file);
+      update((s) => setPerson(s, person.id, { photo }));
+    } catch {
+      setError("Cette image n'a pas pu être lue.");
+    }
+  };
+  return (
+    <div className="col tight">
+      <div className="grid2">
+        <button type="button" className="btn small" onClick={() => ref.current?.click()}>{person.photo ? 'Changer la photo' : 'Mettre une photo'}</button>
+        {person.photo ? (
+          <button type="button" className="btn small" onClick={() => update((s) => setPerson(s, person.id, { photo: null }))}>Revenir au chat</button>
+        ) : null}
+      </div>
+      <span className="hint">{person.photo ? 'La photo remplace le chat, en petits pixels.' : 'En option : une photo, réduite en petits pixels, à la place du chat.'}</span>
+      {error ? <span className="hint" style={{ color: 'var(--urgent)' }}>{error}</span> : null}
+      <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
+    </div>
+  );
+}
+
+function SoundPrefsPanel() {
+  const [prefs, setPrefs] = useState<SoundPrefs>(loadPrefs);
+  const set = (p: SoundPrefs) => {
+    setPrefs(p);
+    savePrefs(p);
+  };
+  return (
+    <div className="card col">
+      <label className="checkline">
+        <input type="checkbox" checked={prefs.on} onChange={(e) => set({ ...prefs, on: e.target.checked })} />
+        <span>Sons activés sur cet appareil</span>
+      </label>
+      <label className="col tight">
+        <span className="field-label">Volume</span>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={prefs.volume}
+          disabled={!prefs.on}
+          onChange={(e) => set({ ...prefs, volume: Number(e.target.value) })}
+          onPointerUp={() => playSound('clochette')}
+          onKeyUp={() => playSound('clochette')}
+        />
+      </label>
+    </div>
+  );
+}
+
+function GroupsPanel({ state }: { state: AppState }) {
+  const groups = [...new Set(state.tasks.map((t) => t.group).filter(Boolean))].sort();
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const commit = (g: string) => {
+    const name = drafts[g];
+    if (name !== undefined && name.trim() && name.trim() !== g) update((s) => renameGroup(s, g, name, Date.now()));
+    setDrafts((d) => {
+      const next = { ...d };
+      delete next[g];
+      return next;
+    });
+  };
+  if (!groups.length) return <p className="sub">Aucun groupe pour l'instant. On en crée un depuis la fiche d'une tâche.</p>;
+  return (
+    <div className="col">
+      {groups.map((g) => {
+        const n = state.tasks.filter((t) => t.group === g).length;
+        return (
+          <div className="roomedit" key={g}>
+            <input
+              className="input"
+              aria-label={'Nom du groupe ' + g}
+              value={drafts[g] ?? g}
+              onChange={(e) => setDrafts((d) => ({ ...d, [g]: e.target.value }))}
+              onBlur={() => commit(g)}
+              onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+            />
+            <span className="sub nowrap">{n} tâche{n > 1 ? 's' : ''}</span>
+          </div>
+        );
+      })}
+      <span className="hint">Renommer un groupe avec le nom d'un autre les fusionne.</span>
+    </div>
   );
 }
 
@@ -417,7 +576,7 @@ function SyncPanel({ state }: { state: AppState }) {
           <div className="grid2">
             {state.people.map((p) => (
               <button key={p.id} type="button" className="btn" disabled={busy} onClick={() => void act(() => startHousehold(p.id))}>
-                <Cat fur={p.fur} acc={p.acc} size={24} />
+                <Avatar person={p} size={24} />
                 <span>Je suis {p.name}</span>
               </button>
             ))}
@@ -471,7 +630,7 @@ function SyncPanel({ state }: { state: AppState }) {
     <div className="col">
       {account}
       {me ? (
-        <span className="with-icon"><Cat fur={me.fur} acc={me.acc} size={22} />Vous êtes {me.name} dans l'app.</span>
+        <span className="with-icon"><Avatar person={me} size={22} />Vous êtes {me.name} dans l'app.</span>
       ) : null}
       {!st.complete && prettyCode ? (
         <div className="card col invite">
@@ -539,7 +698,7 @@ export function SettingsSheet({ state, today, close }: { state: AppState; today:
       {state.people.map((p) => (
         <div className="card col" key={p.id}>
           <div className="personrow">
-            <Cat fur={p.fur} acc={p.acc} size={48} label={'Chat de ' + p.name} />
+            <Avatar person={p} size={48} label={'Avatar de ' + p.name} />
             <input className="input" aria-label="Prénom" value={p.name} onChange={(e) => update((s) => setPerson(s, p.id, { name: e.target.value }))} />
           </div>
           <span className="field-label">Pelage</span>
@@ -562,8 +721,24 @@ export function SettingsSheet({ state, today, close }: { state: AppState; today:
             })}
           </div>
           <span className="hint">{COATS[p.fur]?.label ?? ''}{p.acc && p.acc !== 'aucun' ? ', ' + ACCESSORIES[p.acc].label.toLowerCase() : ''}</span>
+          <PhotoPicker person={p} />
+          <span className="field-label">Son quand {p.name} valide une tâche</span>
+          <div className="choice" role="group" aria-label={'Son de ' + p.name}>
+            {SOUNDS.map((snd) => {
+              const on = (p.sound ?? 'grelot') === snd.id;
+              return (
+                <button key={snd.id} type="button" className={'pill' + (on ? ' on' : '')} aria-pressed={on} onClick={() => { update((s) => setPerson(s, p.id, { sound: snd.id })); playSound(snd.id, true); }}>
+                  {snd.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       ))}
+      <SoundPrefsPanel />
+
+      <h3>Groupes</h3>
+      <GroupsPanel state={state} />
 
       <h3>Pièces</h3>
       <div className="col">

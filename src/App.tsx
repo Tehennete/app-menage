@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { indexLog } from './engine/engine';
-import { ensureWeek } from './engine/actions';
+import { ensureWeek, pruneSwaps } from './engine/actions';
 import { update, useAppState, useToday } from './store';
 import { type Modal } from './ui/common';
 import { Icon, type IconName } from './ui/sprites';
@@ -28,7 +28,7 @@ export function App() {
 
   // Nouvelle semaine : on fige ce que chacun avait prévu, pour les médailles
   useEffect(() => {
-    update((s) => ensureWeek(s, today));
+    update((s) => pruneSwaps(ensureWeek(s, today), today));
   }, [today]);
 
   return (

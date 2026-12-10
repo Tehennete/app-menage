@@ -1,4 +1,4 @@
-import type { AppState, Caps, Chrono, LogEntry, Person, Room, Task } from '../engine/types';
+import type { Absence, AppState, Caps, Chrono, LogEntry, Person, Room, Swap, Task } from '../engine/types';
 
 /**
  * Pour la synchronisation, l'état de l'app est découpé en petites entités indépendantes
@@ -23,6 +23,8 @@ export function toEntities(s: AppState): EntityMap {
   m.set('caps', s.caps);
   for (const k in s.weekCaps) m.set('week:' + k, s.weekCaps[k]);
   if (s.chrono) m.set('chrono', s.chrono);
+  for (const a of s.absences ?? []) m.set('absence:' + a.id, a);
+  for (const w of s.swaps ?? []) m.set('swap:' + w.id, w);
   return m;
 }
 
@@ -33,8 +35,12 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
   const tasks: Task[] = [];
   const log: LogEntry[] = [];
   const weekCaps: Record<string, Caps> = {};
+  const absences: Absence[] = [];
+  const swaps: Swap[] = [];
   for (const [key, data] of m) {
-    if (key.startsWith('room:')) rooms.push(data as Room);
+    if (key.startsWith('absence:')) absences.push(data as Absence);
+    else if (key.startsWith('swap:')) swaps.push(data as Swap);
+    else if (key.startsWith('room:')) rooms.push(data as Room);
     else if (key.startsWith('task:')) tasks.push(data as Task);
     else if (key.startsWith('log:')) log.push(data as LogEntry);
     else if (key.startsWith('week:')) weekCaps[key.slice(5)] = data as Caps;
@@ -54,6 +60,8 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
     caps: (m.get('caps') as Caps | undefined) ?? base.caps,
     weekCaps,
     chrono: (m.get('chrono') as Chrono | undefined) ?? null,
+    absences: absences.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.id < b.id ? -1 : 1)),
+    swaps: swaps.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
   };
 }
 

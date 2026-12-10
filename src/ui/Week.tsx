@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import type { AppState, ISODate, PersonId } from '../engine/types';
-import { type LogIndex, typicalWeekNeed, weekNeed, weekOneOffs } from '../engine/engine';
-import { setCap } from '../engine/actions';
+import { type LogIndex, isAbsent, typicalWeekNeed, weekNeed, weekOneOffs } from '../engine/engine';
+import { addAbsence, removeAbsence, setCap } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, addDays, formatShort, monday, weekday } from '../engine/dates';
 import { update } from '../store';
-import { Stepper, pts } from './common';
-import { Cat, Icon, furColor } from './sprites';
+import { Avatar, Field, Stepper, personOf, pts } from './common';
+import { Icon, furColor } from './sprites';
 
 interface Props {
   state: AppState;
@@ -50,7 +50,7 @@ export function Week({ state, today, idx }: Props) {
         <div className="grid3">
           {[p1, p2].map((p) => (
             <div className="col tight" key={p.id}>
-              <span className="sub with-icon"><Cat fur={p.fur} acc={p.acc} size={16} />{p.name}</span>
+              <span className="sub with-icon"><Avatar person={p} size={16} />{p.name}</span>
               <span className="px mid" style={{ color: furColor(p.fur) }}>{total(p.id)}</span>
             </div>
           ))}
@@ -76,8 +76,8 @@ export function Week({ state, today, idx }: Props) {
             >
               <span className="px day-letter">{letter}</span>
               <span className="day-need">{Math.round(need.perDay[i])}</span>
-              <span className="px" style={{ color: furColor(p1.fur) }}>{state.caps.p1[i]}</span>
-              <span className="px" style={{ color: furColor(p2.fur) }}>{state.caps.p2[i]}</span>
+              <span className="px" style={{ color: furColor(p1.fur) }}>{isAbsent(state, 'p1', addDays(ws, i)) ? 'abs' : state.caps.p1[i]}</span>
+              <span className="px" style={{ color: furColor(p2.fur) }}>{isAbsent(state, 'p2', addDays(ws, i)) ? 'abs' : state.caps.p2[i]}</span>
             </button>
           ))}
         </div>
@@ -91,7 +91,7 @@ export function Week({ state, today, idx }: Props) {
         </div>
         {[p1, p2].map((p) => (
           <div className="caprow" key={p.id}>
-            <Cat fur={p.fur} acc={p.acc} size={28} />
+            <Avatar person={p} size={28} />
             <span className="grow">{p.name}</span>
             <Stepper
               value={state.caps[p.id][day]}
@@ -103,11 +103,56 @@ export function Week({ state, today, idx }: Props) {
         ))}
       </section>
 
+      <Absences state={state} today={today} />
+
       {extra.length ? (
         <p className="note">
           Imprévus de la semaine : {extra.map((p) => `${p.name} +${pts(oneOffs[p.id])} pts`).join(', ')}. Les tâches en attribution automatique des jours suivants en tiennent compte.
         </p>
       ) : null}
     </div>
+  );
+}
+
+/** Mode absence : les tâches de la personne absente passent à l'autre pendant ces jours-là. */
+function Absences({ state, today }: { state: AppState; today: ISODate }) {
+  const [who, setWho] = useState<PersonId>('p1');
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(addDays(today, 2));
+  const list = state.absences.filter((a) => a.to >= today);
+  return (
+    <section className="col">
+      <h2 className="paw-title">Absences</h2>
+      <span className="sub">Pendant une absence, toutes les tâches passent à l'autre, et ces jours-là ne comptent pas pour les médailles.</span>
+      {list.map((a) => {
+        const p = personOf(state, a.person);
+        return (
+          <div className="histrow" key={a.id}>
+            <Avatar person={p} size={24} />
+            <div className="col tight grow">
+              <span>{p.name}</span>
+              <span className="sub">{a.from === a.to ? 'Le ' + formatShort(a.from) : `Du ${formatShort(a.from)} au ${formatShort(a.to)}`}</span>
+            </div>
+            <button type="button" className="sq small" aria-label={'Supprimer l\'absence de ' + p.name} onClick={() => update((s) => removeAbsence(s, a.id))}>
+              <Icon name="close" size={12} />
+            </button>
+          </div>
+        );
+      })}
+      <div className="card col">
+        <div className="grid2">
+          {state.people.map((p) => (
+            <button key={p.id} type="button" className={'pill' + (who === p.id ? ' on' : '')} aria-pressed={who === p.id} onClick={() => setWho(p.id)}>
+              {p.name}
+            </button>
+          ))}
+        </div>
+        <div className="grid2">
+          <Field label="Du"><input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value || today)} /></Field>
+          <Field label="Au"><input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value || from)} /></Field>
+        </div>
+        <button type="button" className="btn" onClick={() => update((s) => addAbsence(s, who, from, to))}>Ajouter l'absence</button>
+      </div>
+    </section>
   );
 }

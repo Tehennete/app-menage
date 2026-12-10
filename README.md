@@ -84,8 +84,21 @@ l'icône d'installation dans la barre d'adresse de Chrome ou d'Edge.
   Pour une même entité modifiée sur deux appareils, la modification la plus récente
   l'emporte. Une tâche cochée des deux côtés le même jour ne compte qu'une fois.
 
+## Au quotidien
+
+- **Cocher** une tâche : avec un compte, c'est la personne connectée qui est créditée ;
+  sans compte, la personne prévue. La fiche de la tâche permet de choisir.
+- **Merci** : le cœur sur une tâche faite par l'autre. Il reçoit un message sur son appareil.
+- **Échange** : depuis la fiche d'une tâche du jour, « Proposer à ... ». L'autre accepte ou refuse.
+- **Absence** : onglet Semaine. Les tâches passent à l'autre, et ces jours-là ne comptent
+  pas pour les médailles.
+- **Sons** : un son par personne (Réglages), synthétisé en direct par `src/ui/sounds.ts`.
+  Le volume et la coupure se règlent par appareil.
+- **Avatar** : un chat (pelage et accessoire) ou une photo, réduite en 32 x 32 pixels.
+
 ## Ce qui n'est pas encore fait
 
 - Notifications de rappel.
 - Conditions avancées de répartition (jamais telle personne, maximum par jour).
 - Quitter un foyer depuis l'app.
+- Vie de couple (courses, envies, petits mots), appartement en pixel art, rappels.

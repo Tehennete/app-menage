@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import type { AppState, Level, Person, PersonId } from '../engine/types';
 import { HARDNESS_NAMES } from '../engine/engine';
-import { Cat, Icon, furColor } from './sprites';
+import { Cat, Icon, type Mood, furColor } from './sprites';
 
 export const LEVEL_COLOR: Record<Level, string> = { ok: 'var(--ok)', todo: 'var(--todo)', urgent: 'var(--urgent)' };
 export const LEVEL_LABEL: Record<Level, string> = { ok: 'Fait', todo: 'À faire', urgent: 'Urgent' };
@@ -34,12 +34,25 @@ export function Bar({ pct, color, height = 12, paw = false }: { pct: number; col
   );
 }
 
+/** Avatar d'une personne : son chat, ou sa photo pixelisée si elle en a mis une. */
+export function Avatar({ person, size = 24, mood, label }: { person: Person; size?: number; mood?: Mood; label?: string }) {
+  if (person.photo) {
+    const h = Math.round((size * 16) / 24);
+    return (
+      <span className="photo-avatar" style={{ width: size, height: h }}>
+        <img src={person.photo} alt={label ?? ''} width={h} height={h} />
+      </span>
+    );
+  }
+  return <Cat fur={person.fur} acc={person.acc} mood={mood} size={size} label={label} />;
+}
+
 export function Cats({ state, ids, size = 24 }: { state: AppState; ids: PersonId[]; size?: number }) {
   return (
     <span className="cats">
       {ids.map((id) => {
         const p = personOf(state, id);
-        return <Cat key={id} fur={p.fur} acc={p.acc} size={size} label={p.name} />;
+        return <Avatar key={id} person={p} size={size} label={p.name} />;
       })}
     </span>
   );
@@ -96,7 +109,7 @@ export function WhoButtons({ state, onPick }: { state: AppState; onPick: (by: Pe
     <div className="who">
       {state.people.map((p) => (
         <button key={p.id} type="button" className="btn" onClick={() => onPick([p.id])}>
-          <Cat fur={p.fur} acc={p.acc} size={24} />
+          <Avatar person={p} size={24} />
           <span style={{ color: furColor(p.fur) }}>{p.name}</span>
         </button>
       ))}

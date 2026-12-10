@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState } from '../engine/types';
-import { addOneOffDone, addRoom, checkTask, deleteTask, seedState, setPerson, updateTask } from '../engine/actions';
+import { addAbsence, addOneOffDone, addRoom, answerSwap, checkTask, deleteTask, proposeSwap, seedState, setPerson, toggleThanks, updateTask } from '../engine/actions';
 import type { Row, SyncMeta } from './core';
 import { toEntities } from './entities';
 import { type RemoteRow, SyncSession, type Transport } from './session';
@@ -181,6 +181,23 @@ describe('synchronisation', () => {
     await a.restart();
     expect(a.session.pending).toBe(0);
     expect(b.state.log).toHaveLength(2);
+  });
+
+  it('absences, échanges, merci et photo passent d\'un appareil à l\'autre', async () => {
+    const { a, b } = await pair();
+    a.edit((s) => addAbsence(s, 'p1', DAY, DAY));
+    a.edit((s) => proposeSwap(s, 't-litiere', DAY, 'p1', 'p2', tick()));
+    a.edit((s) => setPerson(s, 'p1', { photo: 'data:image/jpeg;base64,AAAA', sound: 'grelot' }));
+    await a.session.syncNow();
+    expect(b.state.absences).toHaveLength(1);
+    expect(b.state.swaps[0].status).toBe('pending');
+    expect(b.state.people[0].photo).toBe('data:image/jpeg;base64,AAAA');
+    b.edit((s) => answerSwap(s, s.swaps[0].id, true, tick()));
+    b.edit((s) => toggleThanks(s, s.log[0].id, tick()));
+    await b.session.syncNow();
+    expect(a.state.swaps[0].status).toBe('accepted');
+    expect(a.state.log[0].thankedAt).toBeTruthy();
+    expect(snapshot(a.state)).toBe(snapshot(b.state));
   });
 
   it('appareil déjà utilisé et compte déjà rempli : on demande lequel garder', async () => {

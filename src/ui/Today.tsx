@@ -1,12 +1,13 @@
-import { useMemo } from 'react';
-import type { AppState, ISODate, LogEntry } from '../engine/types';
-import { type LogIndex, type PlanRow, dayPlan, roomsState } from '../engine/engine';
-import { checkTask, removeEntry, stopChrono } from '../engine/actions';
-import { formatLong } from '../engine/dates';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { AppState, ISODate, LogEntry, PersonId } from '../engine/types';
+import { type LogIndex, type PlanRow, absenceOn, dayPlan, other, roomsState } from '../engine/engine';
+import { answerSwap, cancelSwap, checkTask, removeEntry, stopChrono, toggleThanks } from '../engine/actions';
+import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
-import { Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, personOf, pts } from './common';
+import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, personOf, pts } from './common';
 import { Cat, Icon, furColor, moodOf } from './sprites';
 import { useSyncStatus } from '../sync/manager';
+import { playSound } from './sounds';
 
 interface Props {
   state: AppState;
@@ -16,13 +17,80 @@ interface Props {
   goRooms: () => void;
 }
 
+const SEEN_KEY = 'menage.thanks-seen.v1';
+const loadSeen = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[];
+  } catch {
+    return [];
+  }
+};
+
+/** Petite fête quand on coche : les points et des cœurs s'envolent. */
+function Burst({ points }: { points: number }) {
+  return (
+    <span className="burst" aria-hidden="true">
+      <span className="burst-pts px">+{pts(points)}</span>
+      <span className="burst-heart h1"><Icon name="heart" size={12} /></span>
+      <span className="burst-heart h2"><Icon name="heart" size={9} /></span>
+      <span className="burst-heart h3"><Icon name="heart" size={10} /></span>
+    </span>
+  );
+}
+
+/** Pluie de pattes et de cœurs quand toute la journée est faite. */
+function Rain() {
+  const drops = useMemo(
+    () => Array.from({ length: 22 }, (_, i) => ({ left: (i * 47) % 100, delay: (i % 7) * 0.12, heart: i % 3 === 0, size: 12 + (i % 4) * 3 })),
+    [],
+  );
+  return (
+    <div className="rain" aria-hidden="true">
+      {drops.map((d, i) => (
+        <span key={i} className={'drop' + (d.heart ? ' heart' : '')} style={{ left: d.left + '%', animationDelay: d.delay + 's' }}>
+          <Icon name={d.heart ? 'heart' : 'paw'} size={d.size} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export function Today({ state, today, idx, open, goRooms }: Props) {
   const plan = useMemo(() => dayPlan(state, today, idx), [state, today, idx]);
   const overall = useMemo(() => roomsState(state, today, idx), [state, today, idx]);
   const chrono = state.chrono;
   const now = useNow(!!chrono);
+  const me = useSyncStatus().me;
   const chronoTask = chrono ? state.tasks.find((t) => t.id === chrono.taskId) : null;
   const roomName = (id: string | null) => (id ? state.rooms.find((r) => r.id === id)?.name ?? 'Pièce supprimée' : 'Global');
+
+  /* Filtres */
+  const [who, setWho] = useState<'all' | PersonId>('all');
+  const [room, setRoom] = useState('all');
+  const [group, setGroup] = useState('all');
+  const groups = useMemo(() => [...new Set(state.tasks.map((t) => t.group).filter(Boolean))].sort(), [state.tasks]);
+  const filtered = who !== 'all' || room !== 'all' || group !== 'all';
+  const keep = (r: PlanRow) =>
+    (who === 'all' || (r.done ? r.done.by.includes(who) : r.assigned === who)) &&
+    (room === 'all' || (room === 'global' ? r.task.roomId === null : r.task.roomId === room)) &&
+    (group === 'all' || r.task.group === group);
+  const rows = plan.rows.filter(keep);
+
+  /* Animations */
+  const [recent, setRecent] = useState<Record<string, number>>({});
+  const [rain, setRain] = useState(false);
+  const allDone = plan.rows.length > 0 && plan.rows.every((r) => r.done);
+  const wasDone = useRef(allDone);
+  useEffect(() => {
+    if (allDone && !wasDone.current && Object.keys(recent).length) {
+      setRain(true);
+      setTimeout(() => playSound('clochette'), 350);
+      const t = setTimeout(() => setRain(false), 2600);
+      wasDone.current = allDone;
+      return () => clearTimeout(t);
+    }
+    wasDone.current = allDone;
+  }, [allDone, recent]);
 
   const toggle = (row: PlanRow) => {
     if (row.done) {
@@ -31,7 +99,17 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
       return;
     }
     const minutes = chrono && chrono.taskId === row.task.id ? chronoMinutes(chrono.startedAt, Date.now()) : null;
-    update((s) => checkTask(s, row.task.id, [row.assigned], today, Date.now(), minutes));
+    // Avec un compte, cocher veut dire « je l'ai fait » ; sinon, c'est la personne prévue
+    const doer = me ?? row.assigned;
+    update((s) => checkTask(s, row.task.id, [doer], today, Date.now(), minutes));
+    playSound(personOf(state, doer).sound ?? 'grelot');
+    const id = row.task.id;
+    setRecent((r) => ({ ...r, [id]: row.points }));
+    setTimeout(() => setRecent((r) => {
+      const next = { ...r };
+      delete next[id];
+      return next;
+    }), 1200);
   };
 
   const chip = (row: PlanRow): { text: string; color: string } => {
@@ -41,12 +119,32 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
     return { text: 'À faire', color: 'var(--todo)' };
   };
 
+  /* Échanges proposés pour aujourd'hui */
+  const swaps = state.swaps.filter((s) => s.date === today && s.status === 'pending');
+
+  /* Absences en cours */
+  const away = state.people.map((p) => ({ p, a: absenceOn(state, p.id, today) })).filter((x) => x.a);
+
+  /* Merci reçus depuis trois jours, pas encore vus sur cet appareil */
+  const [seen, setSeen] = useState<string[]>(loadSeen);
+  const thanks = me
+    ? state.log.filter((e) => e.thankedAt && e.by.length === 1 && e.by[0] === me && e.date >= addDays(today, -3) && !seen.includes(e.id))
+    : [];
+  const dismissThanks = () => {
+    const next = [...seen, ...thanks.map((e) => e.id)].slice(-200);
+    setSeen(next);
+    try {
+      localStorage.setItem(SEEN_KEY, JSON.stringify(next));
+    } catch {
+      /* rien */
+    }
+  };
+
   const nothing = plan.rows.length === 0 && plan.extras.length === 0;
-  const allDone = plan.rows.length > 0 && plan.rows.every((r) => r.done);
-  const me = useSyncStatus().me;
 
   return (
     <div className="screen">
+      {rain ? <Rain /> : null}
       <header className="head">
         <div className="head-text">
           <span className="sub">{formatLong(today)}</span>
@@ -68,7 +166,7 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
           const planned = plan.planned[p.id];
           return (
             <div className="sumrow" key={p.id}>
-              <Cat fur={p.fur} acc={p.acc} size={28} />
+              <Avatar person={p} size={28} />
               <span className="px sum-name">{p.name}{p.id === me ? <span className="me-tag">vous</span> : null}</span>
               <Bar pct={planned ? (done / planned) * 100 : done ? 100 : 0} color={furColor(p.fur)} paw />
               <span className="px sum-pts">{pts(done)} / {pts(planned)} pts</span>
@@ -76,6 +174,53 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
           );
         })}
       </section>
+
+      {thanks.length ? (
+        <section className="card thanks-card" role="status">
+          <span className="heart-icon"><Icon name="heart" size={22} /></span>
+          <div className="col tight grow">
+            <span className="px">{personOf(state, other(me!)).name} vous dit merci</span>
+            <span className="sub">Pour : {[...new Set(thanks.map((e) => e.name))].join(', ')}</span>
+          </div>
+          <button type="button" className="sq small" aria-label="Masquer" onClick={dismissThanks}><Icon name="close" size={12} /></button>
+        </section>
+      ) : null}
+
+      {away.map(({ p, a }) => (
+        <p className="note" key={p.id}>
+          {p.name} n'est pas là jusqu'au {formatShort(a!.to)} : ses tâches passent à {personOf(state, other(p.id)).name}.
+        </p>
+      ))}
+
+      {swaps.map((sw) => {
+        const task = state.tasks.find((t) => t.id === sw.taskId);
+        if (!task) return null;
+        const from = personOf(state, sw.from);
+        const to = personOf(state, sw.to);
+        const mine = me === sw.from;
+        return (
+          <section className="card swap-card" key={sw.id}>
+            <div className="with-icon">
+              <Avatar person={from} size={24} />
+              <span className="grow">
+                {mine ? `Proposé à ${to.name} : ` : `${from.name} ${me ? 'vous' : 'à ' + to.name} propose : `}
+                <b>{task.name}</b>
+              </span>
+            </div>
+            {mine ? (
+              <div className="spread">
+                <span className="sub">En attente de sa réponse.</span>
+                <button type="button" className="btn small" onClick={() => update((s) => cancelSwap(s, sw.id))}>Annuler</button>
+              </div>
+            ) : (
+              <div className="grid2">
+                <button type="button" className="btn ok" onClick={() => update((s) => answerSwap(s, sw.id, true, Date.now()))}>Je la prends</button>
+                <button type="button" className="btn" onClick={() => update((s) => answerSwap(s, sw.id, false, Date.now()))}>Pas aujourd'hui</button>
+              </div>
+            )}
+          </section>
+        );
+      })}
 
       {chrono && chronoTask ? (
         <section className="card chrono-banner">
@@ -88,14 +233,28 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
         </section>
       ) : null}
 
-      {state.log.length === 0 && state.tasks.some((t) => t.id.startsWith('t-')) ? (
-        <p className="note">
-          Les pièces et les tâches affichées sont un exemple de départ. Adaptez-les depuis l'onglet Pièces, ou repartez de zéro dans les réglages.
-        </p>
-      ) : null}
-
       <section className="col">
-        <h2 className="paw-title">Tâches du jour</h2>
+        <div className="spread">
+          <h2 className="paw-title">Tâches du jour</h2>
+          {filtered ? <button type="button" className="linkbtn" onClick={() => { setWho('all'); setRoom('all'); setGroup('all'); }}>Tout afficher</button> : null}
+        </div>
+        {plan.rows.length > 4 || filtered ? (
+          <div className="filters">
+            <select className="input small" aria-label="Filtrer par personne" value={who} onChange={(e) => setWho(e.target.value as 'all' | PersonId)}>
+              <option value="all">Tous</option>
+              {state.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            <select className="input small" aria-label="Filtrer par pièce" value={room} onChange={(e) => setRoom(e.target.value)}>
+              <option value="all">Pièces</option>
+              {state.rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              <option value="global">Tout l'appartement</option>
+            </select>
+            <select className="input small" aria-label="Filtrer par groupe" value={group} onChange={(e) => setGroup(e.target.value)}>
+              <option value="all">Groupes</option>
+              {groups.map((g) => <option key={g} value={g}>{g}</option>)}
+            </select>
+          </div>
+        ) : null}
         {nothing ? (
           <div className="card cat-scene">
             <Cat fur="gris" mood="sleep" size={56} />
@@ -103,7 +262,7 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
             <span className="sub grow">Rien de prévu aujourd'hui. Profitez-en, ou ajoutez une tâche depuis l'onglet Pièces.</span>
           </div>
         ) : null}
-        {allDone ? (
+        {allDone && !filtered ? (
           <div className="card cat-scene done-card" role="status">
             <Cats state={state} ids={['p1', 'p2']} size={36} />
             <div className="col tight grow">
@@ -112,11 +271,14 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
             </div>
           </div>
         ) : null}
-        {plan.rows.map((row) => {
+        {filtered && rows.length === 0 ? <p className="note">Aucune tâche du jour avec ces filtres.</p> : null}
+        {rows.map((row) => {
           const c = chip(row);
           const doers = row.done ? row.done.by : [row.assigned];
+          const burst = recent[row.task.id];
+          const pending = state.swaps.some((s) => s.taskId === row.task.id && s.date === today && s.status === 'pending');
           return (
-            <div className="row" key={row.task.id}>
+            <div className={'row' + (burst ? ' just-done' : '')} key={row.task.id}>
               <button
                 type="button"
                 className="checkbtn"
@@ -130,18 +292,19 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
                 <span className={'px row-name' + (row.done ? ' done' : '')}>{row.task.name}</span>
                 <span className="row-meta">
                   <b style={{ color: c.color }}>{c.text}</b> · {roomName(row.task.roomId)}
+                  {pending ? ' · échange proposé' : ''}
                 </span>
               </button>
+              {row.done && !row.done.coveredBy ? <ThanksButton state={state} entry={row.done} me={me} /> : null}
               <div className="row-side">
-                <Cats state={state} ids={doers} size={doers.length > 1 ? 18 : 24} />
+                <span className="hop"><Cats state={state} ids={doers} size={doers.length > 1 ? 18 : 24} /></span>
                 <span className="px row-pts">{row.done ? '+' + pts(row.done.points) : row.points + ' pts'}</span>
               </div>
+              {burst ? <Burst points={burst} /> : null}
             </div>
           );
         })}
-        {plan.extras.map((e) => (
-          <ExtraRow key={e.id} state={state} entry={e} />
-        ))}
+        {!filtered && plan.extras.map((e) => <ExtraRow key={e.id} state={state} entry={e} me={me} today={today} />)}
       </section>
 
       {plan.skipped.map((s) => (
@@ -159,8 +322,35 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
   );
 }
 
+/** Bouton merci, pour une tâche faite par l'autre. */
+export function ThanksButton({ state, entry, me }: { state: AppState; entry: LogEntry; me: PersonId | null }) {
+  if (entry.by.length !== 1) return null; // faite à deux : pas de merci
+  const doer = entry.by[0];
+  if (me && me === doer) {
+    // Sur l'appareil de celui qui l'a faite : on montre seulement le cœur reçu
+    return entry.thankedAt ? (
+      <span className="thanks on" title={`${personOf(state, other(doer)).name} vous dit merci`}><Icon name="heart" size={14} label="Merci reçu" /></span>
+    ) : null;
+  }
+  const on = !!entry.thankedAt;
+  return (
+    <button
+      type="button"
+      className={'thanks' + (on ? ' on' : '')}
+      aria-pressed={on}
+      aria-label={(on ? 'Retirer le merci à ' : 'Dire merci à ') + personOf(state, doer).name + ' pour : ' + entry.name}
+      onClick={() => {
+        if (!on) playSound('ronron');
+        update((s) => toggleThanks(s, entry.id, Date.now()));
+      }}
+    >
+      <Icon name="heart" size={14} />
+    </button>
+  );
+}
+
 /** Ce qui a été fait aujourd'hui hors planning : imprévu, ou tâche faite en avance. */
-function ExtraRow({ state, entry }: { state: AppState; entry: LogEntry }) {
+function ExtraRow({ state, entry, me, today }: { state: AppState; entry: LogEntry; me: PersonId | null; today: ISODate }) {
   const who = entry.by.map((id) => personOf(state, id).name).join(' et ');
   return (
     <div className="row">
@@ -171,8 +361,10 @@ function ExtraRow({ state, entry }: { state: AppState; entry: LogEntry }) {
         <span className="px row-name done">{entry.name}</span>
         <span className="row-meta">
           <b style={{ color: 'var(--ok)' }}>{entry.oneOff ? 'Ponctuelle' : 'Faite en avance'}</b> · {who}
+          {entry.date !== today ? ' · ' + formatRelative(entry.date, today) : ''}
         </span>
       </div>
+      <ThanksButton state={state} entry={entry} me={me} />
       <div className="row-side">
         <Cats state={state} ids={entry.by} size={entry.by.length > 1 ? 18 : 24} />
         <span className="px row-pts">+{pts(entry.points)}</span>

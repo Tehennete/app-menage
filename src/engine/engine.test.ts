@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
 import { dayPlan, gauge, leaders, medals, nextDue, roomsState, stats, typicalWeekNeed, weekNeed, weight } from './engine';
-import { addOneOffDone, checkTask, emptyState, removeEntry, seedState, setCap } from './actions';
+import { addAbsence, addOneOffDone, answerSwap, checkTask, emptyState, proposeSwap, removeEntry, renameGroup, seedState, setCap, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
 const THU = '2026-12-10';
@@ -236,5 +236,58 @@ describe('exemple de départ', () => {
     // le jour du balai global, celui de la chambre saute
     const day = [0, 1, 2, 3, 4, 5, 6].map((i) => dayPlan(s, addDays(MON, i))).find((p) => p.skipped.length > 0);
     expect(day).toBeTruthy();
+  });
+});
+
+describe('absences, échanges et merci', () => {
+  it('pendant une absence, toutes les tâches passent à l\'autre', () => {
+    const tasks = [
+      task('fixe', { assign: { kind: 'fixed', person: 'p1' } }),
+      task('auto1'),
+      task('auto2', { minutes: 20 }),
+    ];
+    let s = stateWith(tasks);
+    s = addAbsence(s, 'p1', MON, addDays(MON, 2));
+    const plan = dayPlan(s, MON);
+    expect(plan.rows.every((r) => r.assigned === 'p2')).toBe(true);
+    expect(plan.planned.p1).toBe(0);
+    // Après le retour, Hugo reprend sa tâche fixe
+    expect(dayPlan(s, addDays(MON, 3)).rows.find((r) => r.task.id === 'fixe')?.assigned).toBe('p1');
+  });
+
+  it('un jour d\'absence ne compte pas dans ce qui était prévu pour les médailles', () => {
+    let s = stateWith([task('a')]);
+    for (let d = 0; d < 7; d++) s = setCap(s, 'p1', d, 10, MON);
+    const before = stats(s, MON, addDays(MON, 6), addDays(MON, 6)).p1.planned;
+    s = addAbsence(s, 'p1', MON, addDays(MON, 1));
+    expect(stats(s, MON, addDays(MON, 6), addDays(MON, 6)).p1.planned).toBe(before - 20);
+  });
+
+  it('un échange accepté change la personne, pas un échange en attente ou refusé', () => {
+    let s = stateWith([task('a', { assign: { kind: 'fixed', person: 'p1' } })]);
+    s = proposeSwap(s, 'a', MON, 'p1', 'p2', 1);
+    expect(dayPlan(s, MON).rows[0].assigned).toBe('p1');
+    s = answerSwap(s, s.swaps[0].id, false, 2);
+    expect(dayPlan(s, MON).rows[0].assigned).toBe('p1');
+    s = proposeSwap(s, 'a', MON, 'p1', 'p2', 3);
+    expect(s.swaps).toHaveLength(1);
+    s = answerSwap(s, s.swaps[0].id, true, 4);
+    expect(dayPlan(s, MON).rows[0].assigned).toBe('p2');
+    expect(dayPlan(s, addDays(MON, 7)).rows[0].assigned).toBe('p1'); // seulement ce jour-là
+  });
+
+  it('merci se donne et se retire', () => {
+    let s = stateWith([task('a')]);
+    s = checkTask(s, 'a', ['p1'], MON, 1);
+    s = toggleThanks(s, s.log[0].id, 5);
+    expect(s.log[0].thankedAt).toBe(5);
+    s = toggleThanks(s, s.log[0].id, 6);
+    expect(s.log[0].thankedAt).toBeNull();
+  });
+
+  it('renommer un groupe le change sur toutes ses tâches', () => {
+    let s = stateWith([task('a', { group: 'Sols' }), task('b', { group: 'Sols' }), task('c', { group: 'Linge' })]);
+    s = renameGroup(s, 'Sols', 'Sol', 1);
+    expect(s.tasks.map((t) => t.group)).toEqual(['Sol', 'Sol', 'Linge']);
   });
 });
