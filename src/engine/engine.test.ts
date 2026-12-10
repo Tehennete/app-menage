@@ -1,0 +1,240 @@
+import { describe, expect, it } from 'vitest';
+import type { AppState, Assign, Cycle, Task } from './types';
+import { addDays, diffDays, monday, weekday } from './dates';
+import { dayPlan, gauge, leaders, medals, nextDue, roomsState, stats, typicalWeekNeed, weekNeed, weight } from './engine';
+import { addOneOffDone, checkTask, emptyState, removeEntry, seedState, setCap } from './actions';
+
+const MON = '2026-12-07'; // un lundi
+const THU = '2026-12-10';
+
+const task = (id: string, over: Partial<Task> = {}): Task => ({
+  id,
+  name: id,
+  roomId: 'r1',
+  group: '',
+  minutes: 10,
+  hardness: 3,
+  cycle: { kind: 'interval', every: 7 } as Cycle,
+  time: null,
+  assign: { kind: 'auto' } as Assign,
+  covers: [],
+  measures: [],
+  startOn: MON,
+  updatedAt: 0,
+  ...over,
+});
+
+const stateWith = (tasks: Task[], today = MON): AppState => ({ ...emptyState(today), rooms: [{ id: 'r1', name: 'Chambre' }], tasks });
+
+describe('dates', () => {
+  it('connaît les jours de la semaine', () => {
+    expect(weekday(MON)).toBe(0);
+    expect(weekday(THU)).toBe(3);
+    expect(monday('2026-12-13')).toBe(MON);
+    expect(diffDays(THU, MON)).toBe(3);
+  });
+});
+
+describe('poids', () => {
+  it('applique la formule validée', () => {
+    expect(weight(5, 2)).toBe(5); // sortir la poubelle
+    expect(weight(30, 5)).toBe(47); // salle de bain
+    expect(weight(60, 3)).toBe(61); // aspirateur complet
+    expect(weight(3, 1)).toBe(3);
+  });
+  it('douze tâches de 5 minutes pèsent un peu plus qu\'une heure', () => {
+    expect(12 * weight(5, 3)).toBe(72);
+    expect(weight(60, 3)).toBe(61);
+  });
+});
+
+describe('cycles', () => {
+  it('intervalle : repart de la dernière fois', () => {
+    const t = task('a');
+    expect(nextDue(t, null)).toBe(MON);
+    expect(nextDue(t, THU)).toBe('2026-12-17');
+  });
+  it('jours fixes : prochain jour prévu après la dernière fois', () => {
+    const t = task('a', { cycle: { kind: 'weekdays', days: [0, 3] } });
+    expect(nextDue(t, null)).toBe(MON);
+    expect(nextDue(t, MON)).toBe(THU);
+    expect(nextDue(t, THU)).toBe('2026-12-14');
+  });
+  it('ponctuelle : une seule fois', () => {
+    const t = task('a', { cycle: { kind: 'once', date: THU } });
+    expect(nextDue(t, null)).toBe(THU);
+    expect(nextDue(t, THU)).toBeNull();
+  });
+  it('jauge : pleine après coup, à moitié le jour prévu, vide après un cycle de retard', () => {
+    const t = task('a');
+    expect(gauge(t, MON, MON)!.pct).toBe(100);
+    expect(gauge(t, MON, '2026-12-14')!.pct).toBe(50);
+    expect(gauge(t, MON, '2026-12-14')!.level).toBe('todo');
+    expect(gauge(t, MON, '2026-12-13')!.level).toBe('ok'); // la veille : pas encore à faire
+    expect(gauge(t, MON, '2026-12-16')!.level).toBe('todo'); // deux jours de retard
+    expect(gauge(t, MON, '2026-12-18')!.level).toBe('urgent'); // quatre jours de retard, la moitié du cycle
+    expect(gauge(t, MON, '2026-12-18')!.pct).toBe(25);
+    expect(gauge(t, MON, '2026-12-28')!.pct).toBe(0);
+  });
+});
+
+describe('plan du jour', () => {
+  it('la tâche globale fait sauter la spécifique le même jour seulement', () => {
+    const spec = task('spec', { cycle: { kind: 'interval', every: 3 } });
+    const glob = task('glob', { roomId: null, covers: ['spec'], startOn: THU });
+    const s = stateWith([spec, glob]);
+    const monPlan = dayPlan(s, MON);
+    expect(monPlan.rows.map((r) => r.task.id)).toEqual(['spec']);
+    expect(monPlan.skipped).toHaveLength(0);
+    const thuPlan = dayPlan(s, THU);
+    expect(thuPlan.rows.map((r) => r.task.id)).toEqual(['glob']);
+    expect(thuPlan.skipped.map((x) => x.task.id)).toEqual(['spec']);
+  });
+
+  it('cocher la globale marque la spécifique comme faite, décocher annule les deux', () => {
+    const spec = task('spec', { cycle: { kind: 'interval', every: 3 } });
+    const glob = task('glob', { roomId: null, covers: ['spec'] });
+    let s = stateWith([spec, glob]);
+    s = checkTask(s, 'glob', ['p1'], MON, 1);
+    expect(s.log).toHaveLength(2);
+    expect(s.log.find((e) => e.taskId === 'spec')!.points).toBe(0);
+    expect(dayPlan(s, THU).rows.map((r) => r.task.id)).toEqual(['spec']); // 3 jours plus tard
+    const plan = dayPlan(s, MON);
+    expect(plan.done.p1).toBe(weight(10, 3));
+    s = removeEntry(s, s.log[0].id);
+    expect(s.log).toHaveLength(0);
+  });
+
+  it('une tâche oubliée reste due et devient en retard', () => {
+    const s = stateWith([task('a', { cycle: { kind: 'weekdays', days: [0] } })]);
+    const plan = dayPlan(s, THU);
+    expect(plan.rows).toHaveLength(1);
+    expect(plan.rows[0].late).toBe(3);
+  });
+
+  it('la répartition ne bouge pas quand on coche', () => {
+    const tasks = ['a', 'b', 'c', 'd'].map((id, i) => task(id, { minutes: 10 + i * 5 }));
+    let s = stateWith(tasks);
+    const before = dayPlan(s, MON).rows.map((r) => [r.task.id, r.assigned]);
+    s = checkTask(s, 'a', ['p2'], MON, 1);
+    s = checkTask(s, 'd', ['p1'], MON, 2);
+    const after = dayPlan(s, MON).rows.map((r) => [r.task.id, r.assigned]);
+    expect(after).toEqual(before);
+  });
+
+  it('automatique : répartit selon ce que chacun prend', () => {
+    const tasks = ['a', 'b', 'c', 'd'].map((id) => task(id));
+    let s = stateWith(tasks);
+    const plan = dayPlan(s, MON);
+    expect(plan.planned.p1).toBe(plan.planned.p2);
+    // Jennifer ne prend rien : tout va à Hugo
+    for (let d = 0; d < 7; d++) s = setCap(s, 'p2', d, 0, MON);
+    expect(dayPlan(s, MON).planned.p2).toBe(0);
+  });
+
+  it('alternance : passe à l\'autre personne', () => {
+    let s = stateWith([task('a', { assign: { kind: 'alternate' }, cycle: { kind: 'interval', every: 1 } })]);
+    s = checkTask(s, 'a', ['p1'], MON, 1);
+    expect(dayPlan(s, addDays(MON, 1)).rows[0].assigned).toBe('p2');
+  });
+
+  it('un gros imprévu allège les tâches automatiques des jours suivants', () => {
+    const tasks = ['a', 'b', 'c', 'd'].map((id) => task(id, { startOn: addDays(MON, 1) }));
+    let s = stateWith(tasks);
+    for (let d = 0; d < 7; d++) {
+      s = setCap(s, 'p1', d, 60, MON);
+      s = setCap(s, 'p2', d, 60, MON);
+    }
+    s = addOneOffDone(s, { name: 'Grosse cuisine', minutes: 45, hardness: 3, roomId: null }, ['p1'], MON, 1);
+    const plan = dayPlan(s, addDays(MON, 1));
+    expect(plan.planned.p1).toBeLessThan(plan.planned.p2);
+  });
+
+  it('les heures fixes passent en premier', () => {
+    const s = stateWith([task('lourd', { minutes: 60 }), task('chats', { time: '08:00', minutes: 3 })]);
+    expect(dayPlan(s, MON).rows[0].task.id).toBe('chats');
+  });
+});
+
+describe('semaine et bilan', () => {
+  it('calcule le besoin de la semaine sans compter deux fois global et spécifique', () => {
+    const spec = task('spec', { cycle: { kind: 'weekdays', days: [0, 3] }, minutes: 9 }); // 10 pts, lundi et jeudi
+    const glob = task('glob', { roomId: null, covers: ['spec'], cycle: { kind: 'weekdays', days: [3] }, minutes: 19 }); // 20 pts, jeudi
+    const need = weekNeed(stateWith([spec, glob]), MON);
+    expect(need.perDay[0]).toBe(10);
+    expect(need.perDay[3]).toBe(20);
+    expect(need.total).toBe(30);
+  });
+
+  it('estime le besoin d\'une semaine type', () => {
+    const daily = task('daily', { cycle: { kind: 'weekdays', days: [0, 1, 2, 3, 4, 5, 6] }, minutes: 9 }); // 10 pts × 7
+    const weekly = task('weekly', { roomId: null, covers: ['daily'], minutes: 19 }); // 20 pts × 1, fait sauter daily une fois
+    expect(typicalWeekNeed(stateWith([daily, weekly]))).toBe(80);
+  });
+
+  it('médaille : celui qui a tenu la plus grande part de ce qu\'il avait prévu', () => {
+    let s = stateWith([task('a', { minutes: 19 }), task('b', { minutes: 9 })]); // 20 pts et 10 pts
+    for (let d = 0; d < 7; d++) {
+      s = setCap(s, 'p1', d, d === 0 ? 40 : 0, MON); // Hugo prévoit 40
+      s = setCap(s, 'p2', d, d === 0 ? 10 : 0, MON); // Jennifer prévoit 10
+    }
+    s = checkTask(s, 'a', ['p1'], MON, 1); // Hugo fait 20 sur 40 : 50 %
+    s = checkTask(s, 'b', ['p2'], MON, 2); // Jennifer fait 10 sur 10 : 100 %
+    const st = stats(s, MON, addDays(MON, 6), addDays(MON, 6));
+    expect(st.p1.done).toBe(20);
+    expect(Math.round(st.p1.kept! * 100)).toBe(50);
+    expect(leaders(st)).toEqual(['p2']);
+    const m = medals(s, addDays(MON, 7));
+    expect(m.tally).toEqual({ p1: 0, p2: 1 });
+  });
+
+  it('égalité : une médaille chacun, rien de fait : aucune', () => {
+    let s = stateWith([task('a'), task('b')]);
+    expect(leaders(stats(s, MON, MON, MON))).toEqual([]);
+    s = checkTask(s, 'a', ['p1', 'p2'], MON, 1);
+    expect(leaders(stats(s, MON, MON, MON))).toEqual(['p1', 'p2']);
+  });
+
+  it('fait à deux : points partagés', () => {
+    let s = stateWith([task('a', { minutes: 19 })]);
+    s = checkTask(s, 'a', ['p1', 'p2'], MON, 1);
+    const plan = dayPlan(s, MON);
+    expect(plan.done).toEqual({ p1: 10, p2: 10 });
+  });
+
+  it('le chrono affine la durée estimée', () => {
+    let s = stateWith([task('a', { minutes: 30, cycle: { kind: 'interval', every: 1 } })]);
+    s = checkTask(s, 'a', ['p1'], MON, 1, 20);
+    expect(s.tasks[0].minutes).toBe(25); // moyenne entre l'estimation (30) et la mesure (20)
+    s = checkTask(s, 'a', ['p1'], addDays(MON, 1), 2, 30);
+    expect(s.tasks[0].minutes).toBe(25); // moyenne des mesures 20 et 30
+    s = checkTask(s, 'a', ['p1'], addDays(MON, 2), 3, 40);
+    expect(s.tasks[0].minutes).toBe(30); // moyenne des trois dernières : 20, 30, 40
+  });
+});
+
+describe('état des pièces', () => {
+  it('une pièce est propre tant que rien n\'y est dû, urgente dès qu\'une tâche l\'est', () => {
+    let s = stateWith([task('a'), task('b', { minutes: 60 })]);
+    s = checkTask(s, 'a', ['p1'], MON, 1);
+    s = checkTask(s, 'b', ['p1'], MON, 2);
+    expect(roomsState(s, addDays(MON, 5)).rooms[0].level).toBe('ok');
+    expect(roomsState(s, addDays(MON, 7)).rooms[0].level).toBe('todo');
+    expect(roomsState(s, addDays(MON, 11)).rooms[0].level).toBe('urgent');
+  });
+});
+
+describe('exemple de départ', () => {
+  it('donne un plan et des jauges cohérents', () => {
+    const s = seedState(MON);
+    const plan = dayPlan(s, MON);
+    expect(plan.rows.length).toBeGreaterThan(3);
+    expect(plan.rows[0].task.time).toBe('08:00');
+    const rooms = roomsState(s, MON);
+    expect(rooms.overall).not.toBeNull();
+    expect(weekNeed(s, MON).total).toBeGreaterThan(100);
+    // le jour du balai global, celui de la chambre saute
+    const day = [0, 1, 2, 3, 4, 5, 6].map((i) => dayPlan(s, addDays(MON, i))).find((p) => p.skipped.length > 0);
+    expect(day).toBeTruthy();
+  });
+});

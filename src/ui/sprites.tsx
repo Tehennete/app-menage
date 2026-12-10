@@ -1,0 +1,92 @@
+import type { Accessory, Coat, Level } from '../engine/types';
+import { type Mood, type Palette, catArt, coatUi, medalArt } from './catArt';
+
+export type { Mood } from './catArt';
+export { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS } from './catArt';
+
+/* Pixel art rendu en SVG net à toutes les tailles. */
+
+interface Rect { x: number; y: number; w: number; fill: string }
+
+function toRects(rows: string[], pal: Palette): Rect[] {
+  const out: Rect[] = [];
+  rows.forEach((row, y) => {
+    let x = 0;
+    while (x < row.length) {
+      const c = row[x];
+      if (c === '.') { x++; continue; }
+      let x2 = x;
+      while (x2 < row.length && row[x2] === c) x2++;
+      out.push({ x, y, w: x2 - x, fill: pal[c] ?? 'currentColor' });
+      x = x2;
+    }
+  });
+  return out;
+}
+
+const cache = new Map<string, { rects: Rect[]; w: number; h: number }>();
+function art(key: string, make: () => { rows: string[]; pal: Palette }) {
+  let a = cache.get(key);
+  if (!a) {
+    const { rows, pal } = make();
+    a = { rects: toRects(rows, pal), w: rows[0].length, h: rows.length };
+    cache.set(key, a);
+  }
+  return a;
+}
+
+function Pixels({ id, make, width, label }: { id: string; make: () => { rows: string[]; pal: Palette }; width: number; label?: string }) {
+  const a = art(id, make);
+  return (
+    <svg
+      className="px-art"
+      viewBox={`0 0 ${a.w} ${a.h}`}
+      width={width}
+      height={Math.round((width * a.h) / a.w)}
+      shapeRendering="crispEdges"
+      role={label ? 'img' : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+    >
+      {a.rects.map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} />
+      ))}
+    </svg>
+  );
+}
+
+/* ---------- Chats ---------- */
+
+export type Fur = Coat;
+
+/** Couleur d'une personne dans l'interface (barres, prénoms), tirée de son chat. */
+export const furColor = (fur: Coat): string => coatUi(fur);
+
+export function Cat({ fur, acc = 'aucun', mood = 'normal', size = 24, label }: { fur: Coat; acc?: Accessory; mood?: Mood; size?: number; label?: string }) {
+  return <Pixels id={`cat-${fur}-${mood}-${acc}`} make={() => catArt(fur, mood, acc)} width={size} label={label} />;
+}
+
+export const moodOf = (level: Level | null): Mood => level ?? 'ok';
+
+export function Medal({ size = 44, label }: { size?: number; label?: string }) {
+  return <Pixels id="medal" make={medalArt} width={size} label={label} />;
+}
+
+/* ---------- Icônes d'une couleur, qui prennent la couleur du texte ---------- */
+
+const ICONS = {
+  paw: ['...TT.TT...', '...TT.TT...', 'TT.......TT', 'TT..TTT..TT', '...TTTTT...', '..TTTTTTT..', '..TTTTTTT..', '...TTTTT...'],
+  today: ['.....LL.....', '.....LL.....', '.L........L.', '...LLLLLL...', '...LLLLLL...', 'LL.LLLLLL.LL', 'LL.LLLLLL.LL', '...LLLLLL...', '...LLLLLL...', '.L........L.', '.....LL.....', '.....LL.....'],
+  rooms: ['.....LL.....', '....LLLL....', '...LLLLLL...', '..LLLLLLLL..', '.LLLLLLLLLL.', 'LLLLLLLLLLLL', '.LLLLLLLLLL.', '.LLLLLLLLLL.', '.LLLL..LLLL.', '.LLLL..LLLL.', '.LLLL..LLLL.', '.LLLL..LLLL.'],
+  week: ['..LL....LL..', 'LLLLLLLLLLLL', 'LLLLLLLLLLLL', 'L..........L', 'L.LL.LL.LL.L', 'L.LL.LL.LL.L', 'L..........L', 'L.LL.LL.LL.L', 'L.LL.LL.LL.L', 'L..........L', 'LLLLLLLLLLLL', '............'],
+  bilan: ['..LLLLLLLL..', 'LLLLLLLLLLLL', 'L.LLLLLLLL.L', 'L.LLLLLLLL.L', '.LLLLLLLLLL.', '..LLLLLLLL..', '...LLLLLL...', '....LLLL....', '.....LL.....', '.....LL.....', '...LLLLLL...', '..LLLLLLLL..'],
+  gear: ['....LLLL....', '.LL.LLLL.LL.', '.LLLLLLLLLL.', '..LLLLLLLL..', 'LLLL....LLLL', 'LLL......LLL', 'LLL......LLL', 'LLLL....LLLL', '..LLLLLLLL..', '.LLLLLLLLLL.', '.LL.LLLL.LL.', '....LLLL....'],
+  check: ['.........C', '........CC', '.......CC.', 'C.....CC..', 'CC...CC...', '.CC.CC....', '..CCC.....', '...C......'],
+  close: ['LL......LL', 'LLL....LLL', '.LLL..LLL.', '..LLLLLL..', '...LLLL...', '...LLLL...', '..LLLLLL..', '.LLL..LLL.', 'LLL....LLL', 'LL......LL'],
+};
+
+export type IconName = keyof typeof ICONS;
+
+export function Icon({ name, size = 24, label }: { name: IconName; size?: number; label?: string }) {
+  return <Pixels id={`icon-${name}`} make={() => ({ rows: ICONS[name], pal: {} })} width={size} label={label} />;
+}

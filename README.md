@@ -1,1 +1,91 @@
-# app-menage
+# App ménage
+
+Application à deux pour organiser les tâches ménagères : répartition par points,
+état des pièces, tâches ponctuelles et médailles. Installable sur Android et sur
+ordinateur (PWA), utilisable hors ligne.
+
+## Lancer le projet
+
+```bash
+npm install
+npm run dev      # version de développement, sur http://localhost:5173
+npm test         # tests du moteur de règles
+npm run build    # version à héberger, dans le dossier dist/
+```
+
+Pour installer l'app sur un téléphone, le contenu de `dist/` doit être servi en
+HTTPS par un hébergeur (GitHub Pages, Cloudflare Pages, Netlify...). Les chemins
+sont relatifs, donc n'importe quel sous-dossier convient.
+
+## Synchronisation (Supabase)
+
+L'app garde toujours ses données sur l'appareil, ce qui permet de s'en servir hors
+ligne. Elle les synchronise en plus entre vos appareils grâce à Supabase.
+
+Chacun a son propre compte. Le premier crée le foyer et reçoit un code
+d'invitation ; le second crée son compte et rejoint le foyer avec ce code. Le foyer
+est alors complet : le code ne sert plus, et personne d'autre ne peut entrer.
+Les données appartiennent au foyer, et seuls ses deux membres y ont accès.
+
+Mise en place, une seule fois :
+
+1. Dans Supabase, **SQL Editor** : coller le contenu de `supabase/schema.sql` et
+   cliquer sur Run. Le script peut être relancé sans risque.
+2. L'adresse du projet et sa clé publique sont dans le fichier `.env`. Cette clé est
+   faite pour être publique : la sécurité repose sur les règles de la base. Ne jamais
+   y mettre la clé secrète.
+3. Dans Supabase, Authentication > URL Configuration : mettre l'adresse de l'app en
+   ligne dans "Site URL", pour que le lien de confirmation reçu par e-mail ramène au
+   bon endroit.
+4. Dans l'app : Réglages > Synchronisation > Créer mon compte, puis Créer le foyer.
+   L'autre fait de même sur son appareil, mais choisit Rejoindre un foyer.
+
+Le fichier `supabase/schema.test.ts` vérifie ces règles sur un vrai Postgres en
+mémoire (trois comptes, accès refusés, foyer complet...).
+
+## Mettre en ligne (GitHub Pages)
+
+Le fichier `.github/workflows/deploy.yml` teste, fabrique et publie l'app à chaque
+modification de la branche `main`. Dans le dépôt : Settings > Pages > Source,
+choisir "GitHub Actions". L'adresse de l'app s'affiche ensuite au même endroit.
+
+Pour installer l'app sur Android : ouvrir l'adresse dans Chrome, menu ⋮ >
+"Ajouter à l'écran d'accueil" (ou "Installer l'application"). Sur ordinateur :
+l'icône d'installation dans la barre d'adresse de Chrome ou d'Edge.
+
+## Organisation du code
+
+- `src/engine/` : le moteur de règles, sans interface, couvert par les tests
+  - `engine.ts` : poids, cycles, jauges, plan du jour, besoin de la semaine, médailles
+  - `actions.ts` : toutes les modifications de données (cocher, créer une tâche...)
+  - `dates.ts`, `types.ts`
+- `src/store.ts` : stockage des données sur l'appareil
+- `src/sync/` : la synchronisation
+  - `core.ts` : quoi envoyer, comment intégrer ce qui arrive (la modification la plus récente l'emporte)
+  - `session.ts` : la synchronisation d'un appareil avec un compte
+  - `client.ts`, `manager.ts` : la connexion à Supabase, les comptes et le foyer
+- `supabase/schema.sql` : la base à créer dans Supabase (foyers, membres, données)
+- `src/ui/` : les écrans (Aujourd'hui, Pièces, Semaine, Bilan) et les feuilles
+  (fiche et édition d'une tâche, tâche ponctuelle, réglages)
+- `src/ui/catArt.ts` : le pixel art des chats (pelages, humeurs, accessoires) et de la médaille
+- `src/ui/sprites.tsx` : son rendu, et les icônes
+
+## Règles principales
+
+- Poids d'une tâche = (durée + 1 minute de mise en route) × coefficient de pénibilité
+  (0,75 / 0,9 / 1 / 1,25 / 1,5 pour une pénibilité de 1 à 5).
+- Une tâche globale fait sauter les tâches de pièce qu'elle englobe si elles
+  tombent le même jour. La cocher les marque faites aussi.
+- L'attribution automatique suit les points que chacun prend par jour, et tient
+  compte de ce qui a déjà été fait dans la semaine, imprévus compris.
+- La médaille d'une période va à celui qui a tenu la plus grande part de ce
+  qu'il avait prévu. Égalité : une médaille chacun.
+- Synchronisation : chaque tâche, pièce ou ligne d'historique est une entité à part.
+  Pour une même entité modifiée sur deux appareils, la modification la plus récente
+  l'emporte. Une tâche cochée des deux côtés le même jour ne compte qu'une fois.
+
+## Ce qui n'est pas encore fait
+
+- Notifications de rappel.
+- Conditions avancées de répartition (jamais telle personne, maximum par jour).
+- Quitter un foyer depuis l'app.

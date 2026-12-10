@@ -1,0 +1,151 @@
+import { useEffect, type ReactNode } from 'react';
+import type { AppState, Level, Person, PersonId } from '../engine/types';
+import { HARDNESS_NAMES } from '../engine/engine';
+import { Cat, Icon, furColor } from './sprites';
+
+export const LEVEL_COLOR: Record<Level, string> = { ok: 'var(--ok)', todo: 'var(--todo)', urgent: 'var(--urgent)' };
+export const LEVEL_LABEL: Record<Level, string> = { ok: 'Fait', todo: 'À faire', urgent: 'Urgent' };
+
+export const personOf = (state: AppState, id: PersonId): Person => state.people.find((p) => p.id === id) ?? state.people[0];
+
+/** Arrondi d'affichage des points (les tâches faites à deux donnent des demi-points). */
+export const pts = (n: number): string => String(Math.round(n));
+
+export type Modal =
+  | { kind: 'task'; id: string }
+  | { kind: 'edit'; id: string | null; roomId?: string | null }
+  | { kind: 'oneoff' }
+  | { kind: 'settings' };
+
+export function Bar({ pct, color, height = 12, paw = false }: { pct: number; color: string; height?: number; paw?: boolean }) {
+  const w = Math.max(0, Math.min(100, pct));
+  const bar = (
+    <div className="bar" style={{ height }}>
+      <div style={{ height, width: w + '%', background: color }} />
+    </div>
+  );
+  if (!paw) return bar;
+  // Une petite patte au bout de la barre
+  return (
+    <div className="pawbar">
+      {bar}
+      {w > 0 ? <span className="paw-tip" style={{ left: `clamp(7px, ${w}%, calc(100% - 7px))` }} /> : null}
+    </div>
+  );
+}
+
+export function Cats({ state, ids, size = 24 }: { state: AppState; ids: PersonId[]; size?: number }) {
+  return (
+    <span className="cats">
+      {ids.map((id) => {
+        const p = personOf(state, id);
+        return <Cat key={id} fur={p.fur} acc={p.acc} size={size} label={p.name} />;
+      })}
+    </span>
+  );
+}
+
+export function Stepper({ value, onChange, step = 5, min = 0, max = 999, label, color }: {
+  value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number; label: string; color?: string;
+}) {
+  return (
+    <div className="stepper">
+      <button type="button" className="sq" aria-label="Moins" onClick={() => onChange(Math.max(min, value - step))}>-</button>
+      <span className="px stepper-value" style={color ? { color } : undefined}>{label}</span>
+      <button type="button" className="sq" aria-label="Plus" onClick={() => onChange(Math.min(max, value + step))}>+</button>
+    </div>
+  );
+}
+
+export function HardnessPicker({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  return (
+    <div className="pills5" role="group" aria-label="Pénibilité">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          key={n}
+          type="button"
+          className={'pill' + (n === value ? ' on' : '')}
+          aria-pressed={n === value}
+          aria-label={`Pénibilité ${n} : ${HARDNESS_NAMES[n - 1]}`}
+          onClick={() => onChange(n)}
+        >
+          {n}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Choice<T extends string>({ value, options, onChange, label }: {
+  value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string;
+}) {
+  return (
+    <div className="choice" role="group" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" className={'pill' + (o.value === value ? ' on' : '')} aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Boutons "Fait par ..." : chacune des deux personnes, ou les deux. */
+export function WhoButtons({ state, onPick }: { state: AppState; onPick: (by: PersonId[]) => void }) {
+  return (
+    <div className="who">
+      {state.people.map((p) => (
+        <button key={p.id} type="button" className="btn" onClick={() => onPick([p.id])}>
+          <Cat fur={p.fur} acc={p.acc} size={24} />
+          <span style={{ color: furColor(p.fur) }}>{p.name}</span>
+        </button>
+      ))}
+      <button type="button" className="btn" onClick={() => onPick(['p1', 'p2'])}>
+        <Cats state={state} ids={['p1', 'p2']} size={20} />
+        <span>À deux</span>
+      </button>
+    </div>
+  );
+}
+
+export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-head">
+          <h2 className="sheet-title">{title}</h2>
+          <button type="button" className="sq" aria-label="Fermer" onClick={onClose}><Icon name="close" size={14} /></button>
+        </div>
+        <div className="sheet-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+  return (
+    <div className="field">
+      <span className="field-label">{label}</span>
+      {children}
+      {hint ? <span className="hint">{hint}</span> : null}
+    </div>
+  );
+}
+
+export const formatClock = (ms: number): string => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const pad = (n: number) => (n < 10 ? '0' + n : '' + n);
+  return pad(Math.floor(s / 60)) + ':' + pad(s % 60);
+};
+
+export const chronoMinutes = (startedAt: number, now: number): number => Math.max(1, Math.round((now - startedAt) / 60000));
+
+/** "08:00" devient "8h00". */
+export const formatTime = (t: string): string => t.replace(/^0/, '').replace(':', 'h');

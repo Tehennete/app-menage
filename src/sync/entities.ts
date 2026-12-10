@@ -1,0 +1,70 @@
+import type { AppState, Caps, Chrono, LogEntry, Person, Room, Task } from '../engine/types';
+
+/**
+ * Pour la synchronisation, l'état de l'app est découpé en petites entités indépendantes
+ * (une tâche, une pièce, une ligne d'historique...), chacune identifiée par une clé.
+ * Deux appareils qui modifient des entités différentes ne se marchent jamais dessus.
+ */
+export type EntityMap = Map<string, unknown>;
+
+interface Meta {
+  createdOn: string;
+  roomOrder: string[];
+}
+
+export function toEntities(s: AppState): EntityMap {
+  const m: EntityMap = new Map();
+  const meta: Meta = { createdOn: s.createdOn, roomOrder: s.rooms.map((r) => r.id) };
+  m.set('meta', meta);
+  for (const p of s.people) m.set('person:' + p.id, p);
+  for (const r of s.rooms) m.set('room:' + r.id, r);
+  for (const t of s.tasks) m.set('task:' + t.id, t);
+  for (const e of s.log) m.set('log:' + e.id, e);
+  m.set('caps', s.caps);
+  for (const k in s.weekCaps) m.set('week:' + k, s.weekCaps[k]);
+  if (s.chrono) m.set('chrono', s.chrono);
+  return m;
+}
+
+/** Reconstruit l'état à partir des entités. `base` fournit ce qui manquerait (prénoms, capacités). */
+export function fromEntities(m: EntityMap, base: AppState): AppState {
+  const meta = (m.get('meta') as Meta | undefined) ?? { createdOn: base.createdOn, roomOrder: [] };
+  const rooms: Room[] = [];
+  const tasks: Task[] = [];
+  const log: LogEntry[] = [];
+  const weekCaps: Record<string, Caps> = {};
+  for (const [key, data] of m) {
+    if (key.startsWith('room:')) rooms.push(data as Room);
+    else if (key.startsWith('task:')) tasks.push(data as Task);
+    else if (key.startsWith('log:')) log.push(data as LogEntry);
+    else if (key.startsWith('week:')) weekCaps[key.slice(5)] = data as Caps;
+  }
+  const order = new Map(meta.roomOrder.map((id, i) => [id, i]));
+  rooms.sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999) || a.name.localeCompare(b.name));
+  tasks.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+  log.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+  const people = base.people.map((p) => (m.get('person:' + p.id) as Person | undefined) ?? p);
+  return {
+    version: 1,
+    createdOn: meta.createdOn,
+    people,
+    rooms,
+    tasks,
+    log,
+    caps: (m.get('caps') as Caps | undefined) ?? base.caps,
+    weekCaps,
+    chrono: (m.get('chrono') as Chrono | undefined) ?? null,
+  };
+}
+
+/** Clés dont le contenu diffère entre deux états (créées, modifiées ou supprimées). */
+export function changedKeys(prev: EntityMap, next: EntityMap): string[] {
+  const out: string[] = [];
+  for (const [key, data] of next) {
+    const before = prev.get(key);
+    if (before === data) continue;
+    if (before === undefined || JSON.stringify(before) !== JSON.stringify(data)) out.push(key);
+  }
+  for (const key of prev.keys()) if (!next.has(key)) out.push(key);
+  return out;
+}
