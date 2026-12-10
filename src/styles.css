@@ -276,3 +276,8 @@ span.thanks { cursor: default; }
 .photo-avatar img { image-rendering: pixelated; border: 2px solid var(--line); box-shadow: 0 0 0 1px #8c84b0; object-fit: cover; }
 .nowrap { white-space: nowrap; }
 .confirm-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.row-cycle { font-size: 11px; color: #8d86ab; }
+.gauge-name { display: flex; flex-direction: column; }
+.gauge-sub { font-size: 11px; color: #8d86ab; }
+.readonly-note { font-size: 12px; color: var(--muted); }

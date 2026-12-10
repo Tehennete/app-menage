@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, ISODate, LogEntry, PersonId } from '../engine/types';
-import { type LogIndex, type PlanRow, absenceOn, dayPlan, other, roomsState } from '../engine/engine';
+import { type LogIndex, type PlanRow, absenceOn, cycleShort, dayPlan, lastEntry, other, roomsState, sinceLabel } from '../engine/engine';
 import { answerSwap, cancelSwap, checkTask, removeEntry, stopChrono, toggleThanks } from '../engine/actions';
 import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
@@ -294,6 +294,11 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
                   <b style={{ color: c.color }}>{c.text}</b> · {roomName(row.task.roomId)}
                   {pending ? ' · échange proposé' : ''}
                 </span>
+                {!row.done ? (
+                  <span className="row-cycle">
+                    {cycleShort(row.task.cycle)} · {sinceLabel(lastEntry(idx, row.task.id, today, true)?.date ?? null, today)}
+                  </span>
+                ) : null}
               </button>
               {row.done && !row.done.coveredBy ? <ThanksButton state={state} entry={row.done} me={me} /> : null}
               <div className="row-side">

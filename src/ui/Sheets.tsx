@@ -5,7 +5,7 @@ import {
   type TaskInput, addOneOffDone, addRoom, addTask, checkTask, deleteRoom, deleteTask, emptyState, removeEntry,
   addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, uid, seedState, setPerson, startChrono, stopChrono, updateTask,
 } from '../engine/actions';
-import { DAY_LETTERS, DAY_NAMES, diffDays, formatShort } from '../engine/dates';
+import { DAY_LETTERS, DAY_NAMES, diffDays, formatRelative, formatShort } from '../engine/dates';
 import { getState, isStorageOk, parseBackup, replaceState, update, useNow } from '../store';
 import {
   Avatar, Bar, Choice, Field, HardnessPicker, PickOrAdd, LEVEL_COLOR, LEVEL_LABEL, type Modal, Sheet, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
@@ -94,6 +94,10 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
       <div className="card col kv">
         <div><span className="muted">Pénibilité : </span>{task.hardness} sur 5, {HARDNESS_NAMES[task.hardness - 1].toLowerCase()}</div>
         <div><span className="muted">Cycle : </span>{cycleLabel(task.cycle)}</div>
+        <div>
+          <span className="muted">Dernière fois : </span>
+          {last ? `${formatRelative(last.date, today)}${formatRelative(last.date, today) === formatShort(last.date) ? '' : ', le ' + formatShort(last.date)}, par ${last.by.map((p) => personOf(state, p).name).join(' et ')}` : 'jamais faite'}
+        </div>
         <div><span className="muted">Prochaine fois : </span>{dueText}</div>
         <div><span className="muted">Attribution : </span>{assignLabel(state, task.assign)}</div>
         {covered.length ? <div><span className="muted">Englobe : </span>{covered.join(', ')} (sautées le même jour)</div> : null}
@@ -723,6 +727,7 @@ function SyncPanel({ state }: { state: AppState }) {
 /* ---------- Réglages ---------- */
 
 export function SettingsSheet({ state, today, close }: { state: AppState; today: ISODate; close: () => void }) {
+  const me = useSyncStatus().me;
   const [newRoom, setNewRoom] = useState('');
   const [message, setMessage] = useState('');
   const [confirm, setConfirm] = useState<'' | 'empty' | 'seed'>('');
@@ -769,7 +774,15 @@ export function SettingsSheet({ state, today, close }: { state: AppState; today:
       <SyncPanel state={state} />
 
       <h3>Vous deux</h3>
-      {state.people.map((p) => (
+      {state.people.map((p) => me && p.id !== me ? (
+        <div className="card col" key={p.id}>
+          <div className="personrow">
+            <Avatar person={p} size={48} label={'Avatar de ' + p.name} />
+            <span className="px">{p.name}</span>
+          </div>
+          <span className="readonly-note">Son prénom, son chat et son son se changent depuis son propre compte.</span>
+        </div>
+      ) : (
         <div className="card col" key={p.id}>
           <div className="personrow">
             <Avatar person={p} size={48} label={'Avatar de ' + p.name} />

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { AppState, ISODate } from '../engine/types';
-import { type LogIndex, type RoomState, cycleLabel, roomsState } from '../engine/engine';
+import { type LogIndex, type RoomState, cycleLabel, cycleShort, lastEntry, roomsState, sinceLabel } from '../engine/engine';
 import { Bar, LEVEL_COLOR, LEVEL_LABEL, type Modal } from './common';
 import { Cat, moodOf } from './sprites';
 
@@ -73,7 +73,10 @@ export function Rooms({ state, today, idx, open }: Props) {
           {selected.tasks.length === 0 && selected.onDemand.length === 0 ? <span className="sub">Aucune tâche ici pour l'instant.</span> : null}
           {selected.tasks.map((g) => (
             <button type="button" key={g.task.id} className="gaugerow" onClick={() => open({ kind: 'task', id: g.task.id })}>
-              <span className="gauge-name">{g.task.name}</span>
+              <span className="gauge-name">
+                {g.task.name}
+                <span className="gauge-sub">{cycleShort(g.task.cycle)} · {sinceLabel(lastEntry(idx, g.task.id, today)?.date ?? null, today)}</span>
+              </span>
               <Bar pct={g.pct} color={LEVEL_COLOR[g.level]} height={8} />
               <span className="gauge-label" style={{ color: LEVEL_COLOR[g.level] }}>{LEVEL_LABEL[g.level]}</span>
             </button>

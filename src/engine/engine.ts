@@ -35,6 +35,23 @@ export const cycleLength = (c: Cycle): number | null => {
   return null;
 };
 
+const SHORT_DAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
+
+/** Fréquence en quelques mots, pour les listes : « tous les 3 j », « lun, jeu ». */
+export const cycleShort = (c: Cycle): string => {
+  if (c.kind === 'interval') return c.every <= 1 ? 'chaque jour' : `tous les ${c.every} j`;
+  if (c.kind === 'weekdays') return c.days.length === 7 ? 'chaque jour' : [...c.days].sort((a, b) => a - b).map((d) => SHORT_DAYS[d]).join(', ');
+  if (c.kind === 'once') return 'une fois';
+  return 'à la demande';
+};
+
+/** Depuis quand la tâche a été faite : « aujourd'hui », « hier », « il y a 4 j », ou « jamais faite ». */
+export const sinceLabel = (last: ISODate | null, today: ISODate): string => {
+  if (!last) return 'jamais faite';
+  const n = diffDays(today, last);
+  return n <= 0 ? "faite aujourd'hui" : n === 1 ? 'faite hier' : `faite il y a ${n} j`;
+};
+
 export const cycleLabel = (c: Cycle): string => {
   if (c.kind === 'weekdays') {
     if (c.days.length === 0) return 'Aucun jour choisi';
