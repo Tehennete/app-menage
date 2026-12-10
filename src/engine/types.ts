@@ -72,6 +72,8 @@ export interface Task {
   never?: PersonId[] | PersonId | null;
   /** Condition : seulement une fois cette autre tâche faite (depuis la dernière fois). */
   after?: string | null;
+  /** Saison : mois où la tâche est active (0 = janvier). Hors saison, elle est en pause. */
+  months?: number[] | null;
   /** Date de la première échéance (pour une tâche jamais faite). */
   startOn: ISODate;
   updatedAt: number;
@@ -97,6 +99,8 @@ export interface LogEntry {
   thankedAt?: number | null;
   /** Qui a dit merci. */
   thanks?: PersonId[];
+  /** Repris d'une ancienne app : sert pour la date de dernière fois, sans points ni personne. */
+  imported?: boolean;
 }
 
 /** Période où une personne n'est pas là : ses tâches passent à l'autre. */

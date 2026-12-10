@@ -48,8 +48,49 @@ export const cycleLength = (c: Cycle): number | null => {
 const SHORT_DAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
 
 /** Fréquence en quelques mots, pour les listes : « tous les 3 j », « lun, jeu ». */
+const MONTHS_SHORT = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+
+/** Un intervalle en jours, dit simplement : « 3 j », « 2 semaines », « 6 mois », « an ». */
+export const everyWords = (every: number): { n: number; unit: 'jour' | 'semaine' | 'mois' | 'an' } => {
+  if (every >= 28) {
+    const m = Math.round(every / 30.4);
+    if (Math.abs(m * 30.4 - every) <= 3) return m === 12 ? { n: 1, unit: 'an' } : { n: m, unit: 'mois' };
+  }
+  if (every >= 14 && every % 7 === 0) return { n: every / 7, unit: 'semaine' };
+  return { n: every, unit: 'jour' };
+};
+
+const everyShort = (every: number): string => {
+  if (every <= 1) return 'chaque jour';
+  const { n, unit } = everyWords(every);
+  if (unit === 'jour') return `tous les ${n} j`;
+  if (unit === 'semaine') return `toutes les ${n} semaines`;
+  if (unit === 'an') return 'chaque année';
+  return n === 1 ? 'chaque mois' : `tous les ${n} mois`;
+};
+
+/** Mois d'une saison, regroupés : « nov. à mars », « avr., nov. ». */
+export const monthsLabel = (months: number[]): string => {
+  const set = [...new Set(months)].sort((a, b) => a - b);
+  if (!set.length || set.length === 12) return 'toute l\'année';
+  // Plages de mois consécutifs, y compris à cheval sur la nouvelle année
+  const start = set.find((m) => !set.includes((m + 11) % 12)) ?? set[0];
+  const ordered = Array.from({ length: 12 }, (_, i) => (start + i) % 12).filter((m) => set.includes(m));
+  const ranges: number[][] = [];
+  for (const m of ordered) {
+    const last = ranges[ranges.length - 1];
+    if (last && (last[last.length - 1] + 1) % 12 === m) last.push(m);
+    else ranges.push([m]);
+  }
+  return ranges.map((r) => (r.length >= 3 ? `${MONTHS_SHORT[r[0]]} à ${MONTHS_SHORT[r[r.length - 1]]}` : r.map((m) => MONTHS_SHORT[m]).join(', '))).join(', ');
+};
+
+const seasonSuffix = (t: Task): string => (t.months?.length && t.months.length < 12 ? ` (${monthsLabel(t.months)})` : '');
+
+export const taskCycleShort = (t: Task): string => cycleShort(t.cycle) + seasonSuffix(t);
+
 export const cycleShort = (c: Cycle): string => {
-  if (c.kind === 'interval') return c.every <= 1 ? 'chaque jour' : `tous les ${c.every} j`;
+  if (c.kind === 'interval') return everyShort(c.every);
   if (c.kind === 'weekdays') return c.days.length === 7 ? 'chaque jour' : [...c.days].sort((a, b) => a - b).map((d) => SHORT_DAYS[d]).join(', ');
   if (c.kind === 'once') return 'une fois';
   return 'à la demande';
@@ -69,7 +110,10 @@ export const cycleLabel = (c: Cycle): string => {
     return 'Le ' + [...c.days].sort((a, b) => a - b).map((d) => DAY_NAMES[d].toLowerCase()).join(', ');
   }
   if (c.kind === 'interval') {
-    return c.every <= 1 ? 'Le lendemain de la dernière fois' : `Tous les ${c.every} jours après la dernière fois`;
+    if (c.every <= 1) return 'Le lendemain de la dernière fois';
+    const { n, unit } = everyWords(c.every);
+    const words = unit === 'jour' ? `${n} jours` : unit === 'semaine' ? `${n} semaines` : unit === 'an' ? 'ans' : `${n} mois`;
+    return `Tous les ${unit === 'an' ? 'ans' : words} après la dernière fois`;
   }
   if (c.kind === 'once') return 'Une seule fois, le ' + formatShort(c.date);
   return 'À la demande';
@@ -105,13 +149,32 @@ const entriesOn = (idx: LogIndex, taskId: string, date: ISODate): LogEntry[] =>
   (idx.get(taskId) ?? []).filter((e) => e.date === date);
 
 /** Prochaine échéance d'une tâche, connaissant la dernière date où elle a été faite. */
+const monthOf = (d: ISODate): number => Number(d.slice(5, 7)) - 1;
+
+/** Hors saison, la prochaine fois est repoussée au début du prochain mois actif. */
+const intoSeason = (task: Task, d: ISODate): ISODate => {
+  const months = task.months;
+  if (!months?.length || months.length === 12 || months.includes(monthOf(d))) return d;
+  let x = d;
+  for (let i = 0; i < 12; i++) {
+    const [y, m] = [Number(x.slice(0, 4)), Number(x.slice(5, 7))];
+    x = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+    if (months.includes(monthOf(x))) return x;
+  }
+  return d;
+};
+
+/** La tâche est-elle hors saison aujourd'hui ? */
+export const isPaused = (task: Task, today: ISODate): boolean =>
+  !!task.months?.length && task.months.length < 12 && !task.months.includes(monthOf(today));
+
 export const nextDue = (task: Task, last: ISODate | null): ISODate | null => {
   const c = task.cycle;
   if (c.kind === 'ondemand') return null;
   if (c.kind === 'once') return last ? null : c.date;
-  if (c.kind === 'interval') return last ? addDays(last, Math.max(1, c.every)) : task.startOn;
+  if (c.kind === 'interval') return intoSeason(task, last ? addDays(last, Math.max(1, c.every)) : task.startOn);
   if (!c.days.length) return null;
-  let d = last ? addDays(last, 1) : task.startOn;
+  let d = intoSeason(task, last ? addDays(last, 1) : task.startOn);
   for (let i = 0; i < 7; i++) {
     if (c.days.includes(weekday(d))) return d;
     d = addDays(d, 1);
@@ -139,7 +202,9 @@ export interface Gauge {
  * Le niveau suit le planning : fait tant que ce n'est pas le jour, à faire ensuite, urgent après trop de retard.
  */
 export const gauge = (task: Task, last: ISODate | null, today: ISODate): Gauge | null => {
-  const due = nextDue(task, last);
+  const next = nextDue(task, last);
+  // Hors saison, une tâche en retard attend le début de sa prochaine saison
+  const due = next && next <= today && isPaused(task, today) ? intoSeason(task, today) : next;
   const len = cycleLength(task.cycle);
   if (!due || !len) return null;
   const late = diffDays(today, due);
@@ -271,7 +336,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     const last = lastEntry(idx, task.id, today, true);
     const lastDate = last ? last.date : null;
     const d = nextDue(task, lastDate);
-    if (!d || d > today) continue;
+    if (!d || d > today || isPaused(task, today)) continue;
     const g = gauge(task, lastDate, today);
     due.set(task.id, { task, due: d, late: diffDays(today, d), urgent: !!g && g.level === 'urgent' });
   }

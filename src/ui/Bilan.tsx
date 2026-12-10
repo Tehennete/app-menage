@@ -110,6 +110,7 @@ export function Bilan({ state, today }: { state: AppState; today: ISODate }) {
               <span className="sub">
                 {formatRelative(e.date, today)}
                 {e.oneOff ? ' · tâche ponctuelle' : ''}
+                {e.imported ? ' · ancienne app' : ''}
                 {e.by.length > 1 ? ' · fait à deux' : ''}
                 {e.minutes ? ` · chrono ${e.minutes} min` : ''}
               </span>

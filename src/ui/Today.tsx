@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, ISODate, LogEntry, PersonId } from '../engine/types';
-import { type LogIndex, type PlanRow, absenceOn, cycleShort, dayPlan, lastEntry, roomsState, sinceLabel } from '../engine/engine';
+import { type LogIndex, type PlanRow, absenceOn, dayPlan, lastEntry, roomsState, sinceLabel, taskCycleShort } from '../engine/engine';
 import { answerSwap, cancelSwap, checkTask, removeEntry, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
@@ -302,7 +302,7 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
                 </span>
                 {!row.done ? (
                   <span className="row-cycle">
-                    {cycleShort(row.task.cycle)} · {sinceLabel(lastEntry(idx, row.task.id, today, true)?.date ?? null, today)}
+                    {taskCycleShort(row.task)} · {sinceLabel(lastEntry(idx, row.task.id, today, true)?.date ?? null, today)}
                   </span>
                 ) : null}
               </button>
@@ -346,7 +346,7 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
 
 /** Bouton merci, pour une tâche faite par quelqu'un d'autre. */
 export function ThanksButton({ state, entry, me }: { state: AppState; entry: LogEntry; me: PersonId | null }) {
-  if (!me) return null; // on ne sait pas qui dit merci sur cet appareil
+  if (!me || entry.imported || !entry.by.length) return null; // on ne sait pas qui dit merci, ou rien à remercier
   const from = thanksOf(entry).filter((p) => !entry.by.includes(p));
   if (entry.by.includes(me)) {
     // Sur l'appareil de celui qui l'a faite : on montre seulement les cœurs reçus

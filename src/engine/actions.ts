@@ -1,4 +1,4 @@
-import type { Accessory, AppState, Assign, Caps, Coat, Cycle, Home, HomeKind, ISODate, LogEntry, PersonId, SoundId, Task } from './types';
+import type { Accessory, AppState, Assign, Caps, Coat, Cycle, Home, HomeKind, ISODate, LogEntry, PersonId, Room, SoundId, Task } from './types';
 import { addDays, monday } from './dates';
 import { taskWeight, weight } from './engine';
 
@@ -115,6 +115,7 @@ export interface TaskInput {
   startOn: ISODate;
   never?: PersonId[] | PersonId | null;
   after?: string | null;
+  months?: number[] | null;
 }
 
 export function addTask(state: AppState, input: TaskInput, now: number): AppState {
@@ -283,6 +284,56 @@ export function deleteGroup(state: AppState, name: string, now: number): AppStat
 
 export function setMaxPerDay(state: AppState, max: number | null): AppState {
   return { ...state, rules: { ...state.rules, maxPerDay: max === null ? null : Math.max(1, Math.round(max)) } };
+}
+
+/* ---------- Import depuis une autre app ---------- */
+
+/** Fichier d'import : les pièces et tâches d'un foyer, et la date de dernière fois de chaque tâche. */
+export interface ImportFile {
+  kind: 'menage-import';
+  version: 1;
+  home?: { name?: string };
+  rooms: Room[];
+  groups?: string[];
+  tasks: Task[];
+  history: { taskId: string; date: ISODate }[];
+}
+
+export const isImportFile = (x: unknown): x is ImportFile => {
+  const f = x as ImportFile | null;
+  return !!f && f.kind === 'menage-import' && Array.isArray(f.rooms) && Array.isArray(f.tasks) && Array.isArray(f.history);
+};
+
+/**
+ * Remplace les pièces et les tâches par celles du fichier. Les personnes, leurs avatars,
+ * les capacités et l'historique déjà là sont gardés ; les dates de dernière fois du fichier
+ * s'ajoutent à l'historique, sans points et sans personne.
+ */
+export function mergeImport(state: AppState, file: ImportFile, now: number): AppState {
+  const ids = new Set(state.people.filter((p) => !p.left).map((p) => p.id));
+  const tasks = file.tasks.map((t) => {
+    const never = (Array.isArray(t.never) ? t.never : t.never ? [t.never] : []).filter((p) => ids.has(p));
+    const assign: Assign = t.assign.kind === 'fixed' && !ids.has(t.assign.person) ? { kind: 'auto' } : t.assign;
+    return { ...t, assign, never: never.length ? never : null, updatedAt: now };
+  });
+  const known = new Set(tasks.map((t) => t.id));
+  const imported: LogEntry[] = file.history
+    .filter((h) => known.has(h.taskId))
+    .map((h, i) => {
+      const t = tasks.find((x) => x.id === h.taskId)!;
+      return { id: 'import-' + h.taskId + '-' + h.date, taskId: h.taskId, name: t.name, roomId: t.roomId, date: h.date, at: now - 1000 + i, by: [], points: 0, minutes: null, oneOff: false, coveredBy: null, imported: true };
+    });
+  const groups = [...new Set([...(file.groups ?? []), ...state.groups])];
+  return {
+    ...state,
+    home: file.home?.name ? { ...state.home, name: file.home.name } : state.home,
+    rooms: file.rooms,
+    tasks,
+    groups,
+    log: [...state.log.filter((e) => !e.imported), ...imported],
+    swaps: [],
+    chrono: null,
+  };
 }
 
 /* ---------- État de départ ---------- */

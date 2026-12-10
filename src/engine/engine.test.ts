@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
-import { dayPlan, gauge, leaders, medals, nextDue, roomsState, stats, typicalWeekNeed, weekNeed, weight } from './engine';
-import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, checkTask, deleteGroup, deleteTask, emptyState, proposeSwap, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setupState, toggleThanks } from './actions';
+import { cycleShort, dayPlan, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, nextDue, roomsState, stats, taskCycleShort, typicalWeekNeed, weekNeed, weight } from './engine';
+import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, checkTask, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPerson, setupState, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
 const THU = '2026-12-10';
@@ -348,6 +348,61 @@ describe('conditions avancées', () => {
     s = deleteGroup(s, 'Sols', 2);
     expect(allGroups(s)).toEqual(['Lessive']);
     expect(s.tasks[0].group).toBe('');
+  });
+});
+
+describe('saisons et import', () => {
+  it('hors saison, une tâche est en pause et reprend au début de sa saison', () => {
+    // Arrosage d'hiver, tous les 3 jours de novembre à mars ; on est un lundi de décembre
+    const hiver = task('hiver', { cycle: { kind: 'interval', every: 3 }, months: [10, 11, 0, 1, 2] });
+    const ete = task('ete', { cycle: { kind: 'interval', every: 1 }, months: [3, 4, 5, 6, 7, 8, 9] });
+    const s = stateWith([hiver, ete]);
+    expect(dayPlan(s, MON).rows.map((r) => r.task.id)).toEqual(['hiver']);
+    expect(nextDue(ete, MON)).toBe('2027-04-01');
+    expect(isPaused(ete, MON)).toBe(true);
+    expect(monthsLabel([10, 11, 0, 1, 2])).toBe('nov. à mars');
+    expect(monthsLabel([10, 3])).toBe('avr., nov.');
+    expect(taskCycleShort(ete)).toBe('chaque jour (avr. à oct.)');
+    // En retard depuis l'été dernier : hors saison, elle attend avril sans être urgente
+    const oreillers = task('oreillers', { cycle: { kind: 'interval', every: 182 }, months: [3, 4, 5, 6, 7] });
+    const s2 = { ...stateWith([oreillers]), log: [{ id: 'x', taskId: 'oreillers', name: 'o', roomId: null, date: '2025-09-28', at: 1, by: [], points: 0, minutes: null, oneOff: false, coveredBy: null, imported: true }] };
+    expect(dayPlan(s2, MON).rows).toHaveLength(0);
+    expect(gauge(oreillers, '2025-09-28', MON)).toMatchObject({ level: 'ok', due: '2027-04-01' });
+  });
+
+  it('les longs intervalles se disent en mois', () => {
+    expect(cycleShort({ kind: 'interval', every: 30 })).toBe('chaque mois');
+    expect(cycleShort({ kind: 'interval', every: 182 })).toBe('tous les 6 mois');
+    expect(cycleShort({ kind: 'interval', every: 365 })).toBe('chaque année');
+    expect(cycleShort({ kind: 'interval', every: 14 })).toBe('toutes les 2 semaines');
+    expect(cycleShort({ kind: 'interval', every: 4 })).toBe('tous les 4 j');
+  });
+
+  it("l'import remplace pièces et tâches, garde les personnes et ajoute les dates", () => {
+    let s = stateWith([task('vieille')]);
+    s = setPerson(s, 'p1', { fur: 'noir', acc: 'couronne' });
+    s = checkTask(s, 'vieille', ['p1'], MON, 1);
+    const file = {
+      kind: 'menage-import' as const,
+      version: 1 as const,
+      home: { name: 'Chat-Haut' },
+      rooms: [{ id: 'cuisine', name: 'Cuisine' }],
+      groups: ['Animaux'],
+      tasks: [
+        task('frigo', { roomId: 'cuisine', cycle: { kind: 'interval', every: 122 } }),
+        task('autre', { roomId: 'cuisine', assign: { kind: 'fixed', person: 'p9' }, never: ['p2', 'p9'] }),
+      ],
+      history: [{ taskId: 'frigo', date: '2026-09-01' }, { taskId: 'inconnue', date: '2026-09-01' }],
+    };
+    const out = mergeImport(s, file, 10);
+    expect(out.home.name).toBe('Chat-Haut');
+    expect(out.tasks.map((t) => t.id)).toEqual(['frigo', 'autre']);
+    expect(out.tasks[1].assign).toEqual({ kind: 'auto' });
+    expect(out.tasks[1].never).toEqual(['p2']);
+    expect(out.people[0].acc).toBe('couronne');
+    expect(out.log).toHaveLength(2); // la coche d'avant, plus la date importée
+    expect(gauge(out.tasks[0], lastEntry(indexLog(out.log), 'frigo', MON)?.date ?? null, MON)?.due).toBe('2027-01-01');
+    expect(stats(out, MON, MON, MON).p1.done).toBe(weight(10, 3)); // l'import ne donne pas de points
   });
 });
 

@@ -289,3 +289,5 @@ span.thanks { cursor: default; }
 .kindcard { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; }
 .kindcard .cats { min-width: 92px; }
 .kind-name { font-size: 18px; }
+.months { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.input.unit { width: auto; min-width: 110px; }

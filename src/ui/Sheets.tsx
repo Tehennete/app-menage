@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task } from '../engine/types';
-import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, cycleLabel, dayPlan, gauge, isAbsent, lastEntry, neverOf, swapFor, weight } from '../engine/engine';
+import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, cycleLabel, dayPlan, everyWords, gauge, isAbsent, lastEntry, monthsLabel, neverOf, swapFor, weight } from '../engine/engine';
 import {
-  HOME_KINDS, type TaskInput, addOneOffDone, addPerson, addRoom, addTask, checkTask, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
+  HOME_KINDS, type TaskInput, addOneOffDone, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
   addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, uid, setPerson, startChrono, stopChrono, updateTask,
 } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, diffDays, formatRelative, formatShort } from '../engine/dates';
@@ -94,7 +94,7 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
 
       <div className="card col kv">
         <div><span className="muted">Pénibilité : </span>{task.hardness} sur 5, {HARDNESS_NAMES[task.hardness - 1].toLowerCase()}</div>
-        <div><span className="muted">Cycle : </span>{cycleLabel(task.cycle)}</div>
+        <div><span className="muted">Cycle : </span>{cycleLabel(task.cycle)}{task.months?.length && task.months.length < 12 ? `, ${monthsLabel(task.months)}` : ''}</div>
         <div>
           <span className="muted">Dernière fois : </span>
           {last ? `${formatRelative(last.date, today)}${formatRelative(last.date, today) === formatShort(last.date) ? '' : ', le ' + formatShort(last.date)}, par ${last.by.map((p) => personOf(state, p).name).join(' et ')}` : 'jamais faite'}
@@ -173,6 +173,10 @@ function SwapPicker({ state, today, from, onPick }: { state: AppState; today: IS
 
 /* ---------- Création et modification d'une tâche ---------- */
 
+type Unit = 'jour' | 'semaine' | 'mois';
+const MONTH_LETTERS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+const MONTH_NAMES = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+
 
 type CycleKind = Cycle['kind'];
 
@@ -188,7 +192,11 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const c = existing?.cycle;
   const [kind, setKind] = useState<CycleKind>(c?.kind ?? 'interval');
   const [days, setDays] = useState<number[]>(c?.kind === 'weekdays' ? c.days : [0]);
-  const [every, setEvery] = useState(c?.kind === 'interval' ? c.every : 7);
+  const initialEvery = everyWords(c?.kind === 'interval' ? c.every : 7);
+  const [everyN, setEveryN] = useState(initialEvery.unit === 'an' ? 12 : initialEvery.n);
+  const [everyUnit, setEveryUnit] = useState<Unit>(initialEvery.unit === 'an' ? 'mois' : initialEvery.unit);
+  const every = everyUnit === 'jour' ? everyN : everyUnit === 'semaine' ? everyN * 7 : Math.round(everyN * 30.4);
+  const [months, setMonths] = useState<number[]>(existing?.months ?? []);
   const [date, setDate] = useState<ISODate>(c?.kind === 'once' ? c.date : today);
   const [startOn, setStartOn] = useState<ISODate>(existing?.startOn ?? today);
   const [time, setTime] = useState<string | null>(existing?.time ?? null);
@@ -210,7 +218,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       kind === 'weekdays' ? { kind, days } : kind === 'interval' ? { kind, every: Math.max(1, every) } : kind === 'once' ? { kind, date } : { kind: 'ondemand' };
     const input: TaskInput = {
       name, roomId: room, group: group.trim(), minutes, hardness, cycle, time, assign,
-      covers: room === null ? covers : [], startOn, never: never.length ? never : null, after,
+      covers: room === null ? covers : [], startOn, never: never.length ? never : null, after, months: months.length && months.length < 12 ? months : null,
     };
     const now = Date.now();
     update((s) => (existing ? updateTask(s, existing.id, input, now) : addTask(s, input, now)));
@@ -281,10 +289,17 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       </Field>
       {kind === 'interval' ? (
         <Field label="Tous les" hint="Le compte repart du jour où la tâche a été faite.">
-          <div className="stepper">
-            <button type="button" className="sq" aria-label="Moins de jours" onClick={() => setEvery(Math.max(1, every - 1))}>-</button>
-            <span className="px stepper-value">{every} {every > 1 ? 'jours' : 'jour'}</span>
-            <button type="button" className="sq" aria-label="Plus de jours" onClick={() => setEvery(Math.min(365, every + 1))}>+</button>
+          <div className="spread wrap">
+            <div className="stepper">
+              <button type="button" className="sq" aria-label="Moins" onClick={() => setEveryN(Math.max(1, everyN - 1))}>-</button>
+              <span className="px stepper-value">{everyN}</span>
+              <button type="button" className="sq" aria-label="Plus" onClick={() => setEveryN(Math.min(everyUnit === 'jour' ? 365 : everyUnit === 'semaine' ? 52 : 24, everyN + 1))}>+</button>
+            </div>
+            <select className="input small unit" aria-label="Unité" value={everyUnit} onChange={(e) => setEveryUnit(e.target.value as Unit)}>
+              <option value="jour">{everyN > 1 ? 'jours' : 'jour'}</option>
+              <option value="semaine">{everyN > 1 ? 'semaines' : 'semaine'}</option>
+              <option value="mois">mois</option>
+            </select>
           </div>
         </Field>
       ) : null}
@@ -305,6 +320,21 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       {kind === 'interval' || kind === 'weekdays' ? (
         <Field label="Première fois à partir du" hint="Sert tant que la tâche n'a jamais été cochée.">
           <input className="input" type="date" value={startOn} onChange={(e) => setStartOn(e.target.value || today)} />
+        </Field>
+      ) : null}
+
+      {kind !== 'once' && kind !== 'ondemand' ? (
+        <Field label="Saison" hint={months.length && months.length < 12 ? `Active ${monthsLabel(months)} ; en pause le reste de l'année.` : 'Toute l\'année. Choisissez des mois pour une tâche de saison (arrosage d\'été, par exemple).'}>
+          <div className="months" role="group" aria-label="Mois actifs">
+            {MONTH_LETTERS.map((l, i) => {
+              const on = months.includes(i);
+              return (
+                <button key={i} type="button" className={'pill' + (on ? ' on' : '')} aria-pressed={on} aria-label={MONTH_NAMES[i]} onClick={() => setMonths(on ? months.filter((m) => m !== i) : [...months, i].sort((a, b) => a - b))}>
+                  {l}
+                </button>
+              );
+            })}
+          </div>
         </Field>
       ) : null}
 
@@ -712,9 +742,22 @@ export function SettingsSheet({ state, today, open, close }: { state: AppState; 
   };
   const importData = async (file: File | undefined) => {
     if (!file) return;
-    const s = parseBackup(await file.text());
+    const text = await file.text();
+    let json: unknown = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      /* pas du JSON */
+    }
+    if (isImportFile(json)) {
+      const f = json;
+      update((s) => mergeImport(s, f, Date.now()));
+      setMessage(`${f.tasks.length} tâches et ${f.rooms.length} pièces importées. Les personnes, avatars et historique sont gardés.`);
+      return;
+    }
+    const s = parseBackup(text);
     if (!s) {
-      setMessage("Ce fichier n'est pas une sauvegarde de l'app.");
+      setMessage("Ce fichier n'est ni une sauvegarde de l'app, ni un fichier d'import.");
       return;
     }
     replaceState(s);
