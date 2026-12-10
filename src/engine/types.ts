@@ -59,6 +59,10 @@ export interface Task {
   covers: string[];
   /** Dernières durées chronométrées, en minutes. */
   measures: number[];
+  /** Condition : jamais pour cette personne. */
+  never?: PersonId | null;
+  /** Condition : seulement une fois cette autre tâche faite (depuis la dernière fois). */
+  after?: string | null;
   /** Date de la première échéance (pour une tâche jamais faite). */
   startOn: ISODate;
   updatedAt: number;
@@ -124,6 +128,15 @@ export interface AppState {
   chrono: Chrono | null;
   absences: Absence[];
   swaps: Swap[];
+  /** Groupes créés (en plus de ceux déjà utilisés par les tâches). */
+  groups: string[];
+  rules: Rules;
+}
+
+/** Règles générales de répartition. */
+export interface Rules {
+  /** Nombre maximum de tâches par jour et par personne (hors tâches à heure fixe), ou null. */
+  maxPerDay: number | null;
 }
 
 export type Level = 'ok' | 'todo' | 'urgent';

@@ -1,4 +1,4 @@
-import type { Absence, AppState, Caps, Chrono, LogEntry, Person, Room, Swap, Task } from '../engine/types';
+import type { Absence, AppState, Caps, Chrono, LogEntry, Person, Room, Rules, Swap, Task } from '../engine/types';
 
 /**
  * Pour la synchronisation, l'état de l'app est découpé en petites entités indépendantes
@@ -25,6 +25,8 @@ export function toEntities(s: AppState): EntityMap {
   if (s.chrono) m.set('chrono', s.chrono);
   for (const a of s.absences ?? []) m.set('absence:' + a.id, a);
   for (const w of s.swaps ?? []) m.set('swap:' + w.id, w);
+  m.set('groups', s.groups ?? []);
+  m.set('rules', s.rules ?? { maxPerDay: null });
   return m;
 }
 
@@ -62,6 +64,8 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
     chrono: (m.get('chrono') as Chrono | undefined) ?? null,
     absences: absences.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.id < b.id ? -1 : 1)),
     swaps: swaps.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
+    groups: (m.get('groups') as string[] | undefined) ?? base.groups ?? [],
+    rules: (m.get('rules') as Rules | undefined) ?? base.rules ?? { maxPerDay: null },
   };
 }
 

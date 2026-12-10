@@ -12,7 +12,9 @@ let storageOk = true;
 
 /** Complète un état venu d'une version précédente de l'app. */
 export const normalize = (s: AppState): AppState =>
-  Array.isArray(s.absences) && Array.isArray(s.swaps) ? s : { ...s, absences: s.absences ?? [], swaps: s.swaps ?? [] };
+  Array.isArray(s.absences) && Array.isArray(s.swaps) && Array.isArray(s.groups) && s.rules
+    ? s
+    : { ...s, absences: s.absences ?? [], swaps: s.swaps ?? [], groups: s.groups ?? [], rules: s.rules ?? { maxPerDay: null } };
 
 const isState = (s: unknown): s is AppState => {
   const x = s as AppState | null;

@@ -95,10 +95,15 @@ l'icône d'installation dans la barre d'adresse de Chrome ou d'Edge.
 - **Sons** : un son par personne (Réglages), synthétisé en direct par `src/ui/sounds.ts`.
   Le volume et la coupure se règlent par appareil.
 - **Avatar** : un chat (pelage et accessoire) ou une photo, réduite en 32 x 32 pixels.
+- **Conditions** (fiche d'une tâche) : « Jamais pour » une personne, et « Seulement après »
+  une autre tâche (le sol après l'aspirateur).
+- **Maximum par jour** (Réglages > Règles de répartition) : au-delà, la tâche passe à l'autre
+  s'il a de la place, sinon elle est reportée. Les tâches à heure fixe ne comptent pas.
+- **Pièces et groupes** : choisis dans des menus, avec « + Nouvelle pièce » ou « + Nouveau
+  groupe » en bas ; ajout, renommage et suppression dans les réglages.
 
 ## Ce qui n'est pas encore fait
 
 - Notifications de rappel.
-- Conditions avancées de répartition (jamais telle personne, maximum par jour).
 - Quitter un foyer depuis l'app.
 - Vie de couple (courses, envies, petits mots), appartement en pixel art, rappels.

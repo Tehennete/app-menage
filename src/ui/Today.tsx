@@ -307,6 +307,17 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
         {!filtered && plan.extras.map((e) => <ExtraRow key={e.id} state={state} entry={e} me={me} today={today} />)}
       </section>
 
+      {plan.waiting.length ? (
+        <p className="note">
+          En attente : {plan.waiting.map((w) => `${w.task.name} (après « ${w.after.name} »)`).join(', ')}.
+        </p>
+      ) : null}
+      {plan.postponed.length ? (
+        <p className="note">
+          Reportées à demain, le maximum de {state.rules.maxPerDay} tâches par personne étant atteint : {plan.postponed.map((t) => t.name).join(', ')}.
+        </p>
+      ) : null}
+
       {plan.skipped.map((s) => (
         <p className="note" key={s.task.id}>
           {s.task.name} : sautée aujourd'hui, car « {s.by.name} » est prévue.

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
 import { dayPlan, gauge, leaders, medals, nextDue, roomsState, stats, typicalWeekNeed, weekNeed, weight } from './engine';
-import { addAbsence, addOneOffDone, answerSwap, checkTask, emptyState, proposeSwap, removeEntry, renameGroup, seedState, setCap, toggleThanks } from './actions';
+import { addAbsence, addGroup, addOneOffDone, allGroups, answerSwap, checkTask, deleteGroup, deleteTask, emptyState, proposeSwap, removeEntry, renameGroup, seedState, setCap, setMaxPerDay, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
 const THU = '2026-12-10';
@@ -289,5 +289,63 @@ describe('absences, échanges et merci', () => {
     let s = stateWith([task('a', { group: 'Sols' }), task('b', { group: 'Sols' }), task('c', { group: 'Linge' })]);
     s = renameGroup(s, 'Sols', 'Sol', 1);
     expect(s.tasks.map((t) => t.group)).toEqual(['Sol', 'Sol', 'Linge']);
+  });
+});
+
+describe('conditions avancées', () => {
+  it('jamais pour une personne : la tâche va toujours à l\'autre', () => {
+    const s = stateWith([task('a', { never: 'p1', assign: { kind: 'alternate' } }), task('b', { never: 'p1' }), task('c', { never: 'p2', assign: { kind: 'fixed', person: 'p2' } })]);
+    const plan = dayPlan(s, MON);
+    expect(plan.rows.find((r) => r.task.id === 'a')?.assigned).toBe('p2');
+    expect(plan.rows.find((r) => r.task.id === 'b')?.assigned).toBe('p2');
+    expect(plan.rows.find((r) => r.task.id === 'c')?.assigned).toBe('p1');
+  });
+
+  it('une tâche qui attend une autre n\'apparaît qu\'une fois celle-ci faite', () => {
+    const asp = task('aspi', { cycle: { kind: 'interval', every: 7 } });
+    const sol = task('sol', { cycle: { kind: 'interval', every: 7 }, after: 'aspi' });
+    let s = stateWith([asp, sol]);
+    let plan = dayPlan(s, MON);
+    expect(plan.rows.map((r) => r.task.id)).toEqual(['aspi']);
+    expect(plan.waiting.map((w) => [w.task.id, w.after.id])).toEqual([['sol', 'aspi']]);
+    s = checkTask(s, 'aspi', ['p1'], MON, 1);
+    plan = dayPlan(s, MON);
+    expect(plan.rows.map((r) => r.task.id).sort()).toEqual(['aspi', 'sol']);
+    s = checkTask(s, 'sol', ['p2'], MON, 2);
+    // La semaine suivante, le sol attend de nouveau l'aspirateur
+    expect(dayPlan(s, addDays(MON, 7)).waiting.map((w) => w.task.id)).toEqual(['sol']);
+    // Supprimer l'aspirateur libère le sol
+    expect(deleteTask(s, 'aspi').tasks[0].after).toBeNull();
+  });
+
+  it('maximum de tâches par jour : on passe à l\'autre, puis on reporte', () => {
+    const tasks = ['a', 'b', 'c', 'd', 'e'].map((id, i) => task(id, { minutes: 10 + i }));
+    tasks.push(task('chats', { time: '08:00' }));
+    let s = setMaxPerDay(stateWith(tasks), 2);
+    for (let d = 0; d < 7; d++) {
+      s = setCap(s, 'p1', d, 200, MON);
+      s = setCap(s, 'p2', d, 200, MON);
+    }
+    const plan = dayPlan(s, MON);
+    const count = (p: string) => plan.rows.filter((r) => r.assigned === p && !r.task.time).length;
+    expect(count('p1')).toBe(2);
+    expect(count('p2')).toBe(2);
+    expect(plan.postponed).toHaveLength(1);
+    expect(plan.rows.some((r) => r.task.id === 'chats')).toBe(true); // les heures fixes ne comptent pas
+    // Le lendemain, une fois les autres faites, la tâche reportée revient
+    for (const r of plan.rows) s = checkTask(s, r.task.id, [r.assigned], MON, 3);
+    expect(dayPlan(s, addDays(MON, 1)).rows.map((r) => r.task.id)).toContain(plan.postponed[0].id);
+  });
+
+  it('groupes : créer, renommer, supprimer', () => {
+    let s = stateWith([task('a', { group: 'Sols' })]);
+    s = addGroup(s, 'Linge');
+    s = addGroup(s, 'Sols');
+    expect(allGroups(s)).toEqual(['Linge', 'Sols']);
+    s = renameGroup(s, 'Linge', 'Lessive', 1);
+    expect(allGroups(s)).toEqual(['Lessive', 'Sols']);
+    s = deleteGroup(s, 'Sols', 2);
+    expect(allGroups(s)).toEqual(['Lessive']);
+    expect(s.tasks[0].group).toBe('');
   });
 });

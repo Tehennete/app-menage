@@ -221,6 +221,10 @@ export interface PlanRow {
 
 export interface DayPlan {
   rows: PlanRow[];
+  /** Tâches qui attendent qu'une autre soit faite d'abord. */
+  waiting: { task: Task; after: Task }[];
+  /** Tâches reportées : le maximum du jour est atteint pour les deux. */
+  postponed: Task[];
   /** Tâches spécifiques sautées parce qu'une tâche globale tombe le même jour. */
   skipped: { task: Task; by: Task }[];
   /** Ce qui a été fait aujourd'hui hors planning : imprévus, tâches faites en avance. */
@@ -258,7 +262,21 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     }
   }
 
-  // 3. Attribution
+  // 3. Une tâche qui doit attendre une autre n'apparaît qu'une fois celle-ci faite
+  const waiting: DayPlan['waiting'] = [];
+  for (const { task } of [...due.values()]) {
+    const before = task.after ? state.tasks.find((t) => t.id === task.after) : null;
+    if (!before || before.id === task.id) continue;
+    if (entriesOn(idx, task.id, today).length) continue; // déjà faite aujourd'hui
+    const lastT = lastEntry(idx, task.id, today, true);
+    const ready = (idx.get(before.id) ?? []).some((e) => e.date <= today && (!lastT || e.date > lastT.date));
+    if (!ready) {
+      due.delete(task.id);
+      waiting.push({ task, after: before });
+    }
+  }
+
+  // 4. Attribution
   const wd = weekday(today);
   const ws = monday(today);
   const baseCaps = capsFor(state, today);
@@ -282,10 +300,17 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     return best;
   };
   const rank = (t: Task) => (t.assign.kind === 'fixed' ? 0 : t.assign.kind === 'alternate' ? 1 : 2);
+  // L'ordre ne dépend que de l'état en début de journée, pour que la répartition ne bouge pas quand on coche.
+  // Les plus en retard passent avant : ce sont elles qui gardent leur place si le maximum du jour est atteint.
   const order = [...due.values()].sort(
-    (a, b) => rank(a.task) - rank(b.task) || taskWeight(b.task) - taskWeight(a.task) || (a.task.id < b.task.id ? -1 : 1),
+    (a, b) =>
+      rank(a.task) - rank(b.task) || b.late - a.late || taskWeight(b.task) - taskWeight(a.task) || (a.task.id < b.task.id ? -1 : 1),
   );
-  const rows: PlanRow[] = order.map(({ task, due: d, late, urgent }) => {
+  const max = state.rules?.maxPerDay ?? null;
+  const count: Record<PersonId, number> = { p1: 0, p2: 0 };
+  const postponed: Task[] = [];
+  const rows: PlanRow[] = [];
+  for (const { task, due: d, late, urgent } of order) {
     const w = taskWeight(task);
     let assigned: PersonId;
     if (task.assign.kind === 'fixed') {
@@ -294,18 +319,33 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
       const prev = task.assign.kind === 'alternate' ? lastEntry(idx, task.id, today, true) : null;
       assigned = prev && prev.by.length === 1 ? other(prev.by[0]) : pickAuto(w);
     }
+    // Condition : jamais pour cette personne
+    if (task.never && assigned === task.never && !away[other(assigned)]) assigned = other(assigned);
     // Absent ce jour-là : la tâche passe à l'autre
-    if (away[assigned] && !away[other(assigned)]) assigned = other(assigned);
+    if (away[assigned] && !away[other(assigned)] && task.never !== other(assigned)) assigned = other(assigned);
     // Échange accepté pour aujourd'hui
     const swap = swapFor(state, task.id, today);
     if (swap && swap.status === 'accepted' && !(away[swap.to] && !away[swap.from])) assigned = swap.to;
-    planned[assigned] += w;
     const todays = entriesOn(idx, task.id, today);
     const done = todays.find((e) => !e.coveredBy) ?? todays[0] ?? null;
-    return { task, points: w, due: d, late, urgent, assigned, done };
-  });
+    // Maximum de tâches par jour : on passe à l'autre s'il a de la place, sinon on reporte
+    if (max !== null && !task.time && !done) {
+      if (count[assigned] >= max) {
+        const alt = other(assigned);
+        const canMove = task.assign.kind !== 'fixed' && task.never !== alt && !away[alt] && count[alt] < max;
+        if (canMove) assigned = alt;
+        else {
+          postponed.push(task);
+          continue;
+        }
+      }
+    }
+    if (!task.time) count[assigned]++;
+    planned[assigned] += w;
+    rows.push({ task, points: w, due: d, late, urgent, assigned, done });
+  }
 
-  // 4. Ordre d'affichage : heures fixes d'abord, puis les plus en retard, puis les plus lourdes
+  // 5. Ordre d'affichage : heures fixes d'abord, puis les plus en retard, puis les plus lourdes
   rows.sort((a, b) => {
     if (a.task.time || b.task.time) {
       if (a.task.time && b.task.time) return a.task.time < b.task.time ? -1 : a.task.time > b.task.time ? 1 : 0;
@@ -324,7 +364,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     if (!e.coveredBy && (!e.taskId || !inRows.has(e.taskId))) extras.push(e);
   }
   extras.sort((a, b) => a.at - b.at);
-  return { rows, skipped, extras, planned, done };
+  return { rows, waiting, postponed, skipped, extras, planned, done };
 }
 
 /* ---------- Besoin de la semaine ---------- */

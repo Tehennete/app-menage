@@ -3,12 +3,12 @@ import type { AppState, Assign, Cycle, ISODate, Person, PersonId, Task } from '.
 import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, cycleLabel, dayPlan, gauge, lastEntry, other, swapFor, weight } from '../engine/engine';
 import {
   type TaskInput, addOneOffDone, addRoom, addTask, checkTask, deleteRoom, deleteTask, emptyState, removeEntry,
-  cancelSwap, proposeSwap, renameGroup, renameRoom, seedState, setPerson, startChrono, stopChrono, updateTask,
+  addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, uid, seedState, setPerson, startChrono, stopChrono, updateTask,
 } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, diffDays, formatShort } from '../engine/dates';
 import { getState, isStorageOk, parseBackup, replaceState, update, useNow } from '../store';
 import {
-  Avatar, Bar, Choice, Field, HardnessPicker, LEVEL_COLOR, LEVEL_LABEL, type Modal, Sheet, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
+  Avatar, Bar, Choice, Field, HardnessPicker, PickOrAdd, LEVEL_COLOR, LEVEL_LABEL, type Modal, Sheet, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
 } from './common';
 import { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS, Cat, Icon } from './sprites';
 import { SOUNDS, type SoundPrefs, loadPrefs, playSound, savePrefs } from './sounds';
@@ -97,6 +97,8 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
         <div><span className="muted">Prochaine fois : </span>{dueText}</div>
         <div><span className="muted">Attribution : </span>{assignLabel(state, task.assign)}</div>
         {covered.length ? <div><span className="muted">Englobe : </span>{covered.join(', ')} (sautées le même jour)</div> : null}
+        {task.never ? <div><span className="muted">Jamais pour : </span>{personOf(state, task.never).name}</div> : null}
+        {task.after ? <div><span className="muted">Seulement après : </span>{state.tasks.find((t) => t.id === task.after)?.name ?? 'tâche supprimée'}</div> : null}
         {task.measures.length ? <div><span className="muted">Dernières mesures : </span>{task.measures.join(', ')} min</div> : null}
       </div>
 
@@ -147,7 +149,6 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
 
 /* ---------- Création et modification d'une tâche ---------- */
 
-const NEW_GROUP = '__nouveau__';
 
 type CycleKind = Cycle['kind'];
 
@@ -170,9 +171,10 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const [assign, setAssign] = useState<Assign>(existing?.assign ?? { kind: 'auto' });
   const [covers, setCovers] = useState<string[]>(existing?.covers ?? []);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [newGroup, setNewGroup] = useState(false);
+  const [never, setNever] = useState<PersonId | null>(existing?.never ?? null);
+  const [after, setAfter] = useState<string | null>(existing?.after ?? null);
 
-  const groups = [...new Set(state.tasks.map((t) => t.group).filter(Boolean))].sort();
+  const groups = allGroups(state);
   const coverable = state.tasks.filter((t) => t.roomId !== null && t.id !== id && t.cycle.kind !== 'ondemand' && t.cycle.kind !== 'once');
   const assignValue = assign.kind === 'fixed' ? assign.person : assign.kind;
   const toggleDay = (d: number) => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort((a, b) => a - b));
@@ -183,7 +185,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       kind === 'weekdays' ? { kind, days } : kind === 'interval' ? { kind, every: Math.max(1, every) } : kind === 'once' ? { kind, date } : { kind: 'ondemand' };
     const input: TaskInput = {
       name, roomId: room, group: group.trim(), minutes, hardness, cycle, time, assign,
-      covers: room === null ? covers : [], startOn,
+      covers: room === null ? covers : [], startOn, never, after,
     };
     const now = Date.now();
     update((s) => (existing ? updateTask(s, existing.id, input, now) : addTask(s, input, now)));
@@ -197,30 +199,37 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       </Field>
       <div className="grid2">
         <Field label="Pièce">
-          <select className="input" value={room ?? ''} onChange={(e) => setRoom(e.target.value || null)}>
-            <option value="">{GLOBAL_NAME}</option>
-            {state.rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-          </select>
+          <PickOrAdd
+            label="Pièce"
+            value={room ?? ''}
+            onChange={(v) => setRoom(v || null)}
+            options={[{ value: '', label: GLOBAL_NAME }, ...state.rooms.map((r) => ({ value: r.id, label: r.name }))]}
+            addLabel="+ Nouvelle pièce..."
+            placeholder="Nom de la pièce"
+            onAdd={(n) => {
+              const existingRoom = state.rooms.find((r) => r.name.toLowerCase() === n.toLowerCase());
+              if (existingRoom) return existingRoom.id;
+              const rid = uid();
+              update((s) => addRoom(s, n, rid));
+              return rid;
+            }}
+          />
         </Field>
         <Field label="Groupe">
-          {newGroup ? (
-            <input className="input" autoFocus value={group} onChange={(e) => setGroup(e.target.value)} placeholder="Nom du groupe" />
-          ) : (
-            <select
-              className="input"
-              value={group}
-              onChange={(e) => {
-                if (e.target.value === NEW_GROUP) {
-                  setNewGroup(true);
-                  setGroup('');
-                } else setGroup(e.target.value);
-              }}
-            >
-              <option value="">Aucun</option>
-              {groups.map((g) => <option key={g} value={g}>{g}</option>)}
-              <option value={NEW_GROUP}>+ Nouveau groupe...</option>
-            </select>
-          )}
+          <PickOrAdd
+            label="Groupe"
+            value={group}
+            onChange={setGroup}
+            options={[{ value: '', label: 'Aucun' }, ...groups.map((g) => ({ value: g, label: g }))]}
+            addLabel="+ Nouveau groupe..."
+            placeholder="Nom du groupe"
+            onAdd={(n) => {
+              const found = groups.find((g) => g.toLowerCase() === n.toLowerCase());
+              if (found) return found;
+              update((s) => addGroup(s, n));
+              return n;
+            }}
+          />
         </Field>
       </div>
 
@@ -298,6 +307,25 @@ export function TaskEditor({ state, today, id, roomId, close }: {
         />
       </Field>
 
+      <Field label="Jamais pour" hint="Même en automatique, en alternance ou pendant une absence, elle ira à l'autre.">
+        <Choice<string>
+          label="Jamais pour"
+          value={never ?? ''}
+          onChange={(v) => setNever(v === 'p1' || v === 'p2' ? v : null)}
+          options={[
+            { value: '', label: 'Personne' },
+            { value: 'p1', label: personOf(state, 'p1').name },
+            { value: 'p2', label: personOf(state, 'p2').name },
+          ]}
+        />
+      </Field>
+      <Field label="Seulement après" hint="Elle n'apparaît qu'une fois cette autre tâche faite, par exemple le sol après l'aspirateur.">
+        <select className="input" aria-label="Seulement après" value={after ?? ''} onChange={(e) => setAfter(e.target.value || null)}>
+          <option value="">Aucune condition</option>
+          {state.tasks.filter((t) => t.id !== id && t.after !== id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+      </Field>
+
       {room === null && coverable.length ? (
         <Field label="Cette tâche globale englobe" hint="Si les deux tombent le même jour, la tâche de la pièce saute. Cocher la globale la marque faite aussi.">
           <div className="checklist">
@@ -353,10 +381,21 @@ export function OneOffSheet({ state, today, close }: { state: AppState; today: I
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Par exemple : grosse session cuisine" />
       </Field>
       <Field label="Pièce">
-        <select className="input" value={room ?? ''} onChange={(e) => setRoom(e.target.value || null)}>
-          <option value="">{GLOBAL_NAME}</option>
-          {state.rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-        </select>
+        <PickOrAdd
+          label="Pièce"
+          value={room ?? ''}
+          onChange={(v) => setRoom(v || null)}
+          options={[{ value: '', label: GLOBAL_NAME }, ...state.rooms.map((r) => ({ value: r.id, label: r.name }))]}
+          addLabel="+ Nouvelle pièce..."
+          placeholder="Nom de la pièce"
+          onAdd={(n) => {
+            const existingRoom = state.rooms.find((r) => r.name.toLowerCase() === n.toLowerCase());
+            if (existingRoom) return existingRoom.id;
+            const rid = uid();
+            update((s) => addRoom(s, n, rid));
+            return rid;
+          }}
+        />
       </Field>
       <Field label="Durée"><Minutes value={minutes} onChange={setMinutes} /></Field>
       <Field label="Pénibilité" hint={HARDNESS_NAMES[hardness - 1]}>
@@ -470,8 +509,10 @@ function SoundPrefsPanel() {
 }
 
 function GroupsPanel({ state }: { state: AppState }) {
-  const groups = [...new Set(state.tasks.map((t) => t.group).filter(Boolean))].sort();
+  const groups = allGroups(state);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [fresh, setFresh] = useState('');
+  const [confirm, setConfirm] = useState<string | null>(null);
   const commit = (g: string) => {
     const name = drafts[g];
     if (name !== undefined && name.trim() && name.trim() !== g) update((s) => renameGroup(s, g, name, Date.now()));
@@ -481,26 +522,59 @@ function GroupsPanel({ state }: { state: AppState }) {
       return next;
     });
   };
-  if (!groups.length) return <p className="sub">Aucun groupe pour l'instant. On en crée un depuis la fiche d'une tâche.</p>;
   return (
     <div className="col">
       {groups.map((g) => {
         const n = state.tasks.filter((t) => t.group === g).length;
         return (
-          <div className="roomedit" key={g}>
-            <input
-              className="input"
-              aria-label={'Nom du groupe ' + g}
-              value={drafts[g] ?? g}
-              onChange={(e) => setDrafts((d) => ({ ...d, [g]: e.target.value }))}
-              onBlur={() => commit(g)}
-              onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-            />
-            <span className="sub nowrap">{n} tâche{n > 1 ? 's' : ''}</span>
+          <div className="col tight" key={g}>
+            <div className="roomedit">
+              <input
+                className="input"
+                aria-label={'Nom du groupe ' + g}
+                value={drafts[g] ?? g}
+                onChange={(e) => setDrafts((d) => ({ ...d, [g]: e.target.value }))}
+                onBlur={() => commit(g)}
+                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+              />
+              <span className="sub nowrap">{n} tâche{n > 1 ? 's' : ''}</span>
+              <button type="button" className="sq" aria-label={'Supprimer le groupe ' + g} onClick={() => (n ? setConfirm(g) : update((s) => deleteGroup(s, g, Date.now())))}>
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+            {confirm === g ? (
+              <div className="confirm-row">
+                <span className="sub grow">Ses {n} tâche{n > 1 ? 's' : ''} resteront, sans groupe.</span>
+                <button type="button" className="btn small danger" onClick={() => { update((s) => deleteGroup(s, g, Date.now())); setConfirm(null); }}>Supprimer</button>
+                <button type="button" className="btn small" onClick={() => setConfirm(null)}>Annuler</button>
+              </div>
+            ) : null}
           </div>
         );
       })}
+      <form className="roomedit" onSubmit={(e) => { e.preventDefault(); update((s) => addGroup(s, fresh)); setFresh(''); }}>
+        <input className="input" aria-label="Nouveau groupe" placeholder="Nouveau groupe" value={fresh} onChange={(e) => setFresh(e.target.value)} />
+        <button type="submit" className="sq" aria-label="Ajouter le groupe">+</button>
+      </form>
       <span className="hint">Renommer un groupe avec le nom d'un autre les fusionne.</span>
+    </div>
+  );
+}
+
+function RulesPanel({ state }: { state: AppState }) {
+  const max = state.rules?.maxPerDay ?? null;
+  return (
+    <div className="card col">
+      <span>Maximum de tâches par jour et par personne</span>
+      <div className="spread wrap">
+        <div className="stepper">
+          <button type="button" className="sq" aria-label="Moins" onClick={() => update((s) => setMaxPerDay(s, max === null ? 6 : max <= 1 ? 1 : max - 1))}>-</button>
+          <span className="px stepper-value">{max === null ? 'Aucun' : max}</span>
+          <button type="button" className="sq" aria-label="Plus" onClick={() => update((s) => setMaxPerDay(s, max === null ? 3 : max + 1))}>+</button>
+        </div>
+        {max !== null ? <button type="button" className="btn small" onClick={() => update((s) => setMaxPerDay(s, null))}>Sans limite</button> : null}
+      </div>
+      <span className="hint">Les tâches à heure fixe ne comptent pas. Au-delà, la tâche passe à l'autre s'il a de la place, sinon elle est reportée au lendemain.</span>
     </div>
   );
 }
@@ -736,6 +810,9 @@ export function SettingsSheet({ state, today, close }: { state: AppState; today:
         </div>
       ))}
       <SoundPrefsPanel />
+
+      <h3>Règles de répartition</h3>
+      <RulesPanel state={state} />
 
       <h3>Groupes</h3>
       <GroupsPanel state={state} />

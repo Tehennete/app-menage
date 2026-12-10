@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { AppState, Level, Person, PersonId } from '../engine/types';
 import { HARDNESS_NAMES } from '../engine/engine';
 import { Cat, Icon, type Mood, furColor } from './sprites';
@@ -162,3 +162,54 @@ export const chronoMinutes = (startedAt: number, now: number): number => Math.ma
 
 /** "08:00" devient "8h00". */
 export const formatTime = (t: string): string => t.replace(/^0/, '').replace(':', 'h');
+
+const ADD = '__ajouter__';
+
+/**
+ * Menu déroulant avec les options existantes, et en bas « + Ajouter ... ».
+ * Choisir l'ajout ouvre un champ ; `onAdd` crée l'élément et renvoie la valeur à sélectionner.
+ */
+export function PickOrAdd({ value, options, onChange, onAdd, addLabel, placeholder, label }: {
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (v: string) => void;
+  onAdd: (name: string) => string | null;
+  addLabel: string;
+  placeholder: string;
+  label: string;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState('');
+  const confirm = () => {
+    const v = name.trim() ? onAdd(name.trim()) : null;
+    if (v !== null) onChange(v);
+    setAdding(false);
+    setName('');
+  };
+  if (adding) {
+    return (
+      <div className="roomedit">
+        <input
+          className="input"
+          aria-label={label}
+          autoFocus
+          placeholder={placeholder}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') { e.preventDefault(); confirm(); }
+            if (e.key === 'Escape') { e.stopPropagation(); setAdding(false); }
+          }}
+        />
+        <button type="button" className="sq" aria-label="Ajouter" onClick={confirm}>+</button>
+        <button type="button" className="sq" aria-label="Annuler l'ajout" onClick={() => setAdding(false)}><Icon name="close" size={12} /></button>
+      </div>
+    );
+  }
+  return (
+    <select className="input" aria-label={label} value={value} onChange={(e) => (e.target.value === ADD ? setAdding(true) : onChange(e.target.value))}>
+      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      <option value={ADD}>{addLabel}</option>
+    </select>
+  );
+}

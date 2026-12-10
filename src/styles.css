@@ -275,3 +275,4 @@ span.thanks { cursor: default; }
 .photo-avatar { display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .photo-avatar img { image-rendering: pixelated; border: 2px solid var(--line); box-shadow: 0 0 0 1px #8c84b0; object-fit: cover; }
 .nowrap { white-space: nowrap; }
+.confirm-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

@@ -112,6 +112,8 @@ export interface TaskInput {
   assign: Assign;
   covers: string[];
   startOn: ISODate;
+  never?: PersonId | null;
+  after?: string | null;
 }
 
 export function addTask(state: AppState, input: TaskInput, now: number): AppState {
@@ -132,15 +134,17 @@ export function updateTask(state: AppState, id: string, input: TaskInput, now: n
 export function deleteTask(state: AppState, id: string): AppState {
   return {
     ...state,
-    tasks: state.tasks.filter((t) => t.id !== id).map((t) => (t.covers.includes(id) ? { ...t, covers: t.covers.filter((c) => c !== id) } : t)),
+    tasks: state.tasks
+      .filter((t) => t.id !== id)
+      .map((t) => (t.covers.includes(id) || t.after === id ? { ...t, covers: t.covers.filter((c) => c !== id), after: t.after === id ? null : t.after } : t)),
     chrono: state.chrono && state.chrono.taskId === id ? null : state.chrono,
   };
 }
 
-export function addRoom(state: AppState, name: string): AppState {
+export function addRoom(state: AppState, name: string, id: string = uid()): AppState {
   const n = name.trim();
   if (!n) return state;
-  return { ...state, rooms: [...state.rooms, { id: uid(), name: n }] };
+  return { ...state, rooms: [...state.rooms, { id, name: n }] };
 }
 
 export function renameRoom(state: AppState, id: string, name: string): AppState {
@@ -211,8 +215,34 @@ export function pruneSwaps(state: AppState, today: ISODate): AppState {
 /** Renomme un groupe sur toutes les tâches qui l'utilisent (et fusionne s'il existe déjà). */
 export function renameGroup(state: AppState, from: string, to: string, now: number): AppState {
   const name = to.trim();
-  if (!from || from === name) return state;
-  return { ...state, tasks: state.tasks.map((t) => (t.group === from ? { ...t, group: name, updatedAt: now } : t)) };
+  if (!from || !name || from === name) return state;
+  const groups = [...new Set(state.groups.map((g) => (g === from ? name : g)))];
+  return { ...state, groups, tasks: state.tasks.map((t) => (t.group === from ? { ...t, group: name, updatedAt: now } : t)) };
+}
+
+/** Tous les groupes : ceux créés et ceux utilisés par les tâches. */
+export const allGroups = (state: AppState): string[] =>
+  [...new Set([...state.groups, ...state.tasks.map((t) => t.group)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+
+export function addGroup(state: AppState, name: string): AppState {
+  const n = name.trim();
+  if (!n || allGroups(state).includes(n)) return state;
+  return { ...state, groups: [...state.groups, n] };
+}
+
+/** Supprime un groupe : ses tâches restent, sans groupe. */
+export function deleteGroup(state: AppState, name: string, now: number): AppState {
+  return {
+    ...state,
+    groups: state.groups.filter((g) => g !== name),
+    tasks: state.tasks.map((t) => (t.group === name ? { ...t, group: '', updatedAt: now } : t)),
+  };
+}
+
+/* ---------- Règles ---------- */
+
+export function setMaxPerDay(state: AppState, max: number | null): AppState {
+  return { ...state, rules: { ...state.rules, maxPerDay: max === null ? null : Math.max(1, Math.round(max)) } };
 }
 
 /* ---------- État de départ ---------- */
@@ -234,6 +264,8 @@ export function emptyState(today: ISODate): AppState {
     chrono: null,
     absences: [],
     swaps: [],
+    groups: [],
+    rules: { maxPerDay: null },
   };
 }
 
