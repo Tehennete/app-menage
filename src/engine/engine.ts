@@ -317,6 +317,8 @@ export interface DayPlan {
   waiting: { task: Task; after: Task }[];
   /** Tâches reportées : le maximum du jour est atteint pour les deux. */
   postponed: Task[];
+  /** Tâches en retard qui attendent un jour moins chargé. */
+  spread: Task[];
   /** Tâches spécifiques sautées parce qu'une tâche globale tombe le même jour. */
   skipped: { task: Task; by: Task }[];
   /** Ce qui a été fait aujourd'hui hors planning : imprévus, tâches faites en avance. */
@@ -399,14 +401,26 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     return sorted.find((p) => planned[p] + w <= capToday(p)) ?? sorted[0];
   };
   const rank = (t: Task) => (t.assign.kind === 'fixed' ? 0 : t.assign.kind === 'alternate' ? 1 : 2);
+  // Ne s'étalent jamais : les tâches à heure fixe et celles de tous les jours
+  const steady = (t: Task) => !!t.time || (cycleLength(t.cycle) ?? 99) <= 1;
+  const spread = state.rules?.spread !== false;
   // L'ordre ne dépend que de l'état en début de journée, pour que la répartition ne bouge pas quand on coche.
-  // Les plus en retard passent avant : ce sont elles qui gardent leur place si le maximum du jour est atteint.
+  // Passent d'abord, et gardent leur place si la journée déborde : les tâches qui reviennent souvent,
+  // puis les plus en retard. Le grand ménage rare attend un jour moins chargé.
   const order = [...due.values()].sort(
     (a, b) =>
+      Number(steady(b.task)) - Number(steady(a.task)) ||
+      (spread ? (cycleLength(a.task.cycle) ?? 99) - (cycleLength(b.task.cycle) ?? 99) : 0) ||
       rank(a.task) - rank(b.task) || b.late - a.late || taskWeight(b.task) - taskWeight(a.task) || (a.task.id < b.task.id ? -1 : 1),
   );
   const max = state.rules?.maxPerDay ?? null;
+  /**
+   * Tant qu'il reste de la place dans la journée de quelqu'un, une tâche en retard peut encore lui aller,
+   * même si elle dépasse un peu : sinon une grosse tâche ne passerait jamais. Une fois plein, on étale.
+   */
+  const roomFor = (p: PersonId, _w: number) => planned[p] < capToday(p);
   const postponed: Task[] = [];
+  const spreadOut: Task[] = [];
   const rows: PlanRow[] = [];
   for (const { task, due: d, late, urgent } of order) {
     const w = taskWeight(task);
@@ -437,6 +451,20 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
         continue;
       }
     }
+    // Journée trop chargée : la tâche passe à quelqu'un qui a de la place, sinon elle attend un autre jour
+    // (décidé sans regarder ce qui est déjà coché, pour que la répartition ne bouge pas quand on coche)
+    if (spread && late > 0 && !steady(task) && !roomFor(assigned, w)) {
+      const free = pool.filter((p) => p !== assigned && roomFor(p, w));
+      if (task.assign.kind !== 'fixed' && !(swap && swap.status === 'accepted') && free.length) assigned = pickAuto(w, free);
+      else if (done) {
+        // Faite quand même : elle s'affiche, sans prendre la place des suivantes
+        rows.push({ task, points: w, due: d, late, urgent, assigned: done.by[0] ?? assigned, done });
+        continue;
+      } else {
+        spreadOut.push(task);
+        continue;
+      }
+    }
     if (!(assigned in planned)) {
       planned[assigned] = 0;
       count[assigned] = 0;
@@ -464,7 +492,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     if (!e.coveredBy && (!e.taskId || !inRows.has(e.taskId))) extras.push(e);
   }
   extras.sort((a, b) => a.at - b.at);
-  return { rows, waiting, postponed, skipped, extras, planned, done };
+  return { rows, waiting, postponed, spread: spreadOut, skipped, extras, planned, done };
 }
 
 /* ---------- Besoin de la semaine ---------- */

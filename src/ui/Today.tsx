@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AppState, ISODate, LogEntry, PersonId } from '../engine/types';
+import type { AppState, ISODate, LogEntry, PersonId, Task } from '../engine/types';
 import { type LogIndex, type PlanRow, absenceOn, dayPlan, lastEntry, roomsState, sinceLabel, taskCycleShort } from '../engine/engine';
 import { answerSwap, cancelSwap, checkTask, removeEntry, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
@@ -39,6 +39,18 @@ function Burst({ points }: { points: number }) {
 }
 
 /** Pluie de pattes et de cœurs quand toute la journée est faite. */
+/** Le retard étalé sur les jours suivants, replié par défaut. */
+function SpreadNote({ tasks }: { tasks: Task[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <p className="note">
+      {tasks.length === 1 ? '1 tâche en retard attend' : `${tasks.length} tâches en retard attendent`} un jour moins chargé, la journée de chacun étant déjà pleine.{' '}
+      <button type="button" className="linkbtn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Masquer' : 'Voir lesquelles'}</button>
+      {open ? <span className="spread-list">{tasks.map((t) => t.name).join(', ')}.</span> : null}
+    </p>
+  );
+}
+
 export function Rain() {
   const drops = useMemo(
     () => Array.from({ length: 22 }, (_, i) => ({ left: (i * 47) % 100, delay: (i % 7) * 0.12, heart: i % 3 === 0, size: 12 + (i % 4) * 3 })),
@@ -341,6 +353,7 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
           Reportées à demain, le maximum de {state.rules.maxPerDay} tâches par personne étant atteint : {plan.postponed.map((t) => t.name).join(', ')}.
         </p>
       ) : null}
+      {plan.spread.length ? <SpreadNote tasks={plan.spread} /> : null}
 
       {plan.skipped.map((s) => (
         <p className="note" key={s.task.id}>

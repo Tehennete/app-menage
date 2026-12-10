@@ -3,7 +3,7 @@ import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task
 import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, cycleLabel, dayPlan, everyWords, gauge, isAbsent, lastEntry, monthsLabel, neverOf, swapFor, weight } from '../engine/engine';
 import {
   HOME_KINDS, type TaskInput, addOneOffDone, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
-  addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, uid, setPerson, startChrono, stopChrono, updateTask,
+  addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, setSpread, uid, setPerson, startChrono, stopChrono, updateTask,
 } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, diffDays, formatRelative, formatShort } from '../engine/dates';
 import { getState, isStorageOk, parseBackup, replaceState, setDeviceMe, update, useNow, useStoreInfo } from '../store';
@@ -665,6 +665,13 @@ function RulesPanel({ state }: { state: AppState }) {
         {max !== null ? <button type="button" className="btn small" onClick={() => update((s) => setMaxPerDay(s, null))}>Sans limite</button> : null}
       </div>
       <span className="hint">Les tâches à heure fixe ne comptent pas. Au-delà, la tâche passe à l'autre s'il a de la place, sinon elle est reportée au lendemain.</span>
+      <label className="checkline">
+        <input type="checkbox" checked={state.rules?.spread !== false} onChange={(e) => update((s) => setSpread(s, e.target.checked))} />
+        <span>Étaler le retard</span>
+      </label>
+      <span className="hint">
+        Quand des tâches en retard s'accumulent, chacun ne reçoit que ce qui tient dans ses points du jour. Le reste attend les jours suivants, en commençant par les tâches qui reviennent souvent. Celles prévues pour aujourd'hui restent toujours.
+      </span>
     </div>
   );
 }

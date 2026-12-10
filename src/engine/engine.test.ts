@@ -114,12 +114,42 @@ describe('plan du jour', () => {
 
   it('la répartition ne bouge pas quand on coche', () => {
     const tasks = ['a', 'b', 'c', 'd'].map((id, i) => task(id, { minutes: 10 + i * 5 }));
-    let s = stateWith(tasks);
+    let s: AppState = { ...stateWith(tasks), rules: { maxPerDay: null, spread: false } };
     const before = dayPlan(s, MON).rows.map((r) => [r.task.id, r.assigned]);
     s = checkTask(s, 'a', ['p2'], MON, 1);
     s = checkTask(s, 'd', ['p1'], MON, 2);
     const after = dayPlan(s, MON).rows.map((r) => [r.task.id, r.assigned]);
     expect(after).toEqual(before);
+  });
+
+  it('journée trop chargée : le ménage rare attend, le quotidien reste', () => {
+    // 20 points par jour chacun ; une grosse liste en retard d'un coup
+    const big = ['frigo', 'four', 'vitres', 'placard', 'murs', 'rideaux'].map((id) => task(id, { minutes: 40, hardness: 4, cycle: { kind: 'interval', every: 120 }, startOn: '2026-10-01' }));
+    const daily = ['vaisselle', 'lit'].map((id) => task(id, { minutes: 10, cycle: { kind: 'interval', every: 1 } }));
+    const weekly = task('aspi', { minutes: 20, cycle: { kind: 'interval', every: 7 } }); // prévue aujourd'hui, pas en retard
+    const cats = task('chats', { minutes: 2, time: '19:00', cycle: { kind: 'interval', every: 1 } });
+    let s = stateWith([...big, ...daily, weekly, cats]);
+    const plan = dayPlan(s, MON);
+    const kept = plan.rows.map((r) => r.task.id);
+    expect(kept).toEqual(expect.arrayContaining(['vaisselle', 'lit', 'aspi', 'chats']));
+    expect(plan.spread.length).toBeGreaterThanOrEqual(4);
+    // Chacun a au plus une grosse tâche en retard de plus que sa journée
+    for (const p of ['p1', 'p2']) expect(plan.rows.filter((r) => r.assigned === p && big.includes(r.task)).length).toBeLessThanOrEqual(1);
+    expect(plan.spread.every((t) => big.includes(t))).toBe(true);
+    // Ce qui a été fait reste à sa place quand on coche une tâche étalée
+    const before = plan.rows.map((r) => [r.task.id, r.assigned]);
+    s = checkTask(s, plan.spread[0].id, ['p1'], MON, 1);
+    const after = dayPlan(s, MON);
+    expect(after.rows.filter((r) => r.task.id !== plan.spread[0].id).map((r) => [r.task.id, r.assigned])).toEqual(before);
+    expect(after.rows.some((r) => r.task.id === plan.spread[0].id && r.done)).toBe(true);
+    // Le lendemain, une fois la journée faite, le ménage rare en attente reprend sa place
+    for (const r of plan.rows) s = checkTask(s, r.task.id, [r.assigned], MON, 3);
+    const tue = dayPlan(s, '2026-12-08');
+    expect(tue.rows.some((r) => plan.spread.slice(1).some((t) => t.id === r.task.id))).toBe(true);
+    // Sans la règle, tout tombe le même jour
+    const all = dayPlan({ ...s, rules: { maxPerDay: null, spread: false } }, MON);
+    expect(all.spread).toHaveLength(0);
+    expect(all.rows).toHaveLength(10);
   });
 
   it('automatique : répartit selon ce que chacun prend', () => {

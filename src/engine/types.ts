@@ -172,6 +172,12 @@ export interface AppState {
 export interface Rules {
   /** Nombre maximum de tâches par jour et par personne (hors tâches à heure fixe), ou null. */
   maxPerDay: number | null;
+  /**
+   * Étaler le retard : quand la journée déborde des points que chacun s'est donnés pour ce jour,
+   * les tâches en retard les moins pressées attendent les jours suivants. Celles prévues
+   * pour aujourd'hui restent. Absent = oui.
+   */
+  spread?: boolean;
 }
 
 export type Level = 'ok' | 'todo' | 'urgent';
