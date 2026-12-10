@@ -209,9 +209,17 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 		return sorted.find((p) => planned[p] + w <= capToday(p)) ?? sorted[0];
 	};
 	const rank = (t) => t.assign.kind === "fixed" ? 0 : t.assign.kind === "alternate" ? 1 : 2;
-	const order = [...due.values()].sort((a, b) => rank(a.task) - rank(b.task) || b.late - a.late || taskWeight(b.task) - taskWeight(a.task) || (a.task.id < b.task.id ? -1 : 1));
+	const steady = (t) => !!t.time || (cycleLength(t.cycle) ?? 99) <= 1;
+	const spread = state.rules?.spread !== false;
+	const order = [...due.values()].sort((a, b) => Number(steady(b.task)) - Number(steady(a.task)) || (spread ? (cycleLength(a.task.cycle) ?? 99) - (cycleLength(b.task.cycle) ?? 99) : 0) || rank(a.task) - rank(b.task) || b.late - a.late || taskWeight(b.task) - taskWeight(a.task) || (a.task.id < b.task.id ? -1 : 1));
 	const max = state.rules?.maxPerDay ?? null;
+	/**
+	* Tant qu'il reste de la place dans la journée de quelqu'un, une tâche en retard peut encore lui aller,
+	* même si elle dépasse un peu : sinon une grosse tâche ne passerait jamais. Une fois plein, on étale.
+	*/
+	const roomFor = (p, _w) => planned[p] < capToday(p);
 	const postponed = [];
+	const spreadOut = [];
 	const rows = [];
 	for (const { task, due: d, late, urgent } of order) {
 		const w = taskWeight(task);
@@ -232,6 +240,25 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 			if (task.assign.kind !== "fixed" && free.length) assigned = pickAuto(w, free);
 			else {
 				postponed.push(task);
+				continue;
+			}
+		}
+		if (spread && late > 0 && !steady(task) && !roomFor(assigned, w)) {
+			const free = pool.filter((p) => p !== assigned && roomFor(p, w));
+			if (task.assign.kind !== "fixed" && !(swap && swap.status === "accepted") && free.length) assigned = pickAuto(w, free);
+			else if (done) {
+				rows.push({
+					task,
+					points: w,
+					due: d,
+					late,
+					urgent,
+					assigned: done.by[0] ?? assigned,
+					done
+				});
+				continue;
+			} else {
+				spreadOut.push(task);
 				continue;
 			}
 		}
@@ -271,6 +298,7 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 		rows,
 		waiting,
 		postponed,
+		spread: spreadOut,
 		skipped,
 		extras,
 		planned,
