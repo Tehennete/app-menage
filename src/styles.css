@@ -383,27 +383,8 @@ span.thanks { cursor: default; }
 .sparkle { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; background:
   linear-gradient(#fff, #fff) center / 2px 8px no-repeat, linear-gradient(#fff, #fff) center / 8px 2px no-repeat; animation: twinkle 1.8s ease-in-out infinite; }
 @keyframes twinkle { 0%, 100% { opacity: 0; transform: scale(0.4); } 50% { opacity: 1; transform: scale(1); } }
-.roompet { position: absolute; line-height: 0; }
-.roompet .px-art { width: 100%; height: auto; display: block; }
-.pet-turn { position: relative; display: block; }
-.pet-frame.alt { position: absolute; inset: 0; opacity: 0; }
-/* Balade : aller-retour d'un bout à l'autre de la pièce, en se retournant, les pattes qui bougent */
-.roompet.balade { left: var(--from); animation: stroll var(--stroll, 10s) linear infinite; }
-.roompet.balade .pet-turn { animation: turn var(--stroll, 10s) step-end infinite; }
-.roompet.balade .pet-frame.alt { animation: legs 0.5s step-end infinite; }
-@keyframes stroll { 0% { left: var(--from); } 42% { left: var(--to); } 50% { left: var(--to); } 92% { left: var(--from); } 100% { left: var(--from); } }
-@keyframes turn { 0% { transform: none; } 46% { transform: scaleX(-1); } 96% { transform: none; } }
-@keyframes legs { 0% { opacity: 0; } 50% { opacity: 1; } }
-/* Assis à regarder la poussière : la queue bat de temps en temps */
-.roompet.regarde .pet-frame.alt { animation: flick 3.2s step-end infinite; }
-@keyframes flick { 0% { opacity: 0; } 70% { opacity: 1; } 78% { opacity: 0; } 84% { opacity: 1; } 90% { opacity: 0; } }
-/* Le poil hérissé : il tremble */
-.roompet.herisse .pet-turn { animation: tremble 0.3s steps(2) infinite; }
-@keyframes tremble { 0% { transform: translateX(-1px); } 100% { transform: translateX(1px); } }
-.hiss { position: absolute; top: -10px; right: 0; font: 700 11px/1 var(--pixel); color: #ff6b6b; animation: zzz 1.2s ease-out infinite; }
-.zzz { position: absolute; top: -8px; right: -2px; font: 700 10px/1 var(--pixel); color: #fff; animation: zzz 2.4s ease-out infinite; }
 @keyframes zzz { 0% { opacity: 0; transform: translate(0, 4px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -8px); } }
-@media (prefers-reduced-motion: reduce) { .sparkle, .roompet, .roompet *, .zzz, .hiss { animation: none !important; } .roompet.balade { left: var(--from); } }
+@media (prefers-reduced-motion: reduce) { .sparkle, .petbubble { animation: none !important; } }
 
 /* ---------- Statistiques ---------- */
 .stattile { display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; box-shadow: none; }
@@ -527,3 +508,11 @@ span.thanks { cursor: default; }
 .kind-art { display: block; line-height: 0; aspect-ratio: 32 / 24; }
 .kind-art .px-art { width: 100%; height: 100%; }
 .toast { position: fixed; left: 50%; bottom: 84px; z-index: 40; transform: translateX(-50%); padding: 8px 14px; background: var(--card); border: 2px solid var(--line); box-shadow: 3px 3px 0 var(--line); font-size: 14px; white-space: nowrap; animation: card-in 0.2s ease-out both; }
+
+/* ---------- Animaux vivants (page d'une pièce) ---------- */
+.livepet { position: absolute; line-height: 0; pointer-events: none; }
+.livepet-sprite { display: block; }
+.livepet .px-art { width: 100%; height: auto; display: block; }
+.petbubble { position: absolute; top: -14px; left: 50%; padding: 2px 5px; background: #fff; color: #2a2236; border: 2px solid #2a2236; font: 700 10px/1 var(--pixel); white-space: nowrap; animation: bubble-in 0.2s ease-out both; }
+.petbubble.zz { background: none; border: 0; color: #fff; animation: zzz 1.6s ease-out infinite; }
+@keyframes bubble-in { from { transform: translateY(4px) scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }

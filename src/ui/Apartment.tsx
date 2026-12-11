@@ -1,17 +1,14 @@
-import { type CSSProperties, useMemo } from 'react';
+import { type CSSProperties, useEffect, useMemo, useState } from 'react';
 import type { Animal, AppState, ISODate, Level } from '../engine/types';
 import type { RoomState } from '../engine/engine';
 import { ROOM_W, type RoomKind, kindOf, roomArt } from './apartmentArt';
 import { LEVEL_COLOR } from './common';
-import { attitude, petArt, poseSize, type Pose } from './petArt';
+import { PET_W, behaviors, nextBehavior, petArtHD } from './catMotion';
 import { HD_W, roomArtHD } from './roomHD';
 import { Pixels } from './sprites';
 
 /** Petit hachage stable, pour placer les animaux toujours de la même façon un jour donné. */
 const hash = (s: string) => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
-
-/** Taille des animaux par rapport aux pixels de la pièce. */
-const PET_SCALE = 0.6;
 
 export const roomKey = (r: { id: string | null }) => r.id ?? 'global';
 
@@ -50,7 +47,7 @@ function RoomHD({ kind, level, seed }: { kind: RoomKind; level: Level | null; se
 }
 
 /** La scène d'une pièce : son décor, ses étincelles si elle est propre, ses animaux. En grand, le décor détaillé. */
-export function RoomScene({ room, kind, pets, today, label, big = false }: { room: RoomState; kind: RoomKind; pets: Animal[]; today: ISODate; label?: string; big?: boolean }) {
+export function RoomScene({ room, kind, pets, label, big = false }: { room: RoomState; kind: RoomKind; pets: Animal[]; today?: ISODate; label?: string; big?: boolean }) {
   const key = roomKey(room);
   return (
     <span className={'aptile-art' + (big ? ' big' : '')} role={label ? 'img' : undefined} aria-label={label}>
@@ -65,7 +62,7 @@ export function RoomScene({ room, kind, pets, today, label, big = false }: { roo
           <span className="sparkle" style={{ left: `${60 + (hash(key + 'b') % 30)}%`, top: '70%', animationDelay: '0.9s' }} />
         </>
       ) : null}
-      {pets.map((a, i) => <RoomPet key={a.id} animal={a} level={room.level} index={i} today={today} cozy={kind === 'chambre' || kind === 'salon'} scale={big ? (1 / HD_W) * ROOM_W : PET_SCALE} />)}
+      {big ? pets.map((a, i) => <AnimatedPet key={a.id} animal={a} level={room.level} index={i} />) : null}
     </span>
   );
 }
@@ -78,8 +75,7 @@ interface Props {
 }
 
 /** Le plan de l'appartement : une petite scène par pièce, qui se salit ou brille selon son état. */
-export function Apartment({ state, rooms, onOpen, today }: Props) {
-  const placed = useMemo(() => placePets(rooms, state.animals, today), [rooms, state.animals, today]);
+export function Apartment({ state, rooms, onOpen }: Props) {
   return (
     <div className="apartment" role="group" aria-label="Plan de l'appartement">
       {rooms.map((r) => {
@@ -93,7 +89,7 @@ export function Apartment({ state, rooms, onOpen, today }: Props) {
             aria-label={`${r.name} : ${r.pct === null ? 'aucune tâche' : r.pct + ' %'}`}
             onClick={() => onOpen(r.id)}
           >
-            <RoomScene room={r} kind={sceneKind(state, r)} pets={placed.get(key) ?? []} today={today} />
+            <RoomScene room={r} kind={sceneKind(state, r)} pets={[]} />
             <span className="aptile-label">
               <span className="px aptile-name">{r.name}</span>
               <span className="px aptile-pct" style={{ color }}>{r.pct === null ? '-' : r.pct + ' %'}</span>
@@ -105,34 +101,63 @@ export function Apartment({ state, rooms, onOpen, today }: Props) {
   );
 }
 
-/** Un animal en pied dans une pièce, avec une attitude selon la propreté. */
-function RoomPet({ animal, level, index, today, cozy, scale }: { animal: Animal; level: Level | null; index: number; today: ISODate; cozy: boolean; scale: number }) {
-  const h = hash(animal.id + today);
-  const mood = attitude(level, cozy ? index === 0 : h % 3 === 0);
-  const [a, b]: [Pose, Pose | null] =
-    mood === 'balade' ? ['marche', 'marche2'] : mood === 'regarde' ? ['assis', 'assis2'] : mood === 'herisse' ? ['herisse', null] : ['dodo', null];
-  const { w } = poseSize(a);
-  const width = (w / ROOM_W) * 100 * scale;
-  const x = 8 + ((h >> 3) % Math.max(1, Math.round(84 - width)));
+/** Taille des animaux par rapport aux pixels de la pièce (un chat fait à peu près la moitié d'une baignoire). */
+const LIVE_SCALE = 0.62;
+
+/** Un animal vivant dans la pièce : il enchaîne des comportements selon la propreté (et dort la nuit). */
+function AnimatedPet({ animal, level, index }: { animal: Animal; level: Level | null; index: number }) {
+  const list = useMemo(() => behaviors(animal.species), [animal.species]);
+  const rand = useMemo(() => {
+    let h = hash(animal.id) ^ Date.now();
+    return () => {
+      h = Math.imul(h ^ (h >>> 15), 2246822507);
+      h = Math.imul(h ^ (h >>> 13), 3266489909);
+      return ((h ^= h >>> 16) >>> 0) / 4294967296;
+    };
+  }, [animal.id]);
+  const night = () => {
+    const hr = new Date().getHours();
+    return hr >= 23 || hr < 7;
+  };
+  const still = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const maxX = HD_W - (PET_W + 2) * LIVE_SCALE;
+  const [st, setSt] = useState(() => ({ beh: nextBehavior(level, rand, night()), i: 0, x: Math.round(((index * 0.38 + 0.1 + (hash(animal.id) % 10) / 100) % 1) * maxX), dir: hash(animal.id) % 2 ? 1 : -1 }));
+  useEffect(() => {
+    if (still) return;
+    const b = list[st.beh];
+    const t = window.setTimeout(() => {
+      setSt((cur) => {
+        const beh = list[cur.beh];
+        let { x, dir } = cur;
+        if (beh.move) {
+          x += beh.move * dir * LIVE_SCALE;
+          if (x < 0 || x > maxX) {
+            if (beh.move > 0) dir = -dir as 1 | -1;
+            x = Math.max(0, Math.min(maxX, x));
+          }
+        }
+        if (cur.i + 1 < beh.frames.length) return { ...cur, i: cur.i + 1, x, dir };
+        const next = nextBehavior(level, rand, night());
+        return { beh: next, i: 0, x, dir: next === 'marche' && rand() < 0.4 ? (-dir as 1 | -1) : dir };
+      });
+    }, b.ms);
+    return () => window.clearTimeout(t);
+  }, [st, list, level, rand, still, maxX]);
+
+  const b = list[st.beh];
+  const frame = still ? (level === 'ok' || level === null ? 'dodo:0' : 'assis:0:ouvert') : b.frames[st.i];
   const style = {
-    width: `${width}%`,
-    bottom: `${5 + index * 6}%`,
-    left: mood === 'balade' ? undefined : `${Math.min(96 - width, x + index * 14)}%`,
-    '--from': `${4 + (h % 10)}%`,
-    '--to': `${Math.max(20, 92 - width - (h % 12))}%`,
-    '--stroll': `${9 + (h % 5)}s`,
+    left: `${(st.x / HD_W) * 100}%`,
+    bottom: `${((2 + index * 5) / 48) * 100}%`,
+    width: `${(((PET_W + 2) * LIVE_SCALE) / HD_W) * 100}%`,
+    zIndex: 10 - index,
   } as CSSProperties;
-  const sprite = (pose: Pose) => (
-    <Pixels id={`pet-${animal.species}-${animal.fur}-${pose}`} make={() => petArt(animal.fur, pose, animal.species)} width={poseSize(pose).w * 4} label={animal.name} />
-  );
   return (
-    <span className={'roompet ' + mood} style={style} title={animal.name}>
-      <span className="pet-turn">
-        <span className="pet-frame">{sprite(a)}</span>
-        {b ? <span className="pet-frame alt">{sprite(b)}</span> : null}
+    <span className="livepet" style={style} title={animal.name}>
+      <span className="livepet-sprite" style={{ transform: st.dir < 0 ? 'scaleX(-1)' : undefined }}>
+        <Pixels id={`live-${animal.species}-${animal.fur}-${frame}`} make={() => petArtHD(animal.fur, frame, animal.species)} width={(PET_W + 2) * 4} label={animal.name} />
       </span>
-      {mood === 'sieste' ? <span className="zzz" aria-hidden="true">z</span> : null}
-      {mood === 'herisse' ? <span className="hiss" aria-hidden="true">!</span> : null}
+      {!still && b.bubble && st.i > 0 && st.i < b.frames.length - 1 ? <span className={'petbubble' + (b.bubble === 'z' ? ' zz' : '')} aria-hidden="true">{b.bubble}</span> : null}
     </span>
   );
 }
