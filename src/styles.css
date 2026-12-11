@@ -369,3 +369,26 @@ span.thanks { cursor: default; }
 .paper .likebtn { background: rgba(255, 255, 255, 0.6); }
 .paper-hearts { display: inline-flex; align-items: center; gap: 3px; color: #e0457b; }
 .note-arrival { animation: card-in 0.45s cubic-bezier(.2, 1.4, .5, 1) both; }
+
+/* ---------- L'appartement en pixel art ---------- */
+.apartment { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.aptile { display: flex; flex-direction: column; padding: 0; background: var(--card); border: 2px solid var(--line); box-shadow: 3px 3px 0 var(--line); text-align: left; overflow: hidden; }
+.aptile.sel { border-color: var(--accent); box-shadow: 3px 3px 0 var(--accent); }
+.aptile.empty-room .aptile-art { filter: saturate(0.4) brightness(0.8); }
+.aptile-art { position: relative; display: block; line-height: 0; aspect-ratio: 32 / 24; overflow: hidden; }
+.aptile-art > .px-art { width: 100%; height: 100%; }
+.aptile-label { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 5px 7px; border-top: 2px solid var(--line); }
+.aptile-name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aptile-pct { font-size: 12px; flex: none; }
+.sparkle { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; background:
+  linear-gradient(#fff, #fff) center / 2px 8px no-repeat, linear-gradient(#fff, #fff) center / 8px 2px no-repeat; animation: twinkle 1.8s ease-in-out infinite; }
+@keyframes twinkle { 0%, 100% { opacity: 0; transform: scale(0.4); } 50% { opacity: 1; transform: scale(1); } }
+.roompet { position: absolute; line-height: 0; }
+.roompet.walking { left: 0; animation: walk var(--walk-time, 8s) ease-in-out infinite alternate; }
+.roompet.walking .roompet-sprite { display: inline-block; animation: face var(--walk-time, 8s) step-end infinite alternate; }
+.roompet .px-art { width: 30px; height: auto; }
+@keyframes walk { 0%, 10% { left: var(--walk-from, 10%); } 90%, 100% { left: var(--walk-to, 60%); } }
+@keyframes face { 0% { transform: scaleX(-1); } 99% { transform: scaleX(-1); } 100% { transform: scaleX(1); } }
+.zzz { position: absolute; top: -6px; right: -6px; font: 700 10px/1 var(--pixel); color: #fff; animation: zzz 2.4s ease-out infinite; }
+@keyframes zzz { 0% { opacity: 0; transform: translate(0, 4px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -8px); } }
+@media (prefers-reduced-motion: reduce) { .sparkle, .roompet.walking, .roompet .roompet-sprite, .zzz { animation: none; } .roompet.walking { left: var(--walk-from, 10%); } }

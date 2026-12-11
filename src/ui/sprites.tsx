@@ -36,7 +36,8 @@ function art(key: string, make: () => { rows: string[]; pal: Palette }) {
   return a;
 }
 
-function Pixels({ id, make, width, label }: { id: string; make: () => { rows: string[]; pal: Palette }; width: number; label?: string }) {
+/** Une image en pixels, mise en cache par identifiant. */
+export function Pixels({ id, make, width, label }: { id: string; make: () => { rows: string[]; pal: Palette }; width: number; label?: string }) {
   const a = art(id, make);
   return (
     <svg

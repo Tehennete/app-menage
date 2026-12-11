@@ -4,6 +4,7 @@ import { type LogIndex, type RoomState, cycleLabel, isPaused, lastEntry, roomsSt
 import { Bar, LEVEL_COLOR, LEVEL_LABEL, type Modal } from './common';
 import { BlinkCat, Cat, moodOf } from './sprites';
 import { AnimalsStrip } from './Animals';
+import { Apartment } from './Apartment';
 
 const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
@@ -23,6 +24,21 @@ export function Rooms({ state, today, idx, open }: Props) {
   const selected = all.find((r) => r.id === sel) ?? worst ?? all[0];
   const count = (level: string) => rs.rooms.filter((r) => r.level === level).length;
   const overall = rs.overall;
+  const [view, setView] = useState<'plan' | 'liste'>(() => {
+    try {
+      return localStorage.getItem('menage.rooms.view') === 'liste' ? 'liste' : 'plan';
+    } catch {
+      return 'plan';
+    }
+  });
+  const changeView = (v: 'plan' | 'liste') => {
+    setView(v);
+    try {
+      localStorage.setItem('menage.rooms.view', v);
+    } catch {
+      /* rien */
+    }
+  };
 
   return (
     <div className="screen">
@@ -51,6 +67,14 @@ export function Rooms({ state, today, idx, open }: Props) {
 
       <AnimalsStrip state={state} today={today} idx={idx} open={open} />
 
+      <div className="grid2" role="group" aria-label="Affichage">
+        <button type="button" className={'pill tab' + (view === 'plan' ? ' on' : '')} aria-pressed={view === 'plan'} onClick={() => changeView('plan')}>Plan</button>
+        <button type="button" className={'pill tab' + (view === 'liste' ? ' on' : '')} aria-pressed={view === 'liste'} onClick={() => changeView('liste')}>Liste</button>
+      </div>
+
+      {view === 'plan' ? (
+        <Apartment rooms={all} selectedId={selected?.id} onSelect={setSel} animals={state.animals} today={today} />
+      ) : (
       <div className="grid2">
         {all.map((r) => {
           const color = r.level ? LEVEL_COLOR[r.level] : 'var(--muted)';
@@ -69,6 +93,7 @@ export function Rooms({ state, today, idx, open }: Props) {
           );
         })}
       </div>
+      )}
 
       {selected ? (
         <section className="card col">
