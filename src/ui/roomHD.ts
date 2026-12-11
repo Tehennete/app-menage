@@ -3,7 +3,7 @@
  * Dessinées en code, couleur par couleur : ombres, lumière de la fenêtre, veinure du parquet...
  */
 import type { Level } from '../engine/types';
-import type { RoomKind } from './apartmentArt';
+import type { RoomKind } from './roomKinds';
 
 export const HD_W = 64;
 export const HD_H = 48;
@@ -32,8 +32,20 @@ const grey = (c: C, t: number) => {
 
 /* ---------- Toile ---------- */
 
+interface Light {
+  x: number;
+  y: number;
+  r: number;
+  color: C;
+  strength: number;
+}
+
 class Canvas {
   px: (C | null)[][];
+  lights: Light[] = [];
+  /** Variété des plantes : chacune différente de la précédente. */
+  plants = 0;
+  props = false;
   constructor(public w: number, public h: number) {
     this.px = Array.from({ length: h }, () => Array<C | null>(w).fill(null));
   }
@@ -143,6 +155,7 @@ function sky(cv: Canvas) {
   for (let y = 0; y <= WALL_END; y++) cv.hline(0, y, HD_W, mix('#6fb8f0', '#cdeeff', y / WALL_END));
   // Soleil et nuages
   for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) if (x * x + y * y <= 13) cv.set(9 + x, 6 + y, x * x + y * y <= 6 ? '#fff3a8' : '#ffd23f');
+  cv.lights.push({ x: 9, y: 6, r: 60, color: '#fff1c2', strength: 0.45 });
   const cloud = ['..hhh.....', '.hhhhhh.hh', 'hhhhhhhhhh', '.ssssssss.'];
   cv.sprite(cloud, 26, 3, { h: '#ffffff', s: '#dbeefa' });
   cv.sprite(cloud, 46, 7, { h: '#ffffff', s: '#dbeefa' });
@@ -249,14 +262,41 @@ function picture(cv: Canvas, x: number, y: number, w: number, h: number, scene: 
 function plant(cv: Canvas, x: number, y: number, big = false) {
   const leaf = '#5cbf6a';
   const leafD = '#3a8f4b';
+  const kind = cv.props ? cv.plants++ % 3 : 0;
   const h = big ? 12 : 7;
-  for (let j = 0; j < h; j++) {
-    const spread = Math.round(Math.sin((j / h) * Math.PI) * (big ? 4 : 3));
-    for (let i = -spread; i <= spread; i++) cv.set(x + 3 + i, y + j, (i + j) % 3 === 0 ? leafD : leaf);
+  const potH = big ? 6 : 5;
+  if (kind === 1) {
+    // Monstera : grandes feuilles découpées sur des tiges
+    const leaves: [number, number, number][] = big ? [[-3, 1, 3], [3, 0, 3], [0, -2, 3], [-1, 5, 2], [3, 6, 2]] : [[-2, 1, 2], [2, 0, 2], [0, 3, 2]];
+    for (const [dx, dy, r] of leaves) {
+      cv.vline(x + 3, y + dy + r, h - dy - r, leafD);
+      for (let j = -r; j <= r; j++) for (let i = -r - 1; i <= r + 1; i++) if (i * i * 0.6 + j * j <= r * r && (i + 2 * j) % 4 !== 0) cv.set(x + 3 + dx + i, y + dy + r + j, i + j > 0 ? leafD : leaf);
+    }
+  } else if (kind === 2) {
+    // Plante grasse en boule, ou grand cactus avec ses bras
+    if (big) {
+      cv.rect(x + 2, y + 1, 3, h - 1, '#4fa65d');
+      cv.vline(x + 4, y + 1, h - 1, '#3a8f4b');
+      cv.rect(x, y + 4, 2, 4, '#4fa65d');
+      cv.rect(x + 5, y + 2, 2, 4, '#4fa65d');
+      cv.set(x + 1, y + 8, '#4fa65d');
+      cv.set(x + 5, y + 6, '#4fa65d');
+      for (let j = 2; j < h; j += 3) cv.set(x + 3, y + j, '#cfeec0');
+      cv.set(x + 3, y, '#ff8fab');
+    } else {
+      for (let j = 0; j < 4; j++) for (let i = -3; i <= 3; i++) if (Math.abs(i) <= 3 - (j === 0 ? 1 : 0)) cv.set(x + 3 + i, y + h - 4 + j, (i + j) % 2 ? '#7cc48a' : '#9ed8a5');
+      cv.set(x + 3, y + h - 5, '#ff8fab');
+    }
+  } else {
+    for (let j = 0; j < h; j++) {
+      const spread = Math.round(Math.sin((j / h) * Math.PI) * (big ? 4 : 3));
+      for (let i = -spread; i <= spread; i++) cv.set(x + 3 + i, y + j, (i + j) % 3 === 0 ? leafD : leaf);
+    }
   }
-  cv.box(x, y + h, 7, big ? 6 : 5, '#d9774a');
-  cv.hline(x + 1, y + h + 1, 5, '#e89a6b');
-  cv.shadow(x, y + h + (big ? 6 : 5), 7);
+  const pot = [ '#d9774a', '#e9e4da', '#6c8cd5' ][kind];
+  cv.box(x, y + h, 7, potH, pot);
+  cv.hline(x + 1, y + h + 1, 5, light(pot, 0.25));
+  cv.shadow(x, y + h + potH, 7);
 }
 
 function rug(cv: Canvas, x: number, y: number, w: number, h: number, c: C) {
@@ -279,6 +319,7 @@ function lampStand(cv: Canvas, x: number, y: number) {
   cv.rect(x + 1, y + 17, 4, 1, INK);
   // Halo autour de l'abat-jour
   cv.map((c, px, py) => (Math.hypot(px - x - 3, py - y - 1) < 7 ? light(c, 0.12) : c), x - 6, y - 6, 15, 14);
+  cv.lights.push({ x: x + 3, y: y + 2, r: 16, color: '#ffd27a', strength: 0.5 });
 }
 
 /* ---------- Meubles ---------- */
@@ -306,6 +347,7 @@ function nightstand(cv: Canvas, x: number, y: number) {
   cv.set(x + 4, y + 7, '#ffd76a');
   cv.shadow(x, y + 10, 9);
   cv.sprite(['.YYY.', 'YYYYY', '..m..', '.mmm.'], x + 2, y - 4, { Y: '#ffd76a', m: '#8b93a1' });
+  cv.lights.push({ x: x + 4, y: y - 3, r: 14, color: '#ffd27a', strength: 0.5 });
 }
 
 function sofa(cv: Canvas, x: number, y: number, c: C) {
@@ -444,6 +486,7 @@ function office(cv: Canvas) {
   cv.map((c, x, y) => (Math.hypot(x - 21, y - 12) < 14 ? light(c, 0.08) : c), 4, 0, 36, 24);
   cv.rect(14, 19, 12, 1, '#c9ced6'); // clavier
   cv.sprite(['.YY', 'YY.', 'm..', 'm..', 'mm.'], 32, 15, { Y: '#ffd76a', m: '#8b93a1' }); // lampe
+  cv.lights.push({ x: 21, y: 12, r: 18, color: '#bfe9ff', strength: 0.35 }, { x: 34, y: 16, r: 12, color: '#ffd27a', strength: 0.45 });
   // Chaise
   cv.box(17, 28, 10, 8, FABRIC.bleu);
   cv.box(16, 35, 12, 3, dark(FABRIC.bleu, 0.15));
@@ -534,6 +577,7 @@ function storage(cv: Canvas) {
   // Ampoule au plafond
   cv.vline(29, 0, 5, INK);
   cv.rect(28, 5, 3, 3, '#ffd76a');
+  cv.lights.push({ x: 29, y: 7, r: 26, color: '#ffe39a', strength: 0.55 });
 }
 
 /* ---------- Désordre selon l'état ---------- */
@@ -567,12 +611,309 @@ function mess(cv: Canvas, level: Level | null, seed: string) {
   }
 }
 
+
+/* ---------- Profondeur : murs de côté et sol en perspective ---------- */
+
+/** Point de fuite : un peu au-dessus du milieu de la pièce. */
+const VX = 32;
+const VY = 9;
+const SIDE = 7; // largeur des murs de côté, au plus près
+
+/** Hauteur du bas des murs de côté à la colonne x (le mur du fond s'arrête en FLOOR). */
+const sideBottom = (x: number) => {
+  const cx = x < VX ? SIDE : HD_W - 1 - SIDE;
+  return FLOOR + ((FLOOR - VY) / (cx - VX)) * (x - cx);
+};
+
+function perspectiveFloor(cv: Canvas, kind: RoomKind, seed: string) {
+  const rand = seeded(seed + 'parquet');
+  const tiled = kind === 'cuisine' || kind === 'bain' || kind === 'wc';
+  const a = kind === 'cuisine' ? '#ece6d8' : '#e6eef0';
+  const b = kind === 'cuisine' ? '#c9b896' : '#9fc4cf';
+  const base = kind === 'terrasse' ? '#b08968' : WOOD;
+  // u : position de gauche à droite (constante le long d'une ligne de fuite), t : profondeur
+  const uv = (x: number, y: number) => [(x + 0.5 - VX) / (y + 0.5 - VY), 60 / (y + 0.5 - VY)] as const;
+  const plank = (u: number) => Math.floor(u / 0.16);
+  for (let y = FLOOR; y < HD_H; y++)
+    for (let x = 0; x < HD_W; x++) {
+      const [u, t] = uv(x, y);
+      const [, tNext] = uv(x, y + 1);
+      let c: C;
+      if (tiled) {
+        const tu = Math.floor(u / 0.42);
+        const tt = Math.floor(t / 0.9);
+        c = (tu + tt) % 2 ? b : a;
+        const [uR] = uv(x + 1, y);
+        if (Math.floor(uR / 0.42) !== tu || Math.floor(tNext / 0.9) !== tt) c = dark(c, 0.12);
+        else if ((x * 7 + y * 3) % 23 === 0) c = light(c, 0.35); // reflet
+      } else {
+        const p = plank(u);
+        const shift = ((p * 37) % 10) / 10;
+        const seg = Math.floor(t / 1.6 + shift);
+        const segNext = Math.floor(tNext / 1.6 + shift);
+        const tone = [0, 0.07, -0.05, 0.03, -0.02][((p % 5) + 5) % 5];
+        c = tone >= 0 ? light(base, tone) : dark(base, -tone);
+        const [uR] = uv(x + 1, y);
+        if (plank(uR) !== p) c = dark(base, 0.24);
+        else if (seg !== segNext) c = dark(base, 0.18);
+        else if (rand() < 0.05) c = dark(c, 0.08);
+      }
+      cv.set(x, y, c);
+    }
+  // Ombre au pied des murs
+  for (let x = 0; x < HD_W; x++) {
+    const yb = Math.max(FLOOR, Math.ceil(sideBottom(x)));
+    const top = x <= SIDE || x >= HD_W - 1 - SIDE ? yb : FLOOR;
+    for (const [dy, t] of [[0, 0.24], [1, 0.1]] as const) {
+      const c = cv.get(x, top + dy);
+      if (c) cv.set(x, top + dy, dark(c, t));
+    }
+  }
+}
+
+/** Les deux murs de côté, plus sombres, avec leur plinthe qui suit la perspective. */
+function sideWalls(cv: Canvas, kind: RoomKind) {
+  const base = kind === 'terrasse' ? null : WALLS[kind];
+  for (const left of [true, false]) {
+    for (let i = 0; i <= SIDE; i++) {
+      const x = left ? i : HD_W - 1 - i;
+      const bottom = Math.round(sideBottom(x));
+      for (let y = 0; y < bottom + 1; y++) {
+        if (base) {
+          let c = dark(base, 0.2 + (SIDE - i) * 0.008);
+          if (y < 3) c = dark(c, 0.1);
+          cv.set(x, y, c);
+        }
+      }
+      // Plinthe le long du mur de côté, et sol jusqu'au mur
+      cv.set(x, bottom - 1, base ? '#e6dccb' : '#5f6677');
+      cv.set(x, bottom, base ? '#a89980' : INK);
+      for (let y = bottom + 1; y < FLOOR + 6 && y < HD_H; y++) if (y >= FLOOR && cv.get(x, y) === null) cv.set(x, y, WOOD);
+    }
+    // L'arête du coin
+    const cx = left ? SIDE + 1 : HD_W - 2 - SIDE;
+    if (base) for (let y = 2; y < FLOOR - 1; y++) cv.set(cx, y, dark(base, 0.3));
+  }
+}
+
+/* ---------- Petits objets en plus ---------- */
+
+function clock(cv: Canvas, x: number, y: number) {
+  for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
+    const d = i * i + j * j;
+    if (d <= 11) cv.set(x + i, y + j, d >= 7 ? INK : '#fbf7ee');
+  }
+  cv.vline(x, y - 2, 2, INK);
+  cv.hline(x, y, 2, '#e05252');
+}
+
+function shelf(cv: Canvas, x: number, y: number, w: number, items: string) {
+  cv.box(x, y, w, 2, '#a8713f');
+  cv.set(x + 1, y + 2, '#7d4f30');
+  cv.set(x + w - 2, y + 2, '#7d4f30');
+  let i = x + 1;
+  for (const it of items) {
+    if (it === 'm') { cv.sprite(['mm.', 'mmK'], i, y - 2, { m: '#f4f0ff', K: INK }); i += 4; }
+    else if (it === 'b') { cv.rect(i, y - 4, 1, 4, FABRIC.bleu); cv.rect(i + 1, y - 3, 1, 3, FABRIC.rose); cv.rect(i + 2, y - 4, 1, 4, FABRIC.jaune); i += 4; }
+    else if (it === 'p') { cv.sprite(['.g.', 'ggg', 'ttt'], i, y - 3, { g: '#5cbf6a', t: '#d9774a' }); i += 4; }
+    else if (it === 'f') { cv.sprite(['KKK', 'KyK', 'KKK'], i, y - 3, { K: '#7d4f30', y: '#ffd76a' }); i += 4; }
+    else if (it === 'v') { cv.sprite(['.w.', 'ww.', 'ww.'], i, y - 3, { w: '#bfe6ff' }); i += 3; }
+  }
+}
+
+function pendant(cv: Canvas, x: number, len: number) {
+  cv.vline(x, 0, len, INK);
+  cv.sprite(['.KK.', 'KyyK', 'yyyy'], x - 1, len, { K: '#3a3f5c', y: '#ffd76a' });
+  cv.lights.push({ x, y: len + 4, r: 20, color: '#ffd27a', strength: 0.4 });
+}
+
+function garland(cv: Canvas, x0: number, x1: number, y: number, sag: number) {
+  for (let x = x0; x <= x1; x++) {
+    const t = (x - x0) / (x1 - x0);
+    const yy = y + Math.round(Math.sin(t * Math.PI) * sag);
+    cv.set(x, yy, '#3b3548');
+    if ((x - x0) % 4 === 2) {
+      const c = ['#ffd76a', '#ff8fab', '#7fd4ff', '#8fd16a'][((x - x0) / 4) % 4 | 0];
+      cv.set(x, yy + 1, c);
+      cv.lights.push({ x, y: yy + 1, r: 4, color: c, strength: 0.35 });
+    }
+  }
+}
+
+function petBowls(cv: Canvas, x: number, y: number) {
+  cv.sprite(['.KKKK.', 'KccccK', '.KKKK.'], x, y, { K: '#e05252', c: '#a8713f' });
+  cv.sprite(['.KKKK.', 'KwwwwK', '.KKKK.'], x + 7, y, { K: '#6c8cd5', w: '#bfe6ff' });
+}
+
+/** Un arbre à chat : niche, plateformes en moquette, poteaux en corde, pompon qui pend. */
+function catTree(cv: Canvas, x: number, y: number) {
+  const rope = '#e3cfa6';
+  const carpet = '#f0e6d6';
+  const post = (px: number, top: number, h: number) => {
+    for (let j = 0; j < h; j++) cv.rect(px, top + j, 2, 1, j % 2 ? rope : dark(rope, 0.18));
+  };
+  post(x + 2, y + 3, 15);
+  post(x + 8, y + 9, 9);
+  cv.box(x, y, 7, 3, carpet); // plateforme du haut
+  cv.box(x + 4, y + 7, 8, 6, carpet); // niche
+  cv.rect(x + 7, y + 9, 3, 3, '#5a4a3a');
+  cv.box(x - 1, y + 17, 14, 3, carpet); // socle
+  cv.vline(x + 6, y + 3, 2, INK); // pompon
+  cv.set(x + 6, y + 5, '#ff8fab');
+  cv.shadow(x - 1, y + 20, 14);
+}
+
+function extras(cv: Canvas, kind: RoomKind) {
+  switch (kind) {
+    case 'chambre':
+      garland(cv, 36, 61, 3, 3);
+      shelf(cv, 25, 15, 10, 'bf');
+      cv.sprite(['ww.ww', 'pp.pp'], 8, 44, { w: '#f4f0ff', p: '#ff8fab' }); // chaussons
+      break;
+    case 'salon':
+      clock(cv, 37, 8);
+      catTree(cv, 1, 25);
+      break;
+    case 'cuisine':
+      cv.hline(37, 10, 8, '#8b93a1'); // barre et ustensiles
+      cv.sprite(['m.m.m', 'm.m.m', 'K.m.K', '..K..'], 38, 11, { m: '#c9ced6', K: INK });
+      petBowls(cv, 47, 42);
+      break;
+    case 'bain':
+      cv.sprite(['.yy.', 'yyyo', '.yy.'], 20, 19, { y: '#ffd23f', o: '#f2994a' }); // canard
+      cv.sprite(['p.b', 'p.b', 'ppb'].map((l) => l), 10, 19, { p: '#ff8fab', b: '#7fd4ff' });
+      plantHanging(cv, 30, 0);
+      break;
+    case 'wc':
+      cv.box(18, 4, 8, 10, '#ffd76a'); // affiche
+      cv.sprite(['.K.K', 'KKKK', '.KK.'], 20, 7, { K: INK });
+      for (let i = 0; i < 3; i++) cv.box(46, 25 + i * 3, 6, 3, '#ffffff');
+      break;
+    case 'bureau':
+      cv.box(31, 3, 10, 9, '#c98f5a'); // tableau de liège
+      cv.rect(33, 5, 3, 3, '#ffd76a');
+      cv.rect(37, 4, 2, 3, '#ff8fab');
+      cv.rect(35, 8, 3, 2, '#7fd4ff');
+      cv.sprite(['mm.', 'mmK'], 9, 18, { m: '#ff8fab', K: INK }); // tasse
+      break;
+    case 'cabinet':
+      clock(cv, 39, 8);
+      pendant(cv, 31, 3);
+      break;
+    case 'terrasse':
+      cv.sprite(['.KK.', 'KKKy', '.KK.', '..K.'], 40, 10, { K: '#3a3f5c', y: '#ffb84d' }); // oiseau
+      break;
+    case 'entree':
+    case 'logement':
+      cv.box(19, 28, 4, 8, '#3a3f5c'); // porte-parapluie
+      cv.vline(20, 22, 6, '#e05252');
+      cv.sprite(['.rr.', 'rrrr'], 19, 21, { r: '#e05252' });
+      clock(cv, 58, 18);
+      break;
+    case 'rangement':
+      cv.vline(28, 16, 18, '#a8713f'); // balai
+      cv.sprite(['.yyy.', 'yyyyy', 'y.y.y'], 26, 34, { y: '#e8b84a' });
+      cv.box(30, 36, 6, 5, '#6c8cd5'); // seau
+      break;
+    default:
+      clock(cv, 26, 8);
+      shelf(cv, 2, 20, 10, 'bm');
+  }
+}
+
+function plantHanging(cv: Canvas, x: number, y: number) {
+  // Suspension en macramé, pot blanc, lianes qui retombent
+  cv.vline(x + 1, y, 4, '#d9c7a8');
+  cv.vline(x + 5, y, 4, '#d9c7a8');
+  cv.set(x + 3, y, '#d9c7a8');
+  cv.box(x, y + 4, 7, 4, '#e9e4da');
+  for (let i = 0; i < 7; i++) cv.set(x + i, y + 3, i % 2 ? '#3a8f4b' : '#5cbf6a');
+  const vines: [number, number][] = [[0, 6], [2, 9], [4, 5], [6, 8]];
+  for (const [dx, len] of vines)
+    for (let j = 0; j < len; j++) cv.set(x + dx + (j % 3 === 2 ? 1 : 0), y + 8 + j, j % 2 ? '#3a8f4b' : '#5cbf6a');
+}
+
+/* ---------- Lumière et finitions ---------- */
+
+const SHADE = '#2e2350';
+
+/**
+ * Éclaire la pièce comme en pixel art : autour des lampes, deux anneaux de lumière nets
+ * (avec une seule rangée de pixels en damier à la frontière), et un léger assombrissement
+ * violet sur le pourtour, pas vers le noir.
+ */
+function lighting(cv: Canvas, level: Level | null) {
+  const night = level === null;
+  for (let y = 0; y < cv.h; y++)
+    for (let x = 0; x < cv.w; x++) {
+      const c = cv.px[y][x];
+      if (!c) continue;
+      let out = c;
+      // Le pourtour de l'image, un cadre d'ombre de deux pixels
+      const edge = Math.min(x, y, cv.w - 1 - x, cv.h - 1 - y);
+      if (edge === 0) out = mix(out, SHADE, 0.22);
+      else if (edge === 1 && (x + y) % 2 === 0) out = mix(out, SHADE, 0.1);
+      if (night) out = mix(out, '#1b2550', 0.28);
+      let best = 0;
+      let tint = '#fff1c2';
+      for (const l of cv.lights) {
+        const f = Math.hypot(x - l.x, y - l.y) / l.r;
+        const checker = (x + y) % 2 === 0;
+        const ring = f < 0.42 || (f < 0.46 && checker) ? 2 : f < 0.78 || (f < 0.82 && checker) ? 1 : 0;
+        const v = ring * l.strength;
+        if (v > best) {
+          best = v;
+          tint = l.color;
+        }
+      }
+      if (best) out = mix(out, tint, Math.min(0.32, best * 0.16 * (night ? 1.6 : 1)));
+      cv.px[y][x] = out;
+    }
+}
+
+const lum = (c: C) => {
+  const [r, g, b] = hex(c);
+  return 0.3 * r + 0.59 * g + 0.11 * b;
+};
+
+/** Contours colorés : le trait noir prend la teinte sombre de ce qu'il entoure (plus doux, plus lisible). */
+function selout(cv: Canvas) {
+  const src = cv.px.map((r) => [...r]);
+  for (let y = 0; y < cv.h; y++)
+    for (let x = 0; x < cv.w; x++) {
+      if (src[y][x] !== INK) continue;
+      const around = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => src[y + dy]?.[x + dx]).filter((c): c is C => !!c && c !== INK);
+      if (!around.length) continue;
+      const darkest = around.reduce((a, b) => (lum(a) < lum(b) ? a : b));
+      cv.px[y][x] = mix(darkest, SHADE, 0.62);
+    }
+}
+
+export interface RoomStyle {
+  /** Murs de côté et sol en perspective. */
+  depth: boolean;
+  /** Lumière des fenêtres et des lampes, ombres violettes tramées. */
+  light: boolean;
+  /** Petits objets en plus et plantes variées. */
+  props: boolean;
+  /** Contours colorés plutôt que noirs. */
+  selout: boolean;
+}
+
+export const BEST_STYLE: RoomStyle = { depth: true, light: true, props: true, selout: true };
+export const OLD_STYLE: RoomStyle = { depth: false, light: false, props: false, selout: false };
+
 /* ---------- La scène ---------- */
 
-export function roomArtHD(kind: RoomKind, level: Level | null, seed: string): { w: number; h: number; rects: { x: number; y: number; w: number; fill: C }[] } {
+export function roomArtHD(kind: RoomKind, level: Level | null, seed: string, style: RoomStyle = BEST_STYLE): { w: number; h: number; rects: { x: number; y: number; w: number; fill: C }[] } {
   const cv = new Canvas(HD_W, HD_H);
+  cv.props = style.props;
+  cv.plants = [...kind].reduce((a, ch) => a + ch.charCodeAt(0), 0);
   wall(cv, kind);
-  floor(cv, kind, seed);
+  if (style.depth) {
+    perspectiveFloor(cv, kind, seed);
+    sideWalls(cv, kind);
+  } else floor(cv, kind, seed);
   const curtain = { chambre: FABRIC.rose, salon: FABRIC.corail, bureau: FABRIC.vert, cabinet: FABRIC.violet, autre: FABRIC.bleu } as Partial<Record<RoomKind, C>>;
   switch (kind) {
     case 'chambre':
@@ -643,7 +984,10 @@ export function roomArtHD(kind: RoomKind, level: Level | null, seed: string): { 
       lampStand(cv, 47, 20);
       plant(cv, 54, 26, true);
   }
+  if (style.props) extras(cv, kind);
   mess(cv, level, seed);
+  if (style.selout) selout(cv);
+  if (style.light) lighting(cv, level);
   if (level === 'ok') cv.map((c) => light(c, 0.04));
   // Assemblage en bandes horizontales d'une même couleur
   const rects: { x: number; y: number; w: number; fill: C }[] = [];

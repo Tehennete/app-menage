@@ -1,10 +1,11 @@
 import { type CSSProperties, useEffect, useMemo, useState } from 'react';
 import type { Animal, AppState, ISODate, Level } from '../engine/types';
 import type { RoomState } from '../engine/engine';
-import { ROOM_W, type RoomKind, kindOf, roomArt } from './apartmentArt';
+import { type RoomKind, kindOf } from './roomKinds';
 import { LEVEL_COLOR } from './common';
 import { PET_W, behaviors, nextBehavior, petArtHD } from './catMotion';
-import { HD_W, roomArtHD } from './roomHD';
+import { type WordStyle, glyphArt, glyphWidth } from './pixelWords';
+import { HD_H, HD_W, roomArtHD } from './roomHD';
 import { Pixels } from './sprites';
 
 /** Petit hachage stable, pour placer les animaux toujours de la même façon un jour donné. */
@@ -29,21 +30,31 @@ export function placePets(rooms: RoomState[], animals: Animal[], today: ISODate)
   return out;
 }
 
-const hdCache = new Map<string, ReturnType<typeof roomArtHD>>();
+const hdCache = new Map<string, string>();
 
-/** La pièce en grand, dessinée en détail (64 × 48). */
-function RoomHD({ kind, level, seed }: { kind: RoomKind; level: Level | null; seed: string }) {
+/** La pièce dessinée en détail (64 × 48), rendue une fois en image et gardée en mémoire. */
+function roomImage(kind: RoomKind, level: Level | null, seed: string): string | null {
   const id = `${kind}-${level ?? 'none'}-${seed}`;
-  let a = hdCache.get(id);
-  if (!a) {
-    a = roomArtHD(kind, level, seed);
-    hdCache.set(id, a);
+  let url = hdCache.get(id);
+  if (url) return url;
+  const a = roomArtHD(kind, level, seed);
+  const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+  const ctx = canvas?.getContext('2d');
+  if (!canvas || !ctx) return null;
+  canvas.width = a.w;
+  canvas.height = a.h;
+  for (const r of a.rects) {
+    ctx.fillStyle = r.fill;
+    ctx.fillRect(r.x, r.y, r.w, 1);
   }
-  return (
-    <svg className="px-art" viewBox={`0 0 ${a.w} ${a.h}`} width={a.w * 6} height={a.h * 6} shapeRendering="crispEdges" aria-hidden="true">
-      {a.rects.map((r, i) => <rect key={i} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} />)}
-    </svg>
-  );
+  url = canvas.toDataURL('image/png');
+  hdCache.set(id, url);
+  return url;
+}
+
+export function RoomHD({ kind, level, seed }: { kind: RoomKind; level: Level | null; seed: string }) {
+  const url = roomImage(kind, level, seed);
+  return url ? <img className="px-art room-img" src={url} alt="" width={HD_W * 6} height={HD_H * 6} draggable={false} /> : null;
 }
 
 /** La scène d'une pièce : son décor, ses étincelles si elle est propre, ses animaux. En grand, le décor détaillé. */
@@ -51,11 +62,7 @@ export function RoomScene({ room, kind, pets, label, big = false }: { room: Room
   const key = roomKey(room);
   return (
     <span className={'aptile-art' + (big ? ' big' : '')} role={label ? 'img' : undefined} aria-label={label}>
-      {big ? (
-        <RoomHD kind={kind} level={room.level} seed={key} />
-      ) : (
-        <Pixels id={`room-${kind}-${room.level ?? 'none'}-${key}`} make={() => roomArt(kind, room.level, key)} width={ROOM_W * 4} />
-      )}
+      <RoomHD kind={kind} level={room.level} seed={key} />
       {room.level === 'ok' ? (
         <>
           <span className="sparkle" style={{ left: `${18 + (hash(key) % 50)}%`, top: '48%' }} />
@@ -101,6 +108,31 @@ export function Apartment({ state, rooms, onOpen }: Props) {
   );
 }
 
+/**
+ * Le bruit d'un animal, écrit en pixels au-dessus de sa tête, sans bulle : chaque lettre apparaît
+ * l'une après l'autre puis bouge à sa façon (vague pour un miaou, tremblement pour la colère,
+ * envol pour les z du dodo).
+ */
+function PetWord({ text, style, at, px }: { text: string; style: WordStyle; at: { left: number; bottom: number }; px: number }) {
+  // Un pixel de police = un pixel de l'animal : la taille suit celle de la pièce (unités cqw en CSS)
+  return (
+    <span
+      className={`petword ${style}`}
+      aria-hidden="true"
+      style={{ left: `${(at.left / HD_W) * 100}%`, bottom: `${(at.bottom / HD_H) * 100}%`, ['--px' as string]: `${(px / HD_W) * 100}cqw` } as CSSProperties}
+    >
+      {[...text].map((ch, i) => (
+        <span key={i} className="petword-l" style={{ ['--i' as string]: i, ['--w' as string]: glyphWidth(ch) + 2 } as CSSProperties}>
+          <Pixels id={`word-${style}-${ch}`} make={() => glyphArt(ch, style)} width={(glyphWidth(ch) + 2) * 3} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** La largeur d'un mot en pixels de police (lettres collées par leur contour). */
+const wordWidth = (text: string) => [...text].reduce((a, ch) => a + glyphWidth(ch) + 1, 1);
+
 /** Taille des animaux par rapport aux pixels de la pièce (un chat fait à peu près la moitié d'une baignoire). */
 const LIVE_SCALE = 0.62;
 
@@ -120,8 +152,11 @@ function AnimatedPet({ animal, level, index }: { animal: Animal; level: Level | 
     return hr >= 23 || hr < 7;
   };
   const still = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const maxX = HD_W - (PET_W + 2) * LIVE_SCALE;
-  const [st, setSt] = useState(() => ({ beh: nextBehavior(level, rand, night()), i: 0, x: Math.round(((index * 0.38 + 0.1 + (hash(animal.id) % 10) / 100) % 1) * maxX), dir: hash(animal.id) % 2 ? 1 : -1 }));
+  // Plus loin dans la pièce (plus haut sur le sol), un peu plus petit
+  const sc = LIVE_SCALE * (1 - index * 0.1);
+  const ground = 2 + index * 8;
+  const maxX = HD_W - (PET_W + 2) * sc;
+  const [st, setSt] = useState(() => ({ n: 0, beh: nextBehavior(level, rand, night()), i: 0, x: Math.round(((index * 0.38 + 0.1 + (hash(animal.id) % 10) / 100) % 1) * maxX), dir: hash(animal.id) % 2 ? 1 : -1 }));
   useEffect(() => {
     if (still) return;
     const b = list[st.beh];
@@ -130,7 +165,7 @@ function AnimatedPet({ animal, level, index }: { animal: Animal; level: Level | 
         const beh = list[cur.beh];
         let { x, dir } = cur;
         if (beh.move) {
-          x += beh.move * dir * LIVE_SCALE;
+          x += beh.move * dir * sc;
           if (x < 0 || x > maxX) {
             if (beh.move > 0) dir = -dir as 1 | -1;
             x = Math.max(0, Math.min(maxX, x));
@@ -138,26 +173,36 @@ function AnimatedPet({ animal, level, index }: { animal: Animal; level: Level | 
         }
         if (cur.i + 1 < beh.frames.length) return { ...cur, i: cur.i + 1, x, dir };
         const next = nextBehavior(level, rand, night());
-        return { beh: next, i: 0, x, dir: next === 'marche' && rand() < 0.4 ? (-dir as 1 | -1) : dir };
+        return { n: cur.n + 1, beh: next, i: 0, x, dir: next === 'marche' && rand() < 0.4 ? (-dir as 1 | -1) : dir };
       });
     }, b.ms);
     return () => window.clearTimeout(t);
-  }, [st, list, level, rand, still, maxX]);
+  }, [st, list, level, rand, still, maxX, sc]);
 
   const b = list[st.beh];
   const frame = still ? (level === 'ok' || level === null ? 'dodo:0' : 'assis:0:ouvert') : b.frames[st.i];
   const style = {
     left: `${(st.x / HD_W) * 100}%`,
-    bottom: `${((2 + index * 5) / 48) * 100}%`,
-    width: `${(((PET_W + 2) * LIVE_SCALE) / HD_W) * 100}%`,
+    bottom: `${(ground / HD_H) * 100}%`,
+    width: `${(((PET_W + 2) * sc) / HD_W) * 100}%`,
     zIndex: 10 - index,
   } as CSSProperties;
+  // Le mot s'écrit au-dessus de la tête, sans sortir de la pièce
+  const sound = !still && b.sound && st.i > 0 && st.i < (b.sound.until ?? Infinity) ? b.sound : null;
+  let at = { left: 0, bottom: 0 };
+  if (sound) {
+    const w = wordWidth(sound.text) * sc;
+    const head = st.x + (st.dir > 0 ? 18 : 12) * sc;
+    at = { left: Math.max(1, Math.min(HD_W - 1 - w, head - w / 2)), bottom: ground + (sound.style === 'dodo' ? 9 : 15) * sc };
+  }
   return (
-    <span className="livepet" style={style} title={animal.name}>
-      <span className="livepet-sprite" style={{ transform: st.dir < 0 ? 'scaleX(-1)' : undefined }}>
-        <Pixels id={`live-${animal.species}-${animal.fur}-${frame}`} make={() => petArtHD(animal.fur, frame, animal.species)} width={(PET_W + 2) * 4} label={animal.name} />
+    <>
+      <span className="livepet" style={style} title={animal.name}>
+        <span className="livepet-sprite" style={{ transform: st.dir < 0 ? 'scaleX(-1)' : undefined }}>
+          <Pixels id={`live-${animal.species}-${animal.fur}-${frame}`} make={() => petArtHD(animal.fur, frame, animal.species)} width={(PET_W + 2) * 4} label={animal.name} />
+        </span>
       </span>
-      {!still && b.bubble && st.i > 0 && st.i < b.frames.length - 1 ? <span className={'petbubble' + (b.bubble === 'z' ? ' zz' : '')} aria-hidden="true">{b.bubble}</span> : null}
-    </span>
+      {sound ? <PetWord key={`${st.beh}-${st.n}`} text={sound.text} style={sound.style} at={at} px={sc} /> : null}
+    </>
   );
 }

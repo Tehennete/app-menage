@@ -4,10 +4,10 @@ import { type LogIndex, type RoomState, cycleLabel, isPaused, lastEntry, roomsSt
 import { addRoom, deleteRoom, renameRoom, setRoomKind, uid } from '../engine/actions';
 import { update } from '../store';
 import { Bar, LEVEL_COLOR, LEVEL_LABEL, type Modal } from './common';
-import { BlinkCat, Cat, Icon, Pixels, moodOf } from './sprites';
+import { BlinkCat, Cat, Icon, moodOf } from './sprites';
 import { AnimalsStrip } from './Animals';
-import { Apartment, RoomScene, placePets, roomKey, sceneKind } from './Apartment';
-import { ROOM_KINDS, ROOM_W, roomArt, roomKind } from './apartmentArt';
+import { Apartment, RoomHD, RoomScene, placePets, roomKey, sceneKind } from './Apartment';
+import { ROOM_KINDS, roomKind } from './roomKinds';
 
 const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
@@ -205,7 +205,7 @@ function RoomPage({ state, today, idx, open, rs, room, back }: {
                   aria-pressed={on}
                   onClick={() => update((s) => setRoomKind(s, stored.id, k.id === roomKind(stored.name) ? null : k.id))}
                 >
-                  <span className="kind-art"><Pixels id={`kind-${k.id}`} make={() => roomArt(k.id, 'ok', 'apercu')} width={ROOM_W * 2} /></span>
+                  <span className="kind-art"><RoomHD kind={k.id} level="ok" seed="apercu" /></span>
                   <span>{k.label}</span>
                 </button>
               );

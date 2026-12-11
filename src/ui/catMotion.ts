@@ -6,6 +6,7 @@
  */
 import type { Coat } from '../engine/types';
 import { COATS, type Palette } from './catArt';
+import type { WordStyle } from './pixelWords';
 
 export const PET_W = 28;
 export const PET_H = 16;
@@ -271,8 +272,8 @@ export interface Behavior {
   ms: number;
   /** Déplacement à chaque image, en pixels de la pièce (vers l'avant). */
   move?: number;
-  /** Petite bulle au-dessus de l'animal. */
-  bubble?: string;
+  /** Le bruit qu'il fait, écrit en pixels au-dessus de sa tête. */
+  sound?: { text: string; style: WordStyle; until?: number };
 }
 
 const rep = (frames: string[], n: number) => Array.from({ length: n }, () => frames).flat();
@@ -283,13 +284,13 @@ export function behaviors(species: Species): Record<string, Behavior> {
     marche: { name: 'marche', frames: rep(['marche:0', 'marche:1', 'marche:2', 'marche:3'], 4), ms: 130, move: 1 },
     attente: { name: 'attente', frames: [...rep(['attente:0', 'attente:1', 'attente:2', 'attente:3'], 2), 'attente:1:ferme', 'attente:1', 'attente:2', 'attente:3'], ms: dog ? 120 : 230 },
     assis: { name: 'assis', frames: [...rep(['assis:0:ouvert', 'assis:1:ouvert', 'assis:2:ouvert', 'assis:1:ouvert'], 3), 'assis:0:ferme', 'assis:0:ouvert'], ms: 240 },
-    toilette: { name: 'toilette', frames: rep(['toilette:0', 'toilette:1'], 6), ms: 200 },
+    toilette: { name: 'toilette', frames: rep(['toilette:0', 'toilette:1'], 6), ms: 200, sound: dog ? undefined : { text: 'prrr', style: 'ronron' } },
     gratte: { name: 'gratte', frames: rep(['gratte:0', 'gratte:1'], 8), ms: 80 },
     etire: { name: 'etire', frames: ['etire:0', 'etire:1', 'etire:2', 'etire:2', 'etire:2', 'etire:1', 'etire:0'], ms: 260 },
-    miaou: { name: 'miaou', frames: ['attente:0', 'attente:0:miaou', 'attente:0:miaou', 'attente:0', 'attente:0'], ms: 260, bubble: dog ? 'ouaf !' : 'miaou' },
-    dodo: { name: 'dodo', frames: rep(['dodo:0', 'dodo:1'], 6), ms: 750, bubble: 'z' },
-    chasse: { name: 'chasse', frames: rep(['chasse:0', 'chasse:1', 'chasse:2', 'chasse:3', 'chasse:4', 'chasse:5'], 3), ms: 150 },
-    herisse: { name: 'herisse', frames: ['herisse:0', 'herisse:1', 'herisse:2', 'herisse:3', 'herisse:2', 'herisse:3', 'herisse:2', 'herisse:3', 'herisse:1'], ms: 170, move: -0.6, bubble: dog ? 'grr' : 'pfff !' },
+    miaou: { name: 'miaou', frames: ['attente:0', 'attente:0:miaou', 'attente:0:miaou', 'attente:0:miaou', 'attente:0', 'attente:0', 'attente:0'], ms: 260, sound: dog ? { text: 'ouaf !', style: 'ouaf' } : { text: 'miaou', style: 'miaou' } },
+    dodo: { name: 'dodo', frames: rep(['dodo:0', 'dodo:1'], 6), ms: 750, sound: { text: 'zzZ', style: 'dodo' } },
+    chasse: { name: 'chasse', frames: rep(['chasse:0', 'chasse:1', 'chasse:2', 'chasse:3', 'chasse:4', 'chasse:5'], 3), ms: 150, sound: { text: '!', style: 'surprise', until: 7 } },
+    herisse: { name: 'herisse', frames: ['herisse:0', 'herisse:1', 'herisse:2', 'herisse:3', 'herisse:2', 'herisse:3', 'herisse:2', 'herisse:3', 'herisse:1'], ms: 170, move: -0.6, sound: dog ? { text: 'grrr', style: 'colere' } : { text: 'pfff !', style: 'colere' } },
   };
 }
 

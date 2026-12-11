@@ -384,7 +384,7 @@ span.thanks { cursor: default; }
   linear-gradient(#fff, #fff) center / 2px 8px no-repeat, linear-gradient(#fff, #fff) center / 8px 2px no-repeat; animation: twinkle 1.8s ease-in-out infinite; }
 @keyframes twinkle { 0%, 100% { opacity: 0; transform: scale(0.4); } 50% { opacity: 1; transform: scale(1); } }
 @keyframes zzz { 0% { opacity: 0; transform: translate(0, 4px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -8px); } }
-@media (prefers-reduced-motion: reduce) { .sparkle, .petbubble { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .sparkle, .petword, .petword-l { animation: none !important; } }
 
 /* ---------- Statistiques ---------- */
 .stattile { display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; box-shadow: none; }
@@ -513,6 +513,22 @@ span.thanks { cursor: default; }
 .livepet { position: absolute; line-height: 0; pointer-events: none; }
 .livepet-sprite { display: block; }
 .livepet .px-art { width: 100%; height: auto; display: block; }
-.petbubble { position: absolute; top: -14px; left: 50%; padding: 2px 5px; background: #fff; color: #2a2236; border: 2px solid #2a2236; font: 700 10px/1 var(--pixel); white-space: nowrap; animation: bubble-in 0.2s ease-out both; }
-.petbubble.zz { background: none; border: 0; color: #fff; animation: zzz 1.6s ease-out infinite; }
 @keyframes bubble-in { from { transform: translateY(4px) scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
+.room-img { image-rendering: pixelated; image-rendering: crisp-edges; }
+
+/* Les bruits des animaux, en lettres de pixels */
+.petword { position: absolute; display: flex; align-items: flex-end; white-space: nowrap; pointer-events: none; z-index: 20; }
+.petword-l { display: block; line-height: 0; animation: letter-pop 0.32s cubic-bezier(0.3, 1.6, 0.5, 1) both, letter-wave 1.1s ease-in-out infinite; animation-delay: calc(var(--i) * 70ms), calc(var(--i) * 110ms + 0.35s); }
+.petword-l .px-art { display: block; width: calc(var(--w) * var(--px)); height: auto; }
+.petword-l + .petword-l { margin-left: calc(-1 * var(--px)); }
+.aptile-art.big { container-type: inline-size; }
+@keyframes letter-pop { from { transform: translateY(6px) scale(0.2); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes letter-wave { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+.petword.ronron .petword-l { animation-name: letter-pop, letter-purr; animation-duration: 0.32s, 0.16s; }
+@keyframes letter-purr { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(1px); } }
+.petword.colere .petword-l { animation-name: letter-pop, letter-shake; animation-duration: 0.25s, 0.12s; }
+@keyframes letter-shake { 0% { transform: translate(-1px, 1px) rotate(-4deg); } 50% { transform: translate(1px, -1px) rotate(4deg); } 100% { transform: translate(-1px, 0) rotate(-2deg); } }
+.petword.surprise .petword-l { animation-name: letter-pop, letter-hop; animation-duration: 0.3s, 0.5s; }
+@keyframes letter-hop { 0%, 100% { transform: none; } 30% { transform: translateY(-4px) scaleY(1.1); } }
+.petword.dodo .petword-l { animation: letter-drift 2.4s ease-out infinite; animation-delay: calc(var(--i) * 0.55s); }
+@keyframes letter-drift { 0% { opacity: 0; transform: translate(0, 6px) scale(0.6); } 20% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(5px, -12px) scale(1.1); } }
