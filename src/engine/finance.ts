@@ -182,6 +182,7 @@ export interface ExpenseInput {
   paidBy: PersonId;
   tag: string | null;
   split: Split;
+  items?: string[];
 }
 
 /** Une division bien formée : les personnes cochées, des valeurs complètes en pourcentage ou en montants. */

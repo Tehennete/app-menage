@@ -159,6 +159,8 @@ export interface Expense {
   at: number;
   /** Ajoutée par l'import d'un compte partagé (Tricount). */
   source?: 'tricount';
+  /** Ce qu'il y avait dans le panier, quand la dépense vient de la liste de courses. */
+  items?: string[];
 }
 
 export interface FinanceSettings {

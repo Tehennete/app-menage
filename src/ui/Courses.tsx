@@ -4,10 +4,12 @@ import {
   OTHER_SECTION, addCatalogItem, addFromCatalog, addSection, addTyped, deleteCatalogItem, deleteSection, ensureCatalog, favorites,
   isOnList, normName, removeFromList, renameSection, setFavCount, suggest, updateCatalogItem,
 } from '../engine/catalog';
-import { clearBought, inCart, removeShopItem, toggleBought, updateShopItem } from '../engine/together';
+import { clearBought, inCart, lastCheckout, removeShopItem, toggleBought, updateShopItem } from '../engine/together';
+import { formatMoney, homeAmount } from '../engine/finance';
+import { formatShort } from '../engine/dates';
 import { update } from '../store';
 import { useMe } from '../sync/manager';
-import { Avatar, peopleOf, personOf } from './common';
+import { Avatar, type Modal, peopleOf, personOf } from './common';
 import { BlinkCat, Icon } from './sprites';
 import { playSound } from './sounds';
 
@@ -17,7 +19,7 @@ const FAV_COUNTS = [5, 10, 20, 30];
 const tops = (state: AppState) => state.catSections.filter((s) => s.parent === null).sort((a, b) => a.order - b.order);
 const subsOf = (state: AppState, id: string) => state.catSections.filter((s) => s.parent === id).sort((a, b) => a.order - b.order);
 
-export function Courses({ state }: { state: AppState }) {
+export function Courses({ state, open: openModal }: { state: AppState; open: (m: Modal) => void }) {
   const me = useMe();
   const [part, setPart] = useState<Part>('liste');
   // Le catalogue de départ, et la reprise de l'ancienne liste, la première fois
@@ -39,19 +41,20 @@ export function Courses({ state }: { state: AppState }) {
         <button type="button" role="tab" className={'pill tab' + (part === 'liste' ? ' on' : '')} aria-selected={part === 'liste'} onClick={() => setPart('liste')}>La liste</button>
         <button type="button" role="tab" className={'pill tab' + (part === 'catalogue' ? ' on' : '')} aria-selected={part === 'catalogue'} onClick={() => setPart('catalogue')}>Catalogue</button>
       </div>
-      {part === 'liste' ? <ListView state={state} me={me} goCatalog={() => setPart('catalogue')} /> : <CatalogView state={state} me={me} />}
+      {part === 'liste' ? <ListView state={state} me={me} goCatalog={() => setPart('catalogue')} openModal={openModal} /> : <CatalogView state={state} me={me} />}
     </div>
   );
 }
 
 /* ---------- La liste ---------- */
 
-function ListView({ state, me, goCatalog }: { state: AppState; me: PersonId | null; goCatalog: () => void }) {
+function ListView({ state, me, goCatalog, openModal }: { state: AppState; me: PersonId | null; goCatalog: () => void; openModal: (m: Modal) => void }) {
   const [text, setText] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const items = useMemo(() => new Map(state.catItems.map((i) => [i.id, i])), [state.catItems]);
   const open = state.shop.filter((x) => !x.doneAt);
   const cart = inCart(state, Date.now());
+  const last = lastCheckout(state);
   const several = peopleOf(state).length > 1;
   const hints = suggest(state, text);
   const add = (e?: FormEvent) => {
@@ -150,6 +153,9 @@ function ListView({ state, me, goCatalog }: { state: AppState; me: PersonId | nu
             <h2 className="section-title">Dans le panier ({cart.length})</h2>
             <button type="button" className="linkbtn" onClick={() => update(clearBought)}>Vider le panier</button>
           </div>
+          <button type="button" className="btn primary checkout" onClick={() => openModal({ kind: 'expense', id: null, type: 'depense', fromCart: true })}>
+            <Icon name="coin" size={18} /> Passer en caisse
+          </button>
           {cart.map((x) => (
             <div key={x.id} className="row shoprow bought">
               <button type="button" className="checkbtn" aria-label={'Remettre sur la liste : ' + x.name} onClick={() => update((s) => toggleBought(s, x.id, me, Date.now()))}>
@@ -160,6 +166,16 @@ function ListView({ state, me, goCatalog }: { state: AppState; me: PersonId | nu
             </div>
           ))}
         </section>
+      ) : null}
+
+      {last && !cart.length ? (
+        <button type="button" className="row lastcheckout" onClick={() => openModal({ kind: 'expense', id: last.id, type: 'depense' })}>
+          <Icon name="coin" size={18} />
+          <span className="row-main">
+            <span className="px row-name">Dernier passage en caisse : {formatMoney(homeAmount(last, state.finance.currency), state.finance.currency)}</span>
+            <span className="sub">{formatShort(last.date)}{several ? ` · payé par ${personOf(state, last.paidBy).name}` : ''} · {last.items!.length} article{last.items!.length > 1 ? 's' : ''}</span>
+          </span>
+        </button>
       ) : null}
     </>
   );

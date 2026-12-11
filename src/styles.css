@@ -532,3 +532,8 @@ span.thanks { cursor: default; }
 @keyframes letter-hop { 0%, 100% { transform: none; } 30% { transform: translateY(-4px) scaleY(1.1); } }
 .petword.dodo .petword-l { animation: letter-drift 2.4s ease-out infinite; animation-delay: calc(var(--i) * 0.55s); }
 @keyframes letter-drift { 0% { opacity: 0; transform: translate(0, 6px) scale(0.6); } 20% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(5px, -12px) scale(1.1); } }
+
+/* Passer en caisse : de la liste de courses aux finances */
+.btn.checkout { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 4px 0 6px; }
+.cartcard .px { display: inline-flex; align-items: center; gap: 6px; }
+.row.lastcheckout { width: 100%; text-align: left; gap: 10px; opacity: 0.9; }

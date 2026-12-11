@@ -18,7 +18,7 @@ export type Modal =
   | { kind: 'settings' }
   | { kind: 'newHome' }
   | { kind: 'animal'; id: string | null }
-  | { kind: 'expense'; id: string | null; type: 'depense' | 'remboursement' }
+  | { kind: 'expense'; id: string | null; type: 'depense' | 'remboursement'; fromCart?: boolean }
   | { kind: 'tags' }
   | { kind: 'tricount' };
 

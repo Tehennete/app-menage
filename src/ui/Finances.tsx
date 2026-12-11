@@ -5,6 +5,7 @@ import {
   myShare, parseMoney, recordTransfer, redistribute, saveExpense, saveTag, setHomeCurrency, settle, splitGap,
 } from '../engine/finance';
 import { formatShort } from '../engine/dates';
+import { cartSummary, clearBought } from '../engine/together';
 import { type ImportFile, applyImport, guessPeople, planImport, readSharedCsv, removeImported } from '../engine/tricount';
 import { uid } from '../engine/actions';
 import { fetchRate } from '../notify/rates';
@@ -120,6 +121,7 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
                     {formatShort(e.date)}
                     {!solo && e.kind === 'depense' ? ` · payé par ${personOf(state, e.paidBy).name}` : ''}
                     {e.kind === 'remboursement' && e.name !== 'Remboursement' ? ` · ${e.name}` : ''}
+                    {e.items?.length ? ` · ${e.items.length} article${e.items.length > 1 ? 's' : ''}` : ''}
                   </span>
                 </span>
                 <span className="col tight right">
@@ -245,22 +247,27 @@ function Balances({ state, today, me, open }: { state: AppState; today: ISODate;
 
 /* ---------- Saisie d'une dépense ou d'un remboursement ---------- */
 
-export function ExpenseSheet({ state, today, id, type, close }: {
-  state: AppState; today: ISODate; id: string | null; type: Expense['kind']; open?: (m: Modal) => void; close: () => void;
+export function ExpenseSheet({ state, today, id, type, fromCart = false, close }: {
+  state: AppState; today: ISODate; id: string | null; type: Expense['kind']; fromCart?: boolean; open?: (m: Modal) => void; close: () => void;
 }) {
   const me = useMe();
   const people = peopleOf(state);
   const home = state.finance.currency;
   const existing = id ? state.expenses.find((e) => e.id === id) : undefined;
+  // Depuis le panier des courses : nom, étiquette, qui a payé et contenu déjà remplis
+  const [cart] = useState(() => (fromCart && !existing ? cartSummary(state, Date.now()) : null));
+  const items = existing?.items ?? cart?.items;
+  const [emptyCart, setEmptyCart] = useState(true);
+  const [showItems, setShowItems] = useState(false);
   const [kind, setKind] = useState<Expense['kind']>(existing?.kind ?? type);
-  const [name, setName] = useState(existing?.name === 'Remboursement' ? '' : existing?.name ?? '');
+  const [name, setName] = useState(existing?.name === 'Remboursement' ? '' : existing?.name ?? (cart ? 'Courses' : ''));
   const [currency, setCurrency] = useState(existing?.currency ?? home);
   const [amountText, setAmountText] = useState(existing ? moneyInput(existing.amount, existing.currency) : '');
   const [rateText, setRateText] = useState(existing && existing.currency !== home ? String(existing.rate).replace('.', ',') : '');
   const [rateState, setRateState] = useState<'idle' | 'loading' | 'error'>('idle');
   const [date, setDate] = useState(existing?.date ?? today);
-  const [tag, setTag] = useState<string | null>(existing?.tag ?? null);
-  const [paidBy, setPaidBy] = useState<PersonId>(existing?.paidBy ?? me ?? people[0].id);
+  const [tag, setTag] = useState<string | null>(existing?.tag ?? (cart ? 'tag-courses' : null));
+  const [paidBy, setPaidBy] = useState<PersonId>(existing?.paidBy ?? cart?.buyer ?? me ?? people[0].id);
   const [to, setTo] = useState<PersonId | null>(existing?.kind === 'remboursement' ? existing.split.people[0] : people.find((p) => p.id !== (me ?? people[0].id))?.id ?? null);
   const [mode, setMode] = useState<SplitMode>(existing?.kind === 'depense' ? existing.split.mode : 'egal');
   const [who, setWho] = useState<PersonId[]>(existing?.kind === 'depense' ? existing.split.people : people.map((p) => p.id));
@@ -320,15 +327,20 @@ export function ExpenseSheet({ state, today, id, type, close }: {
   const valid = amount > 0 && (currency === home || rate > 0) && (kind === 'remboursement' ? !!to && to !== paidBy : who.length > 0 && gap === 0);
 
   const save = () => {
-    update((s) =>
-      saveExpense(
-        s,
-        { kind, name, date, amount, currency, rate, paidBy, tag: kind === 'depense' ? tag : null, split: kind === 'remboursement' ? { mode: 'egal', people: [to!] } : { mode, people: who, values: mode === 'egal' ? undefined : values } },
+    update((s) => {
+      const next = saveExpense(
+        ensureTags(s),
+        {
+          kind, name, date, amount, currency, rate, paidBy, tag: kind === 'depense' ? tag : null,
+          split: kind === 'remboursement' ? { mode: 'egal', people: [to!] } : { mode, people: who, values: mode === 'egal' ? undefined : values },
+          ...(kind === 'depense' && items?.length ? { items } : {}),
+        },
         me,
         Date.now(),
         id ?? undefined,
-      ),
-    );
+      );
+      return cart && emptyCart ? clearBought(next) : next;
+    });
     close();
   };
 
@@ -341,13 +353,24 @@ export function ExpenseSheet({ state, today, id, type, close }: {
         </div>
       ) : null}
 
+      {items?.length && kind === 'depense' ? (
+        <section className="card col tight cartcard">
+          <div className="spread">
+            <span className="px"><Icon name="cart" size={16} /> {items.length} article{items.length > 1 ? 's' : ''} {cart ? 'dans le panier' : 'achetés'}</span>
+            <button type="button" className="linkbtn" aria-expanded={showItems} onClick={() => setShowItems(!showItems)}>{showItems ? 'Masquer' : 'Voir'}</button>
+          </div>
+          <span className="sub">{showItems ? items.join(', ') : items.slice(0, 4).join(', ') + (items.length > 4 ? '…' : '')}</span>
+          {cart ? <span className="hint">Tapez le total du ticket : le reste est déjà rempli, modifiable.</span> : null}
+        </section>
+      ) : null}
+
       <Field label={kind === 'depense' ? 'Nom de la dépense' : 'Note (facultatif)'}>
         <input className="input" aria-label="Nom de la dépense" placeholder={kind === 'depense' ? 'Courses Carrefour, loyer, ciné...' : 'Par exemple : virement'} value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
 
       <Field label="Montant">
         <div className="addbar">
-          <input className="input grow money-input" inputMode="decimal" aria-label="Montant" placeholder="0,00" value={amountText} onChange={(e) => setAmountText(e.target.value)} />
+          <input className="input grow money-input" inputMode="decimal" aria-label="Montant" placeholder="0,00" autoFocus={!!cart} value={amountText} onChange={(e) => setAmountText(e.target.value)} />
           <select className="input small currency" aria-label="Devise" value={currency} onChange={(e) => { setCurrency(e.target.value); setAmountText(amountText); }}>
             {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}
           </select>
@@ -374,7 +397,7 @@ export function ExpenseSheet({ state, today, id, type, close }: {
       {kind === 'depense' ? (
         <Field label="Étiquette">
           <div className="taggrid" role="group" aria-label="Étiquette">
-            {state.tags.map((t) => (
+            {ensureTags(state).tags.map((t) => (
               <button key={t.id} type="button" className={'tagbtn' + (tag === t.id ? ' on' : '')} aria-pressed={tag === t.id} onClick={() => setTag(tag === t.id ? null : t.id)}>
                 <TagIcon icon={t.icon} color={t.color} size={22} />
                 <span>{t.name}</span>
@@ -451,6 +474,12 @@ export function ExpenseSheet({ state, today, id, type, close }: {
         </Field>
       ) : null}
 
+      {cart ? (
+        <label className="checkline">
+          <input type="checkbox" checked={emptyCart} onChange={(e) => setEmptyCart(e.target.checked)} />
+          <span>Vider le panier une fois la dépense ajoutée</span>
+        </label>
+      ) : null}
       <button type="button" className="btn primary" disabled={!valid} onClick={save}>{existing ? 'Enregistrer' : 'Ajouter'}</button>
       {existing ? (
         confirm ? (

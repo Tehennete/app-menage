@@ -80,6 +80,19 @@ export function clearBought(state: AppState): AppState {
   return { ...state, shop: state.shop.map((x) => (x.doneAt && !x.cleared ? { ...x, cleared: true } : x)) };
 }
 
+/** Passer en caisse : ce qu'on retient du panier pour la dépense (nom et quantité), et qui a le plus acheté. */
+export function cartSummary(state: AppState, now: number): { items: string[]; buyer: PersonId | null } {
+  const cart = inCart(state, now);
+  const count = new Map<PersonId, number>();
+  for (const x of cart) if (x.doneBy) count.set(x.doneBy, (count.get(x.doneBy) ?? 0) + 1);
+  const buyer = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  return { items: cart.map((x) => (x.qty ? `${x.name} ${x.qty}` : x.name)), buyer };
+}
+
+/** La dernière dépense faite depuis le panier. */
+export const lastCheckout = (state: AppState) =>
+  state.expenses.filter((e) => e.items?.length).sort((a, b) => b.at - a.at)[0] ?? null;
+
 /** Le panier : ce qui vient d'être acheté (moins de 12 heures) et pas encore rangé. */
 export const inCart = (state: AppState, now: number): ShopItem[] =>
   state.shop.filter((x) => x.doneAt && !x.cleared && now - x.doneAt < 12 * 3_600_000).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));

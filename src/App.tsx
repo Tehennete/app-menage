@@ -263,7 +263,7 @@ export function App() {
           </>
         ) : (
           <div key={page} className={'page ' + dir.current}>
-            {tab === 'courses' ? <Courses state={state} /> : null}
+            {tab === 'courses' ? <Courses state={state} open={setModal} /> : null}
             {tab === 'finances' ? <Finances state={state} today={today} open={setModal} /> : null}
             {tab === 'nous' ? <Together state={state} /> : null}
             {tab === 'bilan' ? <Overview state={state} today={today} usLabel={togetherLabel(state)} /> : null}
@@ -287,7 +287,7 @@ export function App() {
       {modal?.kind === 'task' ? <TaskSheet state={state} today={today} idx={idx} id={modal.id} open={setModal} close={close} /> : null}
       {modal?.kind === 'edit' ? <TaskEditor key={modal.id ?? 'new'} state={state} today={today} id={modal.id} roomId={modal.roomId} close={close} /> : null}
       {modal?.kind === 'oneoff' ? <OneOffSheet state={state} today={today} close={close} /> : null}
-      {modal?.kind === 'expense' ? <ExpenseSheet key={modal.id ?? 'new-' + modal.type} state={state} today={today} id={modal.id} type={modal.type} open={setModal} close={close} /> : null}
+      {modal?.kind === 'expense' ? <ExpenseSheet key={modal.id ?? 'new-' + modal.type + (modal.fromCart ? '-panier' : '')} state={state} today={today} id={modal.id} type={modal.type} fromCart={modal.fromCart} open={setModal} close={close} /> : null}
       {modal?.kind === 'tags' ? <TagSheet state={state} close={close} /> : null}
       {modal?.kind === 'tricount' ? <TricountSheet state={state} close={close} /> : null}
       {modal?.kind === 'animal' ? <AnimalSheet key={modal.id ?? 'new'} state={state} today={today} idx={idx} id={modal.id} open={setModal} close={close} /> : null}
