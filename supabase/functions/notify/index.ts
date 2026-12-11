@@ -348,7 +348,10 @@ function emptyState(today, people = [{
 		swaps: [],
 		groups: [],
 		rules: { maxPerDay: null },
-		animals: []
+		animals: [],
+		shop: [],
+		wishes: [],
+		notes: []
 	};
 }
 // src/sync/entities.ts
@@ -366,9 +369,15 @@ function fromEntities(m, base) {
 	const absences = [];
 	const swaps = [];
 	const animals = [];
+	const shop = [];
+	const wishes = [];
+	const notes = [];
 	for (const [key, data] of m) if (key.startsWith("absence:")) absences.push(data);
 	else if (key.startsWith("swap:")) swaps.push(data);
 	else if (key.startsWith("animal:")) animals.push(data);
+	else if (key.startsWith("shop:")) shop.push(data);
+	else if (key.startsWith("wish:")) wishes.push(data);
+	else if (key.startsWith("note:")) notes.push(data);
 	else if (key.startsWith("person:")) people.push(data);
 	else if (key.startsWith("room:")) rooms.push(data);
 	else if (key.startsWith("task:")) tasks.push(data);
@@ -395,7 +404,10 @@ function fromEntities(m, base) {
 		swaps: swaps.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
 		groups: m.get("groups") ?? base.groups ?? [],
 		rules: m.get("rules") ?? base.rules ?? { maxPerDay: null },
-		animals: animals.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1))
+		animals: animals.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1)),
+		shop: shop.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
+		wishes: wishes.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
+		notes: notes.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
 	};
 }
 // src/notify/plan.ts

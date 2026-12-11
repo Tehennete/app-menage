@@ -7,6 +7,7 @@ import { update } from '../store';
 import { Cats, peopleOf, personOf, pts } from './common';
 import { ThanksButton } from './Today';
 import { useMe } from '../sync/manager';
+import { Stats } from './Stats';
 import { Icon, Medal, furColor } from './sprites';
 
 const LABEL: Record<PeriodKind, string> = { week: 'Semaine', month: 'Mois', year: 'Année' };
@@ -24,15 +25,26 @@ export function Bilan({ state, today }: { state: AppState; today: ISODate }) {
   const history = useMemo(() => state.log.filter((e) => !e.coveredBy).sort((a, b) => b.at - a.at), [state.log]);
   const won = people.some((p) => (m.tally[p.id] ?? 0) > 0);
   const me = useMe();
+  const [view, setView] = useState<'medals' | 'stats'>('medals');
 
   return (
     <div className="screen">
       <header className="head">
         <div className="head-text">
-          <span className="sub">Médailles et historique</span>
+          <span className="sub">Médailles, historique et statistiques</span>
           <h1>Bilan</h1>
         </div>
       </header>
+
+      <div className="grid2" role="tablist" aria-label="Rubriques du bilan">
+        <button type="button" role="tab" className={'pill tab' + (view === 'medals' ? ' on' : '')} aria-selected={view === 'medals'} onClick={() => setView('medals')}>Médailles</button>
+        <button type="button" role="tab" className={'pill tab' + (view === 'stats' ? ' on' : '')} aria-selected={view === 'stats'} onClick={() => setView('stats')}>Statistiques</button>
+      </div>
+
+      {view === 'stats' ? (
+        <Stats state={state} today={today} />
+      ) : (
+        <>
 
       <div className="grid3">
         {PERIODS.map((k) => (
@@ -112,7 +124,7 @@ export function Bilan({ state, today }: { state: AppState; today: ISODate }) {
                 {e.oneOff ? ' · tâche ponctuelle' : ''}
                 {e.imported ? ' · ancienne app' : ''}
                 {e.by.length > 1 ? ' · fait à deux' : ''}
-                {e.minutes ? ` · chrono ${e.minutes} min` : ''}
+                {e.minutes ? (e.oneOff ? ` · ${e.minutes} min` : ` · chrono ${e.minutes} min`) : ''}
               </span>
             </div>
             <ThanksButton state={state} entry={e} me={me} />
@@ -126,6 +138,8 @@ export function Bilan({ state, today }: { state: AppState; today: ISODate }) {
           <button type="button" className="btn" onClick={() => setShown(shown + 30)}>Voir plus</button>
         ) : null}
       </section>
+        </>
+      )}
     </div>
   );
 }

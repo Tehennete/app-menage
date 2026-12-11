@@ -95,7 +95,7 @@ export function addOneOffDone(state: AppState, input: OneOffInput, by: PersonId[
     at: now,
     by,
     points: weight(input.minutes, input.hardness),
-    minutes: null,
+    minutes: input.minutes,
     oneOff: true,
     coveredBy: null,
   };
