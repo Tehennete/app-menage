@@ -31,6 +31,92 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
 ];
 
 const PAGE_ORDER = ['menage:today', 'menage:rooms', 'menage:week', 'courses', 'finances', 'nous', 'bilan'];
+/** Rang d'une page pour le sens de la transition (une pièce ouverte vient juste après la liste des pièces). */
+const pageRank = (page: string) => (page.startsWith('menage:rooms:') ? 1.5 : PAGE_ORDER.indexOf(page));
+
+/* ---------- Navigation : chaque page et chaque fenêtre ouverte est une étape de l'historique ---------- */
+
+interface Nav {
+  tab: Tab;
+  sub: Sub;
+  /** Pièce ouverte (« global » pour tout le logement), undefined pour la liste. */
+  room?: string;
+  modal: Modal | null;
+}
+const ROOT: Nav = { tab: 'menage', sub: 'today', modal: null };
+
+/**
+ * Le bouton ou le geste « retour » d'Android (et le retour du navigateur) ferme la fenêtre ouverte,
+ * revient à la page précédente, et ne quitte l'app qu'à la deuxième pression depuis l'accueil.
+ */
+function useNav() {
+  // Au rechargement, on retrouve la page, mais pas une fenêtre restée ouverte
+  const read = (): Nav => {
+    const n = (history.state as { nav?: Nav } | null)?.nav;
+    return n ? { ...n, modal: null } : ROOT;
+  };
+  const [nav, setNav] = useState<Nav>(read);
+  const navRef = useRef(nav);
+  navRef.current = nav;
+  const [exitHint, setExitHint] = useState(false);
+
+  useEffect(() => {
+    // Une entrée « garde » sous l'accueil : y revenir prévient avant de quitter
+    const first = history.state as { nav?: Nav; guard?: boolean } | null;
+    if (!first?.nav) {
+      history.replaceState({ nav: ROOT, guard: true }, '');
+      history.pushState({ nav: ROOT }, '');
+    } else if (first.nav.modal) history.replaceState({ ...first, nav: { ...first.nav, modal: null } }, '');
+    let timer: number | undefined;
+    const onPop = (e: PopStateEvent) => {
+      const st = e.state as { nav?: Nav; guard?: boolean } | null;
+      setNav(st?.nav ?? ROOT);
+      if (st?.guard) {
+        setExitHint(true);
+        window.clearTimeout(timer);
+        // Sans deuxième pression, on remet la garde en place
+        timer = window.setTimeout(() => {
+          setExitHint(false);
+          if ((history.state as { guard?: boolean } | null)?.guard) history.pushState({ nav: ROOT }, '');
+        }, 2500);
+      } else setExitHint(false);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  const go = useCallback((patch: Partial<Nav>) => {
+    const cur = navRef.current;
+    const next: Nav = { ...cur, ...patch };
+    if ('room' in patch && patch.room === undefined) delete next.room;
+    if (JSON.stringify(next) === JSON.stringify(cur)) return;
+    // Passer d'une fenêtre à une autre remplace l'étape : « retour » ferme la fenêtre
+    // (sauf sur l'entrée « garde », qu'on laisse toujours en dessous)
+    const st = history.state as { guard?: boolean } | null;
+    if (cur.modal && patch.modal && !st?.guard) history.replaceState({ nav: next }, '');
+    else history.pushState({ nav: next }, '');
+    navRef.current = next;
+    setNav(next);
+    setExitHint(false);
+  }, []);
+
+  const openModal = useCallback((m: Modal | null) => go({ modal: m }), [go]);
+  const closeModal = useCallback(() => {
+    if (!navRef.current.modal) return;
+    if ((history.state as { nav?: Nav } | null)?.nav?.modal) history.back();
+    else go({ modal: null });
+  }, [go]);
+  /** Retour dans l'app (bouton « retour » d'une page). */
+  const back = useCallback(() => {
+    const st = history.state as { nav?: Nav; guard?: boolean } | null;
+    if (st?.nav && !st.guard) history.back();
+    else go({ room: undefined });
+  }, [go]);
+  return { nav, go, openModal, closeModal, back, exitHint };
+}
 
 const SUBS: { id: Sub; label: string; icon: IconName }[] = [
   { id: 'today', label: "Aujourd'hui", icon: 'today' },
@@ -85,24 +171,27 @@ export function App() {
   const { scope, ready } = useStoreInfo();
   const st = useSyncStatus();
   const today = useToday();
-  const [tab, setTab] = useState<Tab>('menage');
-  const [sub, setSub] = useState<Sub>('today');
+  const { nav, go, openModal, closeModal, back, exitHint } = useNav();
+  const { tab, sub, modal } = nav;
+  const room = nav.room === undefined ? undefined : nav.room === 'global' ? null : nav.room;
+  const setTab = (t: Tab) => go({ tab: t, room: undefined, modal: null });
+  const setSub = (x: Sub) => go({ sub: x, room: undefined, modal: null });
+  const setModal = openModal;
   // Transition entre les pages : la nouvelle arrive du côté de son onglet
-  const page = tab === 'menage' ? 'menage:' + sub : tab;
+  const page = tab === 'menage' ? 'menage:' + sub + (sub === 'rooms' && nav.room !== undefined ? ':' + nav.room : '') : tab;
   const prevPage = useRef(page);
   const dir = useRef<'from-right' | 'from-left'>('from-right');
   if (prevPage.current !== page) {
-    dir.current = PAGE_ORDER.indexOf(page) > PAGE_ORDER.indexOf(prevPage.current) ? 'from-right' : 'from-left';
+    dir.current = pageRank(page) > pageRank(prevPage.current) ? 'from-right' : 'from-left';
     prevPage.current = page;
   }
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [page]);
-  const [modal, setModal] = useState<Modal | null>(null);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState('');
   const idx = useMemo(() => indexLog(state.log), [state.log]);
-  const close = useCallback(() => setModal(null), []);
+  const close = closeModal;
   const me = useMe();
   const unread = me ? unreadNotes(state, me).length : 0;
 
@@ -168,7 +257,7 @@ export function App() {
             </div>
             <div key={page} className={'page ' + dir.current}>
               {sub === 'today' ? <Today state={state} today={today} idx={idx} open={setModal} /> : null}
-              {sub === 'rooms' ? <Rooms state={state} today={today} idx={idx} open={setModal} /> : null}
+              {sub === 'rooms' ? <Rooms state={state} today={today} idx={idx} open={setModal} room={room} openRoom={(id) => go({ room: id ?? 'global' })} back={back} /> : null}
               {sub === 'week' ? <Week state={state} today={today} idx={idx} /> : null}
             </div>
           </>
@@ -194,6 +283,7 @@ export function App() {
         ))}
       </nav>
 
+      {exitHint ? <div className="toast" role="status">Encore « retour » pour quitter l'app</div> : null}
       {modal?.kind === 'task' ? <TaskSheet state={state} today={today} idx={idx} id={modal.id} open={setModal} close={close} /> : null}
       {modal?.kind === 'edit' ? <TaskEditor key={modal.id ?? 'new'} state={state} today={today} id={modal.id} roomId={modal.roomId} close={close} /> : null}
       {modal?.kind === 'oneoff' ? <OneOffSheet state={state} today={today} close={close} /> : null}

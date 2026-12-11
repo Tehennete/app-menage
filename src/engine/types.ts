@@ -167,6 +167,8 @@ export interface FinanceSettings {
 export interface Room {
   id: string;
   name: string;
+  /** Genre de pièce choisi (chambre, cuisine...) ; sinon deviné d'après le nom. */
+  kind?: string | null;
 }
 
 export type Cycle =

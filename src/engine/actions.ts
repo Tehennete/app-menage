@@ -159,6 +159,10 @@ export function renameRoom(state: AppState, id: string, name: string): AppState 
   return { ...state, rooms: state.rooms.map((r) => (r.id === id ? { ...r, name } : r)) };
 }
 
+export function setRoomKind(state: AppState, id: string, kind: string | null): AppState {
+  return { ...state, rooms: state.rooms.map((r) => (r.id === id ? { ...r, kind } : r)) };
+}
+
 /** Une pièce ne se supprime que si elle n'a plus de tâche. */
 export function deleteRoom(state: AppState, id: string): AppState {
   if (state.tasks.some((t) => t.roomId === id)) return state;

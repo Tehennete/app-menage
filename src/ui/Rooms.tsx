@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
 import type { AppState, ISODate } from '../engine/types';
 import { type LogIndex, type RoomState, cycleLabel, isPaused, lastEntry, roomsState, sinceLabel, taskCycleShort } from '../engine/engine';
+import { addRoom, deleteRoom, renameRoom, setRoomKind, uid } from '../engine/actions';
+import { update } from '../store';
 import { Bar, LEVEL_COLOR, LEVEL_LABEL, type Modal } from './common';
-import { BlinkCat, Cat, moodOf } from './sprites';
+import { BlinkCat, Cat, Icon, Pixels, moodOf } from './sprites';
 import { AnimalsStrip } from './Animals';
-import { Apartment } from './Apartment';
+import { Apartment, RoomScene, placePets, roomKey, sceneKind } from './Apartment';
+import { ROOM_KINDS, ROOM_W, roomArt, roomKind } from './apartmentArt';
 
 const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
@@ -13,15 +16,26 @@ interface Props {
   today: ISODate;
   idx: LogIndex;
   open: (m: Modal) => void;
+  /** La pièce ouverte : undefined pour la liste des pièces, null pour « tout le logement ». */
+  room: string | null | undefined;
+  openRoom: (id: string | null) => void;
+  back: () => void;
 }
 
-export function Rooms({ state, today, idx, open }: Props) {
+export function Rooms({ state, today, idx, open, room, openRoom, back }: Props) {
   const rs = useMemo(() => roomsState(state, today, idx), [state, today, idx]);
   const all: RoomState[] = [...rs.rooms, rs.global];
-  const [sel, setSel] = useState<string | null | undefined>(undefined);
-  // Par défaut, on ouvre la pièce qui a le plus besoin d'attention
-  const worst = [...all].filter((r) => r.pct !== null).sort((a, b) => (a.pct ?? 0) - (b.pct ?? 0))[0];
-  const selected = all.find((r) => r.id === sel) ?? worst ?? all[0];
+  const current = room === undefined ? undefined : all.find((r) => r.id === room);
+  if (current) return <RoomPage state={state} today={today} idx={idx} open={open} rs={rs} room={current} back={back} />;
+
+  return <RoomList state={state} today={today} idx={idx} open={open} rs={rs} all={all} openRoom={openRoom} />;
+}
+
+/* ---------- La liste des pièces ---------- */
+
+function RoomList({ state, today, idx, open, rs, all, openRoom }: {
+  state: AppState; today: ISODate; idx: LogIndex; open: (m: Modal) => void; rs: ReturnType<typeof roomsState>; all: RoomState[]; openRoom: (id: string | null) => void;
+}) {
   const count = (level: string) => rs.rooms.filter((r) => r.level === level).length;
   const overall = rs.overall;
   const [view, setView] = useState<'plan' | 'liste'>(() => {
@@ -31,6 +45,8 @@ export function Rooms({ state, today, idx, open }: Props) {
       return 'plan';
     }
   });
+  const [adding, setAdding] = useState(false);
+  const [newName, setNewName] = useState('');
   const changeView = (v: 'plan' | 'liste') => {
     setView(v);
     try {
@@ -73,51 +89,144 @@ export function Rooms({ state, today, idx, open }: Props) {
       </div>
 
       {view === 'plan' ? (
-        <Apartment rooms={all} selectedId={selected?.id} onSelect={setSel} animals={state.animals} today={today} />
+        <Apartment state={state} rooms={all} onOpen={openRoom} today={today} />
       ) : (
-      <div className="grid2">
-        {all.map((r) => {
-          const color = r.level ? LEVEL_COLOR[r.level] : 'var(--muted)';
-          const isSel = selected && r.id === selected.id;
-          return (
-            <button type="button" key={r.id ?? 'global'} className={'roomcard' + (isSel ? ' sel' : '')} aria-pressed={!!isSel} onClick={() => setSel(r.id)}>
-              <span className="spread">
-                <span className="px room-name">{r.name}</span>
-                <Cat fur="gris" mood={moodOf(r.level)} size={24} />
-              </span>
-              <Bar pct={r.pct ?? 0} color={color} height={10} />
-              <span className="room-status" style={{ color }}>
-                {r.pct === null ? 'Aucune tâche' : `${r.level === 'ok' ? 'Propre' : LEVEL_LABEL[r.level!]} · ${r.pct} %`}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+        <div className="grid2">
+          {all.map((r) => {
+            const color = r.level ? LEVEL_COLOR[r.level] : 'var(--muted)';
+            return (
+              <button type="button" key={roomKey(r)} className="roomcard" onClick={() => openRoom(r.id)}>
+                <span className="spread">
+                  <span className="px room-name">{r.name}</span>
+                  <Cat fur="gris" mood={moodOf(r.level)} size={24} />
+                </span>
+                <Bar pct={r.pct ?? 0} color={color} height={10} />
+                <span className="room-status" style={{ color }}>
+                  {r.pct === null ? 'Aucune tâche' : `${r.level === 'ok' ? 'Propre' : LEVEL_LABEL[r.level!]} · ${r.pct} %`}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       )}
 
-      {selected ? (
+      {adding ? (
+        <form
+          className="addbar"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const n = newName.trim();
+            if (!n) return;
+            const id = uid();
+            update((s) => addRoom(s, n, id));
+            setAdding(false);
+            setNewName('');
+            openRoom(id);
+          }}
+        >
+          <input className="input grow" autoFocus aria-label="Nom de la nouvelle pièce" placeholder="Par exemple : Chambre d'amis" value={newName} onChange={(e) => setNewName(e.target.value)} />
+          <button type="submit" className="btn small primary" disabled={!newName.trim()}>Créer</button>
+        </form>
+      ) : (
+        <button type="button" className="btn" onClick={() => setAdding(true)}>+ Nouvelle pièce</button>
+      )}
+    </div>
+  );
+}
+
+/* ---------- La page d'une pièce ---------- */
+
+function RoomPage({ state, today, idx, open, rs, room, back }: {
+  state: AppState; today: ISODate; idx: LogIndex; open: (m: Modal) => void; rs: ReturnType<typeof roomsState>; room: RoomState; back: () => void;
+}) {
+  const all = [...rs.rooms, rs.global];
+  const pets = placePets(all, state.animals, today).get(roomKey(room)) ?? [];
+  const kind = sceneKind(state, room);
+  const stored = room.id ? state.rooms.find((r) => r.id === room.id) : undefined;
+  const color = room.level ? LEVEL_COLOR[room.level] : 'var(--muted)';
+  const [confirm, setConfirm] = useState(false);
+  const used = !!room.id && state.tasks.some((t) => t.roomId === room.id);
+
+  return (
+    <div className="screen">
+      <header className="head roomhead">
+        <button type="button" className="iconbtn" aria-label="Retour aux pièces" onClick={back}>
+          <Icon name="back" size={18} />
+        </button>
+        <div className="head-text grow">
+          <span className="sub">{room.pct === null ? 'Aucune tâche' : `${room.level === 'ok' ? 'Propre' : LEVEL_LABEL[room.level!]} · ${room.pct} %`}</span>
+          <h1>{room.name}</h1>
+        </div>
+      </header>
+
+      <div className="roombig">
+        <RoomScene room={room} kind={kind} pets={pets} today={today} label={`${room.name}, ${room.pct === null ? 'sans tâche' : room.pct + ' %'}`} />
+        <Bar pct={room.pct ?? 0} color={color} height={10} />
+      </div>
+
+      <section className="card col">
+        <h2 className="light">Les tâches</h2>
+        {room.tasks.length === 0 && room.onDemand.length === 0 ? <span className="sub">Aucune tâche ici pour l'instant.</span> : null}
+        {room.tasks.map((g) => (
+          <button type="button" key={g.task.id} className="gaugerow" onClick={() => open({ kind: 'task', id: g.task.id })}>
+            <span className="gauge-name">
+              {g.task.name}
+              <span className="gauge-sub">{taskCycleShort(g.task)} · {sinceLabel(lastEntry(idx, g.task.id, today)?.date ?? null, today)}</span>
+            </span>
+            <Bar pct={g.pct} color={LEVEL_COLOR[g.level]} height={8} />
+            <span className="gauge-label" style={{ color: isPaused(g.task, today) ? 'var(--muted)' : LEVEL_COLOR[g.level] }}>{isPaused(g.task, today) ? 'En pause' : LEVEL_LABEL[g.level]}</span>
+          </button>
+        ))}
+        {room.onDemand.map((t) => (
+          <button type="button" key={t.id} className="gaugerow" onClick={() => open({ kind: 'task', id: t.id })}>
+            <span className="gauge-name">{t.name}</span>
+            <span className="sub span2">{cycleLabel(t.cycle)}</span>
+          </button>
+        ))}
+        <button type="button" className="btn" onClick={() => open({ kind: 'edit', id: null, roomId: room.id })}>+ Nouvelle tâche</button>
+      </section>
+
+      {stored ? (
         <section className="card col">
-          <h2 className="light">{selected.name}</h2>
-          {selected.tasks.length === 0 && selected.onDemand.length === 0 ? <span className="sub">Aucune tâche ici pour l'instant.</span> : null}
-          {selected.tasks.map((g) => (
-            <button type="button" key={g.task.id} className="gaugerow" onClick={() => open({ kind: 'task', id: g.task.id })}>
-              <span className="gauge-name">
-                {g.task.name}
-                <span className="gauge-sub">{taskCycleShort(g.task)} · {sinceLabel(lastEntry(idx, g.task.id, today)?.date ?? null, today)}</span>
-              </span>
-              <Bar pct={g.pct} color={LEVEL_COLOR[g.level]} height={8} />
-              <span className="gauge-label" style={{ color: isPaused(g.task, today) ? 'var(--muted)' : LEVEL_COLOR[g.level] }}>{isPaused(g.task, today) ? 'En pause' : LEVEL_LABEL[g.level]}</span>
+          <h2 className="light">Réglages de la pièce</h2>
+          <label className="field">
+            <span className="field-label">Nom</span>
+            <input className="input" aria-label="Nom de la pièce" value={stored.name} onChange={(e) => update((s) => renameRoom(s, stored.id, e.target.value))} />
+          </label>
+          <span className="field-label">Type de pièce</span>
+          <div className="kindgrid" role="group" aria-label="Type de pièce">
+            {ROOM_KINDS.map((k) => {
+              const on = kind === k.id;
+              return (
+                <button
+                  key={k.id}
+                  type="button"
+                  className={'kindbtn' + (on ? ' on' : '')}
+                  aria-pressed={on}
+                  onClick={() => update((s) => setRoomKind(s, stored.id, k.id === roomKind(stored.name) ? null : k.id))}
+                >
+                  <span className="kind-art"><Pixels id={`kind-${k.id}`} make={() => roomArt(k.id, 'ok', 'apercu')} width={ROOM_W * 2} /></span>
+                  <span>{k.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          <span className="hint">{stored.kind ? 'Choisi à la main.' : "Deviné d'après le nom : choisissez-en un autre si besoin."} Le type donne les meubles du dessin.</span>
+          {confirm ? (
+            <div className="confirm-row">
+              <span className="sub grow">Supprimer la pièce {stored.name} ?</span>
+              <button type="button" className="btn small danger" onClick={() => { update((s) => deleteRoom(s, stored.id)); back(); }}>Supprimer</button>
+              <button type="button" className="btn small" onClick={() => setConfirm(false)}>Annuler</button>
+            </div>
+          ) : (
+            <button type="button" className="linkbtn" disabled={used} onClick={() => setConfirm(true)}>
+              {used ? 'Pour supprimer la pièce, déplacez ou supprimez d’abord ses tâches.' : 'Supprimer la pièce'}
             </button>
-          ))}
-          {selected.onDemand.map((t) => (
-            <button type="button" key={t.id} className="gaugerow" onClick={() => open({ kind: 'task', id: t.id })}>
-              <span className="gauge-name">{t.name}</span>
-              <span className="sub span2">{cycleLabel(t.cycle)}</span>
-            </button>
-          ))}
-          <button type="button" className="btn" onClick={() => open({ kind: 'edit', id: null, roomId: selected.id })}>+ Nouvelle tâche</button>
+          )}
         </section>
-      ) : null}
+      ) : (
+        <p className="hint">Les tâches de tout le logement passent avant celles des pièces : le même jour, la tâche de la pièce est sautée.</p>
+      )}
     </div>
   );
 }

@@ -27,6 +27,25 @@ const KINDS: [RoomKind, RegExp][] = [
 /** Le genre de pièce, deviné d'après son nom. */
 export const roomKind = (name: string): RoomKind => KINDS.find(([, re]) => re.test(name))?.[0] ?? 'autre';
 
+/** Les genres qu'on peut choisir pour une pièce. */
+export const ROOM_KINDS: { id: RoomKind; label: string }[] = [
+  { id: 'chambre', label: 'Chambre' },
+  { id: 'salon', label: 'Salon' },
+  { id: 'cuisine', label: 'Cuisine' },
+  { id: 'bain', label: 'Salle de bains' },
+  { id: 'wc', label: 'Toilettes' },
+  { id: 'bureau', label: 'Bureau' },
+  { id: 'cabinet', label: 'Cabinet' },
+  { id: 'terrasse', label: 'Terrasse, balcon' },
+  { id: 'entree', label: 'Entrée, couloir' },
+  { id: 'rangement', label: 'Rangement, buanderie' },
+  { id: 'autre', label: 'Autre' },
+];
+
+/** Le genre d'une pièce : celui choisi, sinon celui deviné d'après le nom. */
+export const kindOf = (room: { name: string; kind?: string | null }): RoomKind =>
+  room.kind && ROOM_KINDS.some((k) => k.id === room.kind) ? (room.kind as RoomKind) : roomKind(room.name);
+
 /* ---------- Couleurs ---------- */
 
 const BASE: Palette = {

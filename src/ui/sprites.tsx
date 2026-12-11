@@ -102,6 +102,7 @@ const ICONS = {
   check: ['.........C', '........CC', '.......CC.', 'C.....CC..', 'CC...CC...', '.CC.CC....', '..CCC.....', '...C......'],
   heart: ['.HH.HH.', 'HHHHHHH', 'HHHHHHH', '.HHHHH.', '..HHH..', '...H...'],
   us: ['............', '.LLL...LLL..', 'LLLLL.LLLLL.', 'LLLLLLLLLLL.', 'LLLLLLLLLLL.', 'LLLLLLLLLLL.', '.LLLLLLLLL..', '..LLLLLLL...', '...LLLLL....', '....LLL.....', '.....L......', '............'],
+  back: ['....L.....', '...LL.....', '..LLL.....', '.LLLLLLLLL', 'LLLLLLLLLL', 'LLLLLLLLLL', '.LLLLLLLLL', '..LLL.....', '...LL.....', '....L.....'],
   close: ['LL......LL', 'LLL....LLL', '.LLL..LLL.', '..LLLLLL..', '...LLLL...', '...LLLL...', '..LLLLLL..', '.LLL..LLL.', 'LLL....LLL', 'LL......LL'],
 };
 
