@@ -19,7 +19,8 @@ export type Modal =
   | { kind: 'newHome' }
   | { kind: 'animal'; id: string | null }
   | { kind: 'expense'; id: string | null; type: 'depense' | 'remboursement' }
-  | { kind: 'tags' };
+  | { kind: 'tags' }
+  | { kind: 'tricount' };
 
 export function Bar({ pct, color, height = 12, paw = false }: { pct: number; color: string; height?: number; paw?: boolean }) {
   const w = Math.max(0, Math.min(100, pct));

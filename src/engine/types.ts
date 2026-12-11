@@ -157,6 +157,8 @@ export interface Expense {
   split: Split;
   by: PersonId | null;
   at: number;
+  /** Ajoutée par l'import d'un compte partagé (Tricount). */
+  source?: 'tricount';
 }
 
 export interface FinanceSettings {

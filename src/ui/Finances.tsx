@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Expense, ISODate, PersonId, SplitMode, Tag } from '../engine/types';
 import {
   CURRENCIES, balances, pairDebts, personTotals, decimalsOf, deleteExpense, deleteTag, ensureTags, evenValues, formatMoney, homeAmount, moneyInput, monthByTag,
   myShare, parseMoney, recordTransfer, redistribute, saveExpense, saveTag, setHomeCurrency, settle, splitGap,
 } from '../engine/finance';
 import { formatShort } from '../engine/dates';
+import { type ImportFile, applyImport, guessPeople, planImport, readSharedCsv, removeImported } from '../engine/tricount';
 import { uid } from '../engine/actions';
 import { fetchRate } from '../notify/rates';
 import { update } from '../store';
@@ -145,6 +146,7 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
           </select>
         </Field>
         <button type="button" className="btn small" onClick={() => open({ kind: 'tags' })}>Gérer les étiquettes</button>
+        <button type="button" className="btn small" onClick={() => open({ kind: 'tricount' })}>Importer un Tricount</button>
       </section>
       </>
       )}
@@ -531,5 +533,119 @@ function TagEditor({ tag, done }: { tag?: Tag; done: (createdId?: string) => voi
         )
       ) : null}
     </div>
+  );
+}
+
+/* ---------- Import d'un Tricount ---------- */
+
+const longDate = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+const count = (n: number, one: string, many: string) => `${n.toLocaleString('fr-FR')} ${n > 1 ? many : one}`;
+
+export function TricountSheet({ state, close }: { state: AppState; close: () => void }) {
+  const people = peopleOf(state);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<ImportFile | null>(null);
+  const [fileName, setFileName] = useState('');
+  const [who, setWho] = useState<Record<string, PersonId>>({});
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const home = state.finance.currency;
+  const imported = state.expenses.filter((e) => e.source === 'tricount').length;
+
+  const read = async (f: File | undefined) => {
+    if (!f) return;
+    setDone('');
+    const parsed = readSharedCsv(await f.text());
+    if (!parsed || !parsed.rows.length) {
+      setFile(null);
+      setError("Ce fichier ne ressemble pas à un export Tricount : il faut un CSV avec la date, le montant, qui a payé et une colonne par personne.");
+      return;
+    }
+    setError('');
+    setFile(parsed);
+    setFileName(f.name);
+    setWho(guessPeople(parsed, people));
+  };
+
+  const plan = useMemo(() => (file ? planImport(state, file, who, Date.now()) : null), [state, file, who]);
+  // Le solde du fichier seul, à comparer avec celui affiché dans Tricount
+  const fileBalance = useMemo(() => (plan ? settle(balances({ ...state, expenses: [...state.expenses.filter((e) => e.source === 'tricount'), ...plan.expenses] })) : []), [state, plan]);
+  const after = useMemo(() => (plan ? settle(balances(applyImport(state, plan))) : []), [state, plan]);
+  const sentence = (list: { from: PersonId; to: PersonId; amount: number }[]) =>
+    list.length ? list.map((t) => `${personOf(state, t.from).name} doit ${formatMoney(t.amount, home)} à ${personOf(state, t.to).name}`).join(', ') : 'personne ne doit rien';
+  const others = state.expenses.some((e) => e.source !== 'tricount');
+
+  return (
+    <Sheet title="Importer un Tricount" onClose={close}>
+      <span className="hint">
+        Exportez votre tricount en CSV, puis choisissez le fichier ici. Chaque dépense garde sa date, son nom, qui a payé et la part exacte de chacun ;
+        les avances et remboursements deviennent des remboursements, et une étiquette est devinée d'après la catégorie ou le nom.
+      </span>
+      <button type="button" className="btn primary" onClick={() => fileRef.current?.click()}>{file ? 'Choisir un autre fichier' : 'Choisir le fichier CSV'}</button>
+      <input ref={fileRef} type="file" accept=".csv,text/csv,text/plain" hidden aria-label="Fichier CSV" onChange={(e) => { void read(e.target.files?.[0]); e.target.value = ''; }} />
+      {error ? <span className="note warn" role="alert">{error}</span> : null}
+
+      {file && plan && !done ? (
+        <>
+          <section className="card col">
+            <h2 className="light">{fileName}</h2>
+            <span className="sub">{count(file.rows.length, 'ligne', 'lignes')}, du {longDate(plan.from)} au {longDate(plan.to)}</span>
+            {file.skipped.length ? (
+              <span className="note warn">
+                {count(file.skipped.length, 'ligne ignorée', 'lignes ignorées')} : {file.skipped.slice(0, 3).map((x) => `ligne ${x.line} (${x.why})`).join(', ')}{file.skipped.length > 3 ? '…' : ''}
+              </span>
+            ) : null}
+          </section>
+
+          <section className="card col">
+            <h2 className="light">Qui est qui ?</h2>
+            {file.people.map((name) => (
+              <Field key={name} label={`« ${name} » dans Tricount`}>
+                <select className="input" aria-label={`Qui est ${name} ?`} value={who[name] ?? ''} onChange={(e) => setWho({ ...who, [name]: e.target.value })}>
+                  {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </Field>
+            ))}
+          </section>
+
+          <section className="card col">
+            <h2 className="light">Ce qui sera ajouté</h2>
+            <span>{count(plan.expenses.length - plan.transfers, 'dépense', 'dépenses')} et {count(plan.transfers, 'remboursement', 'remboursements')}</span>
+            {plan.untagged ? <span className="sub">{count(plan.untagged, 'dépense restera', 'dépenses resteront')} sans étiquette (vous pourrez en mettre une ensuite).</span> : null}
+            {plan.newTags.length ? <span className="sub">Nouvelles étiquettes : {plan.newTags.map((t) => t.name).join(', ')}.</span> : null}
+            {plan.already ? <span className="sub">{count(plan.already, 'ligne était déjà importée', 'lignes étaient déjà importées')} : elles ne seront pas ajoutées une seconde fois.</span> : null}
+            <span className="sub">Solde du fichier : <b>{sentence(fileBalance)}</b>. Vérifiez que c'est bien ce qu'affiche Tricount.</span>
+            {others ? <span className="sub">Avec les dépenses déjà dans l'app : {sentence(after)}.</span> : null}
+          </section>
+
+          <button
+            type="button"
+            className="btn primary"
+            disabled={!plan.expenses.length}
+            onClick={() => {
+              const n = plan.expenses.length;
+              update((s) => applyImport(s, planImport(s, file, who, Date.now())));
+              setDone(`${count(n, 'ligne importée', 'lignes importées')}. ${sentence(after)[0].toUpperCase()}${sentence(after).slice(1)}.`);
+            }}
+          >
+            {plan.expenses.length ? `Importer ${count(plan.expenses.length, 'ligne', 'lignes')}` : 'Rien de nouveau à importer'}
+          </button>
+        </>
+      ) : null}
+
+      {done ? <span className="note" role="status">{done}</span> : null}
+
+      {imported ? (
+        confirmRemove ? (
+          <div className="confirm-row">
+            <span className="sub grow">Les {imported.toLocaleString('fr-FR')} lignes venues de Tricount seront retirées ; celles saisies dans l'app restent.</span>
+            <button type="button" className="btn small danger" onClick={() => { update(removeImported); setConfirmRemove(false); setDone('Import Tricount retiré.'); }}>Retirer</button>
+          </div>
+        ) : (
+          <button type="button" className="linkbtn" onClick={() => setConfirmRemove(true)}>Retirer l'import Tricount ({imported.toLocaleString('fr-FR')} lignes)</button>
+        )
+      ) : null}
+    </Sheet>
   );
 }

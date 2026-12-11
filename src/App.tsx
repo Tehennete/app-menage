@@ -16,7 +16,7 @@ import { MedalCeremony } from './ui/Ceremony';
 import { Together, togetherLabel } from './ui/Together';
 import { Courses } from './ui/Courses';
 import { Overview } from './ui/Overview';
-import { ExpenseSheet, Finances, TagSheet } from './ui/Finances';
+import { ExpenseSheet, Finances, TagSheet, TricountSheet } from './ui/Finances';
 import { unreadNotes } from './engine/together';
 import { OneOffSheet, SettingsSheet, TaskEditor, TaskSheet } from './ui/Sheets';
 
@@ -289,6 +289,7 @@ export function App() {
       {modal?.kind === 'oneoff' ? <OneOffSheet state={state} today={today} close={close} /> : null}
       {modal?.kind === 'expense' ? <ExpenseSheet key={modal.id ?? 'new-' + modal.type} state={state} today={today} id={modal.id} type={modal.type} open={setModal} close={close} /> : null}
       {modal?.kind === 'tags' ? <TagSheet state={state} close={close} /> : null}
+      {modal?.kind === 'tricount' ? <TricountSheet state={state} close={close} /> : null}
       {modal?.kind === 'animal' ? <AnimalSheet key={modal.id ?? 'new'} state={state} today={today} idx={idx} id={modal.id} open={setModal} close={close} /> : null}
       {modal?.kind === 'settings' ? <SettingsSheet state={state} today={today} open={setModal} close={close} /> : null}
     </div>
