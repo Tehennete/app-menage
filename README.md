@@ -138,6 +138,13 @@ Dans l'app : Réglages > Rappels sur cet appareil > Activer, puis « Envoyer un 
   une autre tâche (le sol après l'aspirateur).
 - **Maximum par jour** (Réglages > Règles de répartition) : au-delà, la tâche passe à l'autre
   s'il a de la place, sinon elle est reportée. Les tâches à heure fixe ne comptent pas.
+- **Nous** (ou Ensemble, ou Perso) : liste de courses rangée par rayons, avec panier et articles
+  habituels ; envies et sorties avec « moi aussi » et tirage au hasard ; petits mots qui
+  s'affichent sur l'écran Aujourd'hui de la personne jusqu'à ce qu'elle les lise.
+- **Plan de l'appartement** (Pièces > Plan) : une scène en pixel art par pièce, meublée d'après
+  son nom, poussiéreuse ou brillante selon son état, avec les animaux qui s'y promènent.
+- **Statistiques** (Bilan > Statistiques) : points par semaine ou par mois face à ce qui était
+  prévu, temps par pièce, tâches souvent faites en retard, tâches les plus faites.
 - **Animaux** : une fiche par animal (Pièces > Nos animaux), avec ses soins et la dernière fois.
   Les tâches qui parlent de chats ou de chien leur sont reliées d'office.
 - **Saisons** : une tâche peut n'être active que certains mois (arrosage d'été) ; hors saison, elle est en pause.
@@ -149,4 +156,3 @@ Dans l'app : Réglages > Rappels sur cet appareil > Activer, puis « Envoyer un 
 ## Ce qui n'est pas encore fait
 
 - Quitter un foyer depuis l'app.
-- Vie de couple (courses, envies, petits mots), appartement en pixel art.
