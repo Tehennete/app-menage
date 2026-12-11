@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { indexLog } from './engine/engine';
 import { ensureWeek, pruneSwaps } from './engine/actions';
 import { LOCAL, setDeviceMe, setScope, update, useAppState, useStoreInfo, useToday } from './store';
@@ -29,6 +29,8 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'nous', label: 'Nous', icon: 'us' },
   { id: 'bilan', label: 'Bilan', icon: 'bilan' },
 ];
+
+const PAGE_ORDER = ['menage:today', 'menage:rooms', 'menage:week', 'courses', 'finances', 'nous', 'bilan'];
 
 const SUBS: { id: Sub; label: string; icon: IconName }[] = [
   { id: 'today', label: "Aujourd'hui", icon: 'today' },
@@ -85,6 +87,17 @@ export function App() {
   const today = useToday();
   const [tab, setTab] = useState<Tab>('menage');
   const [sub, setSub] = useState<Sub>('today');
+  // Transition entre les pages : la nouvelle arrive du côté de son onglet
+  const page = tab === 'menage' ? 'menage:' + sub : tab;
+  const prevPage = useRef(page);
+  const dir = useRef<'from-right' | 'from-left'>('from-right');
+  if (prevPage.current !== page) {
+    dir.current = PAGE_ORDER.indexOf(page) > PAGE_ORDER.indexOf(prevPage.current) ? 'from-right' : 'from-left';
+    prevPage.current = page;
+  }
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [page]);
   const [modal, setModal] = useState<Modal | null>(null);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState('');
@@ -153,15 +166,20 @@ export function App() {
                 </button>
               ))}
             </div>
-            {sub === 'today' ? <Today state={state} today={today} idx={idx} open={setModal} goRooms={() => setSub('rooms')} /> : null}
-            {sub === 'rooms' ? <Rooms state={state} today={today} idx={idx} open={setModal} /> : null}
-            {sub === 'week' ? <Week state={state} today={today} idx={idx} /> : null}
+            <div key={page} className={'page ' + dir.current}>
+              {sub === 'today' ? <Today state={state} today={today} idx={idx} open={setModal} /> : null}
+              {sub === 'rooms' ? <Rooms state={state} today={today} idx={idx} open={setModal} /> : null}
+              {sub === 'week' ? <Week state={state} today={today} idx={idx} /> : null}
+            </div>
           </>
-        ) : null}
-        {tab === 'courses' ? <Courses state={state} /> : null}
-        {tab === 'finances' ? <Finances state={state} today={today} open={setModal} /> : null}
-        {tab === 'nous' ? <Together state={state} /> : null}
-        {tab === 'bilan' ? <Overview state={state} today={today} usLabel={togetherLabel(state)} /> : null}
+        ) : (
+          <div key={page} className={'page ' + dir.current}>
+            {tab === 'courses' ? <Courses state={state} /> : null}
+            {tab === 'finances' ? <Finances state={state} today={today} open={setModal} /> : null}
+            {tab === 'nous' ? <Together state={state} /> : null}
+            {tab === 'bilan' ? <Overview state={state} today={today} usLabel={togetherLabel(state)} /> : null}
+          </div>
+        )}
       </main>
 
       {modal ? null : <MedalCeremony state={state} today={today} />}

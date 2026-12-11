@@ -384,14 +384,26 @@ span.thanks { cursor: default; }
   linear-gradient(#fff, #fff) center / 2px 8px no-repeat, linear-gradient(#fff, #fff) center / 8px 2px no-repeat; animation: twinkle 1.8s ease-in-out infinite; }
 @keyframes twinkle { 0%, 100% { opacity: 0; transform: scale(0.4); } 50% { opacity: 1; transform: scale(1); } }
 .roompet { position: absolute; line-height: 0; }
-.roompet.walking { left: 0; animation: walk var(--walk-time, 8s) ease-in-out infinite alternate; }
-.roompet.walking .roompet-sprite { display: inline-block; animation: face var(--walk-time, 8s) step-end infinite alternate; }
-.roompet .px-art { width: 30px; height: auto; }
-@keyframes walk { 0%, 10% { left: var(--walk-from, 10%); } 90%, 100% { left: var(--walk-to, 60%); } }
-@keyframes face { 0% { transform: scaleX(-1); } 99% { transform: scaleX(-1); } 100% { transform: scaleX(1); } }
-.zzz { position: absolute; top: -6px; right: -6px; font: 700 10px/1 var(--pixel); color: #fff; animation: zzz 2.4s ease-out infinite; }
+.roompet .px-art { width: 100%; height: auto; display: block; }
+.pet-turn { position: relative; display: block; }
+.pet-frame.alt { position: absolute; inset: 0; opacity: 0; }
+/* Balade : aller-retour d'un bout à l'autre de la pièce, en se retournant, les pattes qui bougent */
+.roompet.balade { left: var(--from); animation: stroll var(--stroll, 10s) linear infinite; }
+.roompet.balade .pet-turn { animation: turn var(--stroll, 10s) step-end infinite; }
+.roompet.balade .pet-frame.alt { animation: legs 0.5s step-end infinite; }
+@keyframes stroll { 0% { left: var(--from); } 42% { left: var(--to); } 50% { left: var(--to); } 92% { left: var(--from); } 100% { left: var(--from); } }
+@keyframes turn { 0% { transform: none; } 46% { transform: scaleX(-1); } 96% { transform: none; } }
+@keyframes legs { 0% { opacity: 0; } 50% { opacity: 1; } }
+/* Assis à regarder la poussière : la queue bat de temps en temps */
+.roompet.regarde .pet-frame.alt { animation: flick 3.2s step-end infinite; }
+@keyframes flick { 0% { opacity: 0; } 70% { opacity: 1; } 78% { opacity: 0; } 84% { opacity: 1; } 90% { opacity: 0; } }
+/* Le poil hérissé : il tremble */
+.roompet.herisse .pet-turn { animation: tremble 0.3s steps(2) infinite; }
+@keyframes tremble { 0% { transform: translateX(-1px); } 100% { transform: translateX(1px); } }
+.hiss { position: absolute; top: -10px; right: 0; font: 700 11px/1 var(--pixel); color: #ff6b6b; animation: zzz 1.2s ease-out infinite; }
+.zzz { position: absolute; top: -8px; right: -2px; font: 700 10px/1 var(--pixel); color: #fff; animation: zzz 2.4s ease-out infinite; }
 @keyframes zzz { 0% { opacity: 0; transform: translate(0, 4px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -8px); } }
-@media (prefers-reduced-motion: reduce) { .sparkle, .roompet.walking, .roompet .roompet-sprite, .zzz { animation: none; } .roompet.walking { left: var(--walk-from, 10%); } }
+@media (prefers-reduced-motion: reduce) { .sparkle, .roompet, .roompet *, .zzz, .hiss { animation: none !important; } .roompet.balade { left: var(--from); } }
 
 /* ---------- Statistiques ---------- */
 .stattile { display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; box-shadow: none; }
@@ -426,7 +438,7 @@ span.thanks { cursor: default; }
 .subnav { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 8px 12px; background: var(--bg); border-bottom: 2px solid var(--line); }
 .subbtn { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 44px; padding: 4px 2px; background: var(--card); border: 2px solid var(--line); color: var(--muted); font-family: var(--pixel); font-size: 12px; }
 .subbtn.on { background: var(--accent); color: var(--line); }
-.subnav + .screen { padding-top: 12px; }
+.subnav + .page > .screen { padding-top: 12px; }
 
 /* ---------- Courses : catalogue ---------- */
 .subsection-title { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-top: 2px; }
@@ -495,3 +507,10 @@ span.thanks { cursor: default; }
 .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .pill.tab.small { font-size: 12px; padding-left: 2px; padding-right: 2px; }
 .bars.tall .barcol { height: 110px; }
+
+/* ---------- Transition entre les pages (courte) ---------- */
+.page { animation: page-in 170ms cubic-bezier(.2, .8, .3, 1) both; }
+.page.from-left { animation-name: page-in-left; }
+@keyframes page-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+@keyframes page-in-left { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .page { animation: page-fade 120ms ease-out both; } @keyframes page-fade { from { opacity: 0; } to { opacity: 1; } } }

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, ISODate, LogEntry, PersonId, Task } from '../engine/types';
-import { type LogIndex, type PlanRow, absenceOn, dayPlan, lastEntry, roomsState, sinceLabel, taskCycleShort } from '../engine/engine';
+import { type LogIndex, type PlanRow, absenceOn, dayPlan, lastEntry, sinceLabel, taskCycleShort } from '../engine/engine';
 import { answerSwap, cancelSwap, checkTask, removeEntry, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
 import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar } from './common';
-import { BlinkCat, Cat, Icon, furColor, moodOf } from './sprites';
+import { Cat, Icon, furColor } from './sprites';
 import { useMe } from '../sync/manager';
 import { unreadNotes } from '../engine/together';
 import { NoteCard } from './Together';
@@ -16,7 +16,6 @@ interface Props {
   today: ISODate;
   idx: LogIndex;
   open: (m: Modal) => void;
-  goRooms: () => void;
 }
 
 const SEEN_KEY = 'menage.thanks-seen.v1';
@@ -69,9 +68,8 @@ export function Rain() {
   );
 }
 
-export function Today({ state, today, idx, open, goRooms }: Props) {
+export function Today({ state, today, idx, open }: Props) {
   const plan = useMemo(() => dayPlan(state, today, idx), [state, today, idx]);
-  const overall = useMemo(() => roomsState(state, today, idx), [state, today, idx]);
   const chrono = state.chrono;
   const now = useNow(!!chrono);
   const me = useMe();
@@ -169,9 +167,6 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
         <div className="head-actions">
           <button type="button" className="iconbtn" aria-label="Réglages" onClick={() => open({ kind: 'settings' })}>
             <Icon name="gear" size={24} />
-          </button>
-          <button type="button" className="iconbtn" aria-label="Voir l'état de l'appartement" onClick={goRooms}>
-            <BlinkCat fur="gris" mood={moodOf(overall.overallLevel)} size={40} />
           </button>
         </div>
       </header>
