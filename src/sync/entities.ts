@@ -1,4 +1,4 @@
-import type { Absence, Animal, Note, ShopItem, Wish, AppState, Caps, Chrono, Home, LogEntry, Person, Room, Rules, Swap, Task } from '../engine/types';
+import type { Absence, Animal, CatItem, CatSection, Expense, FinanceSettings, Tag, Note, ShopItem, ShopPrefs, Wish, AppState, Caps, Chrono, Home, LogEntry, Person, Room, Rules, Swap, Task } from '../engine/types';
 
 /**
  * Pour la synchronisation, l'état de l'app est découpé en petites entités indépendantes
@@ -31,6 +31,12 @@ export function toEntities(s: AppState): EntityMap {
   m.set('rules', s.rules ?? { maxPerDay: null });
   for (const a of s.animals ?? []) m.set('animal:' + a.id, a);
   for (const x of s.shop ?? []) m.set('shop:' + x.id, x);
+  for (const x of s.catSections ?? []) m.set('catsec:' + x.id, x);
+  for (const x of s.catItems ?? []) m.set('catitem:' + x.id, x);
+  m.set('shopprefs', s.shopPrefs ?? { favCount: 10 });
+  for (const x of s.expenses ?? []) m.set('expense:' + x.id, x);
+  for (const x of s.tags ?? []) m.set('tag:' + x.id, x);
+  m.set('finance', s.finance ?? { currency: 'EUR' });
   for (const x of s.wishes ?? []) m.set('wish:' + x.id, x);
   for (const x of s.notes ?? []) m.set('note:' + x.id, x);
   return m;
@@ -48,6 +54,10 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
   const swaps: Swap[] = [];
   const animals: Animal[] = [];
   const shop: ShopItem[] = [];
+  const catSections: CatSection[] = [];
+  const catItems: CatItem[] = [];
+  const expenses: Expense[] = [];
+  const tags: Tag[] = [];
   const wishes: Wish[] = [];
   const notes: Note[] = [];
   for (const [key, data] of m) {
@@ -55,6 +65,10 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
     else if (key.startsWith('swap:')) swaps.push(data as Swap);
     else if (key.startsWith('animal:')) animals.push(data as Animal);
     else if (key.startsWith('shop:')) shop.push(data as ShopItem);
+    else if (key.startsWith('catsec:')) catSections.push(data as CatSection);
+    else if (key.startsWith('catitem:')) catItems.push(data as CatItem);
+    else if (key.startsWith('expense:')) expenses.push(data as Expense);
+    else if (key.startsWith('tag:')) tags.push(data as Tag);
     else if (key.startsWith('wish:')) wishes.push(data as Wish);
     else if (key.startsWith('note:')) notes.push(data as Note);
     else if (key.startsWith('person:')) people.push(data as Person);
@@ -86,6 +100,12 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
     rules: (m.get('rules') as Rules | undefined) ?? base.rules ?? { maxPerDay: null },
     animals: animals.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1)),
     shop: shop.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
+    catSections: catSections.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)),
+    catItems: catItems.sort((a, b) => a.name.localeCompare(b.name, 'fr')),
+    shopPrefs: (m.get('shopprefs') as ShopPrefs | undefined) ?? base.shopPrefs ?? { favCount: 10 },
+    expenses: expenses.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.at - b.at)),
+    tags: tags.sort((a, b) => a.name.localeCompare(b.name, 'fr')),
+    finance: (m.get('finance') as FinanceSettings | undefined) ?? base.finance ?? { currency: 'EUR' },
     wishes: wishes.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
     notes: notes.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
   };

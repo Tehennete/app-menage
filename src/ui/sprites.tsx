@@ -1,6 +1,7 @@
 import { type CSSProperties, useState } from 'react';
 import type { Accessory, Coat, Level } from '../engine/types';
 import { type Mood, type Palette, catArt, coatUi, medalArt } from './catArt';
+import { TAG_ICONS } from './tagIcons';
 
 export type { Mood } from './catArt';
 export { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS } from './catArt';
@@ -104,8 +105,20 @@ const ICONS = {
   close: ['LL......LL', 'LLL....LLL', '.LLL..LLL.', '..LLLLLL..', '...LLLL...', '...LLLL...', '..LLLLLL..', '.LLL..LLL.', 'LLL....LLL', 'LL......LL'],
 };
 
-export type IconName = keyof typeof ICONS;
+export type IconName = keyof typeof ICONS | 'cart' | 'coin' | 'broom' | 'house' | 'loop';
 
 export function Icon({ name, size = 24, label }: { name: IconName; size?: number; label?: string }) {
-  return <Pixels id={`icon-${name}`} make={() => ({ rows: ICONS[name], pal: {} })} width={size} label={label} />;
+  const rows = (ICONS as Record<string, string[]>)[name] ?? TAG_ICONS[name] ?? TAG_ICONS.dots;
+  return <Pixels id={`icon-${name}`} make={() => ({ rows, pal: {} })} width={size} label={label} />;
+}
+
+/** L'icône d'une étiquette : une icône en pixels de sa couleur, ou sa petite image. */
+export function TagIcon({ icon, color, size = 20, label }: { icon: string; color: string; size?: number; label?: string }) {
+  if (icon.startsWith('data:')) return <img className="tag-img" src={icon} alt={label ?? ''} width={size} height={size} style={{ borderColor: color }} />;
+  const rows = TAG_ICONS[icon] ?? TAG_ICONS.dots;
+  return (
+    <span className="tag-icon" style={{ color, width: size, height: size }}>
+      <Pixels id={`tag-${icon}`} make={() => ({ rows, pal: {} })} width={size} label={label} />
+    </span>
+  );
 }

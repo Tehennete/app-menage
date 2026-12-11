@@ -15,14 +15,23 @@ import { AccountForm, JoinForm } from './ui/Account';
 import { AnimalSheet } from './ui/Animals';
 import { MedalCeremony } from './ui/Ceremony';
 import { Together, togetherLabel } from './ui/Together';
+import { Courses } from './ui/Courses';
+import { ExpenseSheet, Finances, TagSheet } from './ui/Finances';
 import { unreadNotes } from './engine/together';
 import { OneOffSheet, SettingsSheet, TaskEditor, TaskSheet } from './ui/Sheets';
 
-type Tab = 'today' | 'rooms' | 'nous' | 'week' | 'bilan';
+type Tab = 'menage' | 'courses' | 'finances' | 'nous';
+type Sub = 'today' | 'rooms' | 'week' | 'bilan';
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
+  { id: 'menage', label: 'Ménage', icon: 'broom' },
+  { id: 'courses', label: 'Courses', icon: 'cart' },
+  { id: 'finances', label: 'Finances', icon: 'coin' },
+  { id: 'nous', label: 'Nous', icon: 'us' },
+];
+
+const SUBS: { id: Sub; label: string; icon: IconName }[] = [
   { id: 'today', label: "Aujourd'hui", icon: 'today' },
   { id: 'rooms', label: 'Pièces', icon: 'rooms' },
-  { id: 'nous', label: 'Nous', icon: 'us' },
   { id: 'week', label: 'Semaine', icon: 'week' },
   { id: 'bilan', label: 'Bilan', icon: 'bilan' },
 ];
@@ -74,7 +83,8 @@ export function App() {
   const { scope, ready } = useStoreInfo();
   const st = useSyncStatus();
   const today = useToday();
-  const [tab, setTab] = useState<Tab>('today');
+  const [tab, setTab] = useState<Tab>('menage');
+  const [sub, setSub] = useState<Sub>('today');
   const [modal, setModal] = useState<Modal | null>(null);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState('');
@@ -133,11 +143,25 @@ export function App() {
   return (
     <div className="app">
       <main>
-        {tab === 'today' ? <Today state={state} today={today} idx={idx} open={setModal} goRooms={() => setTab('rooms')} /> : null}
-        {tab === 'rooms' ? <Rooms state={state} today={today} idx={idx} open={setModal} /> : null}
+        {tab === 'menage' ? (
+          <>
+            <div className="subnav" role="tablist" aria-label="Ménage">
+              {SUBS.map((s) => (
+                <button type="button" role="tab" key={s.id} className={'subbtn' + (s.id === sub ? ' on' : '')} aria-selected={s.id === sub} onClick={() => setSub(s.id)}>
+                  <Icon name={s.icon} size={16} />
+                  <span>{s.label}</span>
+                </button>
+              ))}
+            </div>
+            {sub === 'today' ? <Today state={state} today={today} idx={idx} open={setModal} goRooms={() => setSub('rooms')} /> : null}
+            {sub === 'rooms' ? <Rooms state={state} today={today} idx={idx} open={setModal} /> : null}
+            {sub === 'week' ? <Week state={state} today={today} idx={idx} /> : null}
+            {sub === 'bilan' ? <Bilan state={state} today={today} /> : null}
+          </>
+        ) : null}
+        {tab === 'courses' ? <Courses state={state} /> : null}
+        {tab === 'finances' ? <Finances state={state} today={today} open={setModal} /> : null}
         {tab === 'nous' ? <Together state={state} /> : null}
-        {tab === 'week' ? <Week state={state} today={today} idx={idx} /> : null}
-        {tab === 'bilan' ? <Bilan state={state} today={today} /> : null}
       </main>
 
       {modal ? null : <MedalCeremony state={state} today={today} />}
@@ -155,6 +179,8 @@ export function App() {
       {modal?.kind === 'task' ? <TaskSheet state={state} today={today} idx={idx} id={modal.id} open={setModal} close={close} /> : null}
       {modal?.kind === 'edit' ? <TaskEditor key={modal.id ?? 'new'} state={state} today={today} id={modal.id} roomId={modal.roomId} close={close} /> : null}
       {modal?.kind === 'oneoff' ? <OneOffSheet state={state} today={today} close={close} /> : null}
+      {modal?.kind === 'expense' ? <ExpenseSheet key={modal.id ?? 'new-' + modal.type} state={state} today={today} id={modal.id} type={modal.type} open={setModal} close={close} /> : null}
+      {modal?.kind === 'tags' ? <TagSheet state={state} close={close} /> : null}
       {modal?.kind === 'animal' ? <AnimalSheet key={modal.id ?? 'new'} state={state} today={today} idx={idx} id={modal.id} open={setModal} close={close} /> : null}
       {modal?.kind === 'settings' ? <SettingsSheet state={state} today={today} open={setModal} close={close} /> : null}
     </div>

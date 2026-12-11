@@ -350,8 +350,14 @@ function emptyState(today, people = [{
 		rules: { maxPerDay: null },
 		animals: [],
 		shop: [],
+		catSections: [],
+		catItems: [],
+		shopPrefs: { favCount: 10 },
 		wishes: [],
-		notes: []
+		notes: [],
+		expenses: [],
+		tags: [],
+		finance: { currency: "EUR" }
 	};
 }
 // src/sync/entities.ts
@@ -370,12 +376,20 @@ function fromEntities(m, base) {
 	const swaps = [];
 	const animals = [];
 	const shop = [];
+	const catSections = [];
+	const catItems = [];
+	const expenses = [];
+	const tags = [];
 	const wishes = [];
 	const notes = [];
 	for (const [key, data] of m) if (key.startsWith("absence:")) absences.push(data);
 	else if (key.startsWith("swap:")) swaps.push(data);
 	else if (key.startsWith("animal:")) animals.push(data);
 	else if (key.startsWith("shop:")) shop.push(data);
+	else if (key.startsWith("catsec:")) catSections.push(data);
+	else if (key.startsWith("catitem:")) catItems.push(data);
+	else if (key.startsWith("expense:")) expenses.push(data);
+	else if (key.startsWith("tag:")) tags.push(data);
 	else if (key.startsWith("wish:")) wishes.push(data);
 	else if (key.startsWith("note:")) notes.push(data);
 	else if (key.startsWith("person:")) people.push(data);
@@ -406,6 +420,12 @@ function fromEntities(m, base) {
 		rules: m.get("rules") ?? base.rules ?? { maxPerDay: null },
 		animals: animals.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1)),
 		shop: shop.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
+		catSections: catSections.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)),
+		catItems: catItems.sort((a, b) => a.name.localeCompare(b.name, "fr")),
+		shopPrefs: m.get("shopprefs") ?? base.shopPrefs ?? { favCount: 10 },
+		expenses: expenses.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.at - b.at),
+		tags: tags.sort((a, b) => a.name.localeCompare(b.name, "fr")),
+		finance: m.get("finance") ?? base.finance ?? { currency: "EUR" },
 		wishes: wishes.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
 		notes: notes.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
 	};

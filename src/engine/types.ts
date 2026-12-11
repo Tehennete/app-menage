@@ -64,6 +64,33 @@ export interface ShopItem {
   doneBy?: PersonId | null;
   /** Rangé hors du panier (gardé pour les articles habituels). */
   cleared?: boolean;
+  /** L'article du catalogue correspondant. */
+  cat?: string;
+}
+
+/** Une section du catalogue de courses (« Alimentation »), ou une sous-section (« Fruits »). */
+export interface CatSection {
+  id: string;
+  name: string;
+  /** null pour une section, l'id de la section pour une sous-section. */
+  parent: string | null;
+  order: number;
+}
+
+/** Un article du catalogue (« Bananes »). */
+export interface CatItem {
+  id: string;
+  name: string;
+  /** La sous-section (ou la section) où il est rangé. */
+  section: string;
+  /** Combien de fois il a été mis sur la liste : sert pour les favoris. */
+  uses: number;
+  lastAt?: number;
+}
+
+export interface ShopPrefs {
+  /** Nombre d'articles dans les favoris du catalogue. */
+  favCount: number;
 }
 
 export type WishKind = 'sortie' | 'resto' | 'film' | 'voyage' | 'maison' | 'autre';
@@ -90,6 +117,51 @@ export interface Note {
   readBy: PersonId[];
   /** Un cœur en retour. */
   hearts?: PersonId[];
+}
+
+/* ---------- Finances ---------- */
+
+/** Une étiquette de dépense : un nom, une image (icône en pixels ou petite photo) et une couleur. */
+export interface Tag {
+  id: string;
+  name: string;
+  /** Nom d'une icône en pixels, ou image (data URL). */
+  icon: string;
+  color: string;
+}
+
+export type SplitMode = 'egal' | 'pourcent' | 'montant';
+
+export interface Split {
+  mode: SplitMode;
+  /** Pour qui était la dépense. */
+  people: PersonId[];
+  /** En pourcentage : centièmes de pour cent (10000 = 100 %). En montants : centimes de la devise. */
+  values?: Record<PersonId, number>;
+}
+
+/** Une dépense, ou un remboursement d'une personne à une autre. */
+export interface Expense {
+  id: string;
+  kind: 'depense' | 'remboursement';
+  name: string;
+  date: ISODate;
+  /** En plus petite unité de la devise (centimes). */
+  amount: number;
+  currency: string;
+  /** 1 unité de la devise vaut `rate` unités de la devise du foyer. */
+  rate: number;
+  paidBy: PersonId;
+  tag: string | null;
+  /** Pour un remboursement : la personne remboursée seule. */
+  split: Split;
+  by: PersonId | null;
+  at: number;
+}
+
+export interface FinanceSettings {
+  /** Devise du foyer, dans laquelle les comptes sont faits. */
+  currency: string;
 }
 
 export interface Room {
@@ -212,8 +284,14 @@ export interface AppState {
   rules: Rules;
   animals: Animal[];
   shop: ShopItem[];
+  catSections: CatSection[];
+  catItems: CatItem[];
+  shopPrefs: ShopPrefs;
   wishes: Wish[];
   notes: Note[];
+  expenses: Expense[];
+  tags: Tag[];
+  finance: FinanceSettings;
 }
 
 /** Règles générales de répartition. */

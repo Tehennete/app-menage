@@ -1,0 +1,256 @@
+/*
+ * Catalogue de courses : sections (Alimentation), sous-sections (Fruits) et articles (Bananes).
+ * Tout article saisi dans la liste y est enregistré, pour l'ajouter ensuite d'un toucher.
+ */
+import type { AppState, CatItem, CatSection, PersonId, ShopItem } from './types';
+import { uid } from './actions';
+import { guessAisle, parseItem } from './together';
+
+/* ---------- Catalogue de départ ---------- */
+
+type Seed = [id: string, name: string, items: string[]];
+const SEED: [id: string, name: string, subs: Seed[]][] = [
+  ['alim', 'Alimentation', [
+    ['fruits', 'Fruits', ['Bananes', 'Pommes', 'Poires', 'Oranges', 'Clémentines', 'Citrons', 'Fraises', 'Raisin', 'Kiwis', 'Avocats', 'Mangue', 'Ananas']],
+    ['legumes', 'Légumes', ['Tomates', 'Salade', 'Carottes', 'Courgettes', 'Poivrons', 'Oignons', 'Ail', 'Échalotes', 'Pommes de terre', 'Champignons', 'Brocoli', 'Concombre', 'Épinards', 'Herbes fraîches']],
+    ['cremerie', 'Crèmerie et œufs', ['Lait', "Lait d'avoine", 'Beurre', 'Crème fraîche', 'Yaourts', 'Fromage râpé', 'Emmental', 'Mozzarella', 'Feta', 'Œufs']],
+    ['viandes', 'Viandes et poissons', ['Poulet', 'Steak haché', 'Jambon', 'Lardons', 'Saucisses', 'Saumon', 'Crevettes', 'Tofu']],
+    ['boulangerie', 'Boulangerie', ['Pain', 'Baguette', 'Pain de mie', 'Croissants', 'Brioche']],
+    ['sale', 'Épicerie salée', ['Pâtes', 'Riz', 'Semoule', 'Farine', 'Lentilles', 'Pois chiches', 'Tomates en boîte', 'Sauce tomate', "Huile d'olive", 'Vinaigre', 'Moutarde', 'Ketchup', 'Mayonnaise', 'Sel', 'Poivre', 'Épices', 'Bouillon', 'Thon en boîte', 'Chips']],
+    ['sucre', 'Épicerie sucrée', ['Sucre', 'Chocolat', 'Biscuits', 'Confiture', 'Miel', 'Céréales', 'Compote']],
+    ['boissons', 'Boissons', ['Eau', "Jus d'orange", 'Café', 'Thé', 'Tisane', 'Sirop', 'Bière', 'Vin', 'Soda']],
+    ['surgeles', 'Surgelés', ['Légumes surgelés', 'Pizza surgelée', 'Glace', 'Frites', 'Poisson pané']],
+  ]],
+  ['hyg', 'Hygiène et beauté', [
+    ['bain', 'Salle de bain', ['Gel douche', 'Shampooing', 'Après-shampooing', 'Savon', 'Déodorant', 'Dentifrice', 'Brosses à dents', 'Coton-tiges', 'Cotons']],
+    ['soins', 'Papier et soins', ['Papier toilette', 'Mouchoirs', 'Rasoirs', 'Crème hydratante', 'Protections hygiéniques', 'Pansements']],
+  ]],
+  ['maison', 'Maison et entretien', [
+    ['entretien', 'Entretien', ['Liquide vaisselle', 'Pastilles lave-vaisselle', 'Lessive', 'Adoucissant', 'Éponges', 'Nettoyant multi-usage', 'Vinaigre blanc', 'Bicarbonate', 'Javel', 'Sacs poubelle', 'Gants de ménage']],
+    ['cuisine', 'Cuisine', ['Essuie-tout', 'Papier aluminium', 'Film alimentaire', 'Papier cuisson', 'Sacs congélation']],
+  ]],
+  ['elec', 'Électroménager et bricolage', [
+    ['entretien', 'Entretien', ['Piles', 'Batteries', 'Ampoules', 'Détartrant', 'Filtre à eau', 'Sacs aspirateur']],
+    ['bricolage', 'Bricolage', ['Scotch', 'Colle', 'Vis et chevilles', 'Rallonge']],
+  ]],
+  ['animaux', 'Animaux', [
+    ['chats', 'Chats', ['Croquettes', 'Pâtée', 'Litière', 'Friandises', 'Vermifuge']],
+    ['chiens', 'Chiens', ['Croquettes chien', 'Friandises chien', 'Sacs à crottes']],
+  ]],
+  ['divers', 'Divers', [['autre', 'Autre', []]]],
+];
+
+export const OTHER_SECTION = 'cs-divers-autre';
+
+/** Le catalogue de départ, avec des identifiants fixes : deux appareils qui le créent en même temps tombent d'accord. */
+export function defaultCatalog(): { sections: CatSection[]; items: CatItem[] } {
+  const sections: CatSection[] = [];
+  const items: CatItem[] = [];
+  SEED.forEach(([sid, sname, subs], i) => {
+    sections.push({ id: 'cs-' + sid, name: sname, parent: null, order: i });
+    subs.forEach(([bid, bname, names], j) => {
+      const id = `cs-${sid}-${bid}`;
+      sections.push({ id, name: bname, parent: 'cs-' + sid, order: j });
+      for (const n of names) items.push({ id: 'ci-' + slug(sid + '-' + n), name: n, section: id, uses: 0 });
+    });
+  });
+  return { sections, items };
+}
+
+/* ---------- Noms ---------- */
+
+const slug = (s: string) =>
+  s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/œ/g, 'oe').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+/** Pour comparer deux noms : sans accents ni majuscules, au singulier. */
+export const normName = (s: string) =>
+  slug(s)
+    .split('-')
+    .map((w) => (w.length > 3 ? w.replace(/(s|x)$/, '') : w))
+    .join(' ');
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/* ---------- Rangement ---------- */
+
+/** D'où vient l'ancienne étiquette de rayon (avant le catalogue). */
+const AISLE_TO_SECTION: Record<string, string> = {
+  fruits: 'cs-alim-fruits', frais: 'cs-alim-cremerie', epicerie: 'cs-alim-sale', surgeles: 'cs-alim-surgeles', boissons: 'cs-alim-boissons',
+  hygiene: 'cs-hyg-bain', maison: 'cs-maison-entretien', animaux: 'cs-animaux-chats', autre: OTHER_SECTION,
+};
+
+const LEGUMES = /tomate|salade|carotte|courgette|aubergine|poivron|oignon|\bail\b|échalote|echalote|pomme de terre|patate|champignon|brocoli|chou|épinard|epinard|concombre|herbe|persil|basilic|coriandre|menthe|légume|legume|poireau|navet|radis|haricot vert|petits? pois/i;
+const SUCRE = /sucre|chocolat|biscuit|confiture|miel|céréale|cereale|compote|gâteau|gateau|bonbon|nutella|pâte à tartiner/i;
+const VIANDE = /poulet|viande|steak|boeuf|bœuf|porc|jambon|saucisse|lardon|poisson|saumon|cabillaud|crevette|dinde|canard|tofu|chorizo/i;
+const BOULANGERIE = /pain|baguette|croissant|brioche|biscotte/i;
+const ELEC = /pile|batterie|ampoule|chargeur|câble|cable|rallonge|détartrant|detartrant|filtre|sac aspirateur|scotch|colle|vis\b|clou/i;
+const SOINS = /papier toilette|\bpq\b|mouchoir|rasoir|crème main|creme main|pansement|protection|tampon|serviette hygi/i;
+
+/** La sous-section la plus probable pour un nouvel article. */
+export function guessSection(state: AppState, name: string): string {
+  const has = (id: string) => state.catSections.some((s) => s.id === id);
+  const pick = (id: string) => (has(id) ? id : OTHER_SECTION);
+  if (ELEC.test(name)) return pick('cs-elec-entretien');
+  if (SOINS.test(name)) return pick('cs-hyg-soins');
+  if (/chien/i.test(name)) return pick('cs-animaux-chiens');
+  const aisle = guessAisle(name);
+  if (aisle === 'fruits') return pick(LEGUMES.test(name) ? 'cs-alim-legumes' : 'cs-alim-fruits');
+  if (aisle === 'frais') return pick(VIANDE.test(name) ? 'cs-alim-viandes' : 'cs-alim-cremerie');
+  if (aisle === 'epicerie') return pick(BOULANGERIE.test(name) ? 'cs-alim-boulangerie' : SUCRE.test(name) ? 'cs-alim-sucre' : 'cs-alim-sale');
+  if (VIANDE.test(name)) return pick('cs-alim-viandes');
+  return pick(AISLE_TO_SECTION[aisle] ?? OTHER_SECTION);
+}
+
+export const findItem = (state: AppState, name: string): CatItem | undefined => {
+  const n = normName(name);
+  return state.catItems.find((i) => normName(i.name) === n);
+};
+
+/** Le chemin d'un article : ['Alimentation', 'Fruits']. */
+export function sectionPath(state: AppState, sectionId: string): CatSection[] {
+  const s = state.catSections.find((x) => x.id === sectionId);
+  if (!s) return [];
+  const p = s.parent ? state.catSections.find((x) => x.id === s.parent) : undefined;
+  return p ? [p, s] : [s];
+}
+
+/* ---------- Mise en place et reprise de l'ancienne liste ---------- */
+
+/** Crée le catalogue de départ s'il n'existe pas, et relie au catalogue les articles de la liste qui ne le sont pas. */
+export function ensureCatalog(state: AppState): AppState {
+  let s = state;
+  if (!s.catSections.length) {
+    const d = defaultCatalog();
+    s = { ...s, catSections: d.sections, catItems: [...d.items, ...s.catItems.filter((i) => !d.items.some((x) => x.id === i.id))] };
+  }
+  if (!s.shop.some((x) => !x.cat)) return s;
+  let items = s.catItems;
+  const shop = s.shop.map((x) => {
+    if (x.cat) return x;
+    let item = items.find((i) => normName(i.name) === normName(x.name));
+    if (!item) {
+      item = { id: 'ci-' + uid(), name: x.name, section: AISLE_TO_SECTION[x.aisle] ?? guessSection(s, x.name), uses: 0 };
+      items = [...items, item];
+    }
+    if (x.doneAt) item = { ...item, uses: item.uses + 1, lastAt: Math.max(item.lastAt ?? 0, x.doneAt) };
+    const id = item.id;
+    items = items.map((i) => (i.id === id ? item! : i));
+    return { ...x, cat: id };
+  });
+  return { ...s, shop, catItems: items };
+}
+
+/* ---------- La liste ---------- */
+
+const openOf = (state: AppState, itemId: string): ShopItem | undefined => state.shop.find((x) => x.cat === itemId && !x.doneAt);
+
+export const isOnList = (state: AppState, itemId: string): boolean => !!openOf(state, itemId);
+
+const bump = (items: CatItem[], id: string, now: number) => items.map((i) => (i.id === id ? { ...i, uses: i.uses + 1, lastAt: now } : i));
+
+/** Met un article du catalogue sur la liste (rien ne change s'il y est déjà, sauf la quantité). */
+export function addFromCatalog(state: AppState, itemId: string, by: PersonId | null, now: number, qty?: string): AppState {
+  const item = state.catItems.find((i) => i.id === itemId);
+  if (!item) return state;
+  const open = openOf(state, itemId);
+  if (open) return qty && qty !== open.qty ? { ...state, shop: state.shop.map((x) => (x === open ? { ...x, qty } : x)) } : state;
+  const entry: ShopItem = { id: uid(), name: item.name, qty, aisle: 'autre', by, at: now, cat: item.id };
+  return { ...state, shop: [...state.shop, entry], catItems: bump(state.catItems, item.id, now) };
+}
+
+/** Retire de la liste un article du catalogue. */
+export function removeFromList(state: AppState, itemId: string): AppState {
+  if (!isOnList(state, itemId)) return state;
+  return {
+    ...state,
+    shop: state.shop.filter((x) => !(x.cat === itemId && !x.doneAt)),
+    // Ajouté puis retiré : ça ne compte pas pour les favoris
+    catItems: state.catItems.map((i) => (i.id === itemId ? { ...i, uses: Math.max(0, i.uses - 1) } : i)),
+  };
+}
+
+/**
+ * Ajoute ce qui est tapé (« lait, 2 baguettes ») : chaque article est retrouvé dans le catalogue,
+ * ou y est enregistré dans la sous-section la plus probable.
+ */
+export function addTyped(state: AppState, text: string, by: PersonId | null, now: number, section?: string): AppState {
+  let s = ensureCatalog(state);
+  const parts = text.split(/[\n,;]+/).map((p) => p.trim()).filter(Boolean);
+  parts.forEach((p, i) => {
+    const { name, qty } = parseItem(p);
+    let item = findItem(s, name);
+    if (!item) {
+      item = { id: 'ci-' + uid(), name: capital(name), section: section ?? guessSection(s, name), uses: 0 };
+      s = { ...s, catItems: [...s.catItems, item] };
+    }
+    s = addFromCatalog(s, item.id, by, now + i, qty);
+  });
+  return s;
+}
+
+/** Les favoris : les articles les plus souvent mis sur la liste. */
+export function favorites(state: AppState, count = state.shopPrefs?.favCount ?? 10): CatItem[] {
+  return state.catItems
+    .filter((i) => i.uses > 0)
+    .sort((a, b) => b.uses - a.uses || (b.lastAt ?? 0) - (a.lastAt ?? 0) || a.name.localeCompare(b.name, 'fr'))
+    .slice(0, count);
+}
+
+/** Suggestions pendant la saisie. */
+export function suggest(state: AppState, text: string, max = 6): CatItem[] {
+  const q = normName(text.split(/[,;\n]/).pop() ?? '');
+  if (q.length < 2) return [];
+  return state.catItems
+    .filter((i) => normName(i.name).includes(q) && !isOnList(state, i.id))
+    .sort((a, b) => Number(normName(b.name).startsWith(q)) - Number(normName(a.name).startsWith(q)) || b.uses - a.uses || a.name.localeCompare(b.name, 'fr'))
+    .slice(0, max);
+}
+
+export const setFavCount = (state: AppState, favCount: number): AppState => ({ ...state, shopPrefs: { ...state.shopPrefs, favCount } });
+
+/* ---------- Modifier le catalogue ---------- */
+
+export function addSection(state: AppState, name: string, parent: string | null, id = 'cs-' + uid()): AppState {
+  const n = name.trim();
+  if (!n) return state;
+  const order = Math.max(-1, ...state.catSections.filter((s) => s.parent === parent).map((s) => s.order)) + 1;
+  return { ...state, catSections: [...state.catSections, { id, name: capital(n), parent, order }] };
+}
+
+export function renameSection(state: AppState, id: string, name: string): AppState {
+  const n = name.trim();
+  return n ? { ...state, catSections: state.catSections.map((s) => (s.id === id ? { ...s, name: n } : s)) } : state;
+}
+
+/** Supprime une section ou une sous-section : ses articles vont dans « Divers > Autre ». */
+export function deleteSection(state: AppState, id: string): AppState {
+  if (id === OTHER_SECTION || id === 'cs-divers') return state;
+  const gone = new Set([id, ...state.catSections.filter((s) => s.parent === id).map((s) => s.id)]);
+  let s = state;
+  if (!s.catSections.some((x) => x.id === OTHER_SECTION)) s = addSection(addSection(s, 'Divers', null, 'cs-divers'), 'Autre', 'cs-divers', OTHER_SECTION);
+  return {
+    ...s,
+    catSections: s.catSections.filter((x) => !gone.has(x.id)),
+    catItems: s.catItems.map((i) => (gone.has(i.section) ? { ...i, section: OTHER_SECTION } : i)),
+  };
+}
+
+export function addCatalogItem(state: AppState, name: string, section: string): AppState {
+  const n = name.trim();
+  if (!n || findItem(state, n)) return state;
+  return { ...state, catItems: [...state.catItems, { id: 'ci-' + uid(), name: capital(n), section, uses: 0 }] };
+}
+
+export function updateCatalogItem(state: AppState, id: string, patch: Partial<Pick<CatItem, 'name' | 'section'>>): AppState {
+  const name = patch.name?.trim();
+  return {
+    ...state,
+    catItems: state.catItems.map((i) => (i.id === id ? { ...i, ...patch, name: name || i.name } : i)),
+    // La liste suit le nouveau nom
+    shop: name ? state.shop.map((x) => (x.cat === id ? { ...x, name } : x)) : state.shop,
+  };
+}
+
+export function deleteCatalogItem(state: AppState, id: string): AppState {
+  return { ...state, catItems: state.catItems.filter((i) => i.id !== id), shop: state.shop.filter((x) => !(x.cat === id && !x.doneAt)) };
+}

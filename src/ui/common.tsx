@@ -17,7 +17,9 @@ export type Modal =
   | { kind: 'oneoff' }
   | { kind: 'settings' }
   | { kind: 'newHome' }
-  | { kind: 'animal'; id: string | null };
+  | { kind: 'animal'; id: string | null }
+  | { kind: 'expense'; id: string | null; type: 'depense' | 'remboursement' }
+  | { kind: 'tags' };
 
 export function Bar({ pct, color, height = 12, paw = false }: { pct: number; color: string; height?: number; paw?: boolean }) {
   const w = Math.max(0, Math.min(100, pct));

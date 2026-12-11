@@ -1,0 +1,451 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { AppState, Expense, ISODate, PersonId, SplitMode, Tag } from '../engine/types';
+import {
+  CURRENCIES, balances, decimalsOf, deleteExpense, deleteTag, ensureTags, evenValues, formatMoney, homeAmount, moneyInput, monthByTag,
+  myShare, parseMoney, recordTransfer, redistribute, saveExpense, saveTag, setHomeCurrency, settle, splitGap,
+} from '../engine/finance';
+import { formatShort } from '../engine/dates';
+import { uid } from '../engine/actions';
+import { fetchRate } from '../notify/rates';
+import { update } from '../store';
+import { useMe } from '../sync/manager';
+import { Avatar, Field, type Modal, Sheet, peopleOf, personOf } from './common';
+import { BlinkCat, Icon, TagIcon } from './sprites';
+import { TAG_COLORS, TAG_ICON_IDS } from './tagIcons';
+import { PhotoPicker } from './Sheets';
+
+const monthLabel = (m: string) => new Date(m + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+const shiftMonth = (m: string, by: number) => {
+  const [y, mo] = m.split('-').map(Number);
+  const d = new Date(y, mo - 1 + by, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+const tagOf = (state: AppState, id: string | null): Tag | undefined => (id ? state.tags.find((t) => t.id === id) : undefined);
+
+/* ---------- L'écran Finances ---------- */
+
+export function Finances({ state, today, open }: { state: AppState; today: ISODate; open: (m: Modal) => void }) {
+  const me = useMe();
+  const [month, setMonth] = useState(today.slice(0, 7));
+  useEffect(() => {
+    if (!state.tags.length) update(ensureTags);
+  }, [state.tags.length]);
+  const home = state.finance.currency;
+  const people = peopleOf(state);
+  const bal = useMemo(() => balances(state), [state]);
+  const plan = useMemo(() => settle(bal), [bal]);
+  const list = state.expenses.filter((e) => e.date.startsWith(month)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.at - a.at));
+  const byTag = monthByTag(state, month);
+  const monthTotal = byTag.reduce((a, t) => a + t.total, 0);
+  const tagMax = Math.max(1, ...byTag.map((t) => t.total));
+  const solo = people.length === 1;
+
+  return (
+    <div className="screen">
+      <header className="head">
+        <div className="head-text">
+          <span className="sub">{state.home.name}</span>
+          <h1>Finances</h1>
+        </div>
+        <BlinkCat fur="noir" mood="ok" size={40} />
+      </header>
+
+      {!solo ? (
+        <section className="card col">
+          <h2 className="light">Les comptes</h2>
+          {people.map((p) => {
+            const v = bal[p.id] ?? 0;
+            return (
+              <div key={p.id} className="spread balance">
+                <span className="with-icon"><Avatar person={p} size={26} /> <span className="px">{p.name}</span></span>
+                <span className={'px money ' + (v > 0 ? 'plus' : v < 0 ? 'minus' : '')}>
+                  {v > 0 ? `on lui doit ${formatMoney(v, home)}` : v < 0 ? `doit ${formatMoney(-v, home)}` : 'à jour'}
+                </span>
+              </div>
+            );
+          })}
+          {plan.length ? (
+            <div className="col tight settle">
+              <span className="sub">Pour remettre les comptes à zéro :</span>
+              {plan.map((t) => (
+                <div key={t.from + t.to} className="spread">
+                  <span>{personOf(state, t.from).name} rembourse <b>{formatMoney(t.amount, home)}</b> à {personOf(state, t.to).name}</span>
+                  <button type="button" className="btn small" onClick={() => update((s) => recordTransfer(s, t, today, me, Date.now()))}>C'est fait</button>
+                </div>
+              ))}
+            </div>
+          ) : state.expenses.length ? (
+            <span className="sub">Les comptes sont équilibrés.</span>
+          ) : null}
+        </section>
+      ) : null}
+
+      <div className={solo ? 'col' : 'grid2'}>
+        <button type="button" className="btn primary" onClick={() => open({ kind: 'expense', id: null, type: 'depense' })}>+ Dépense</button>
+        {!solo ? <button type="button" className="btn" onClick={() => open({ kind: 'expense', id: null, type: 'remboursement' })}>+ Remboursement</button> : null}
+      </div>
+
+      <div className="monthnav">
+        <button type="button" className="iconbtn small" aria-label="Mois précédent" onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
+        <span className="px monthname">{monthLabel(month)}</span>
+        <button type="button" className="iconbtn small" aria-label="Mois suivant" disabled={month >= today.slice(0, 7)} onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
+      </div>
+
+      {byTag.length ? (
+        <section className="card col">
+          <div className="spread">
+            <h2 className="light">Dépenses du mois</h2>
+            <span className="px money">{formatMoney(monthTotal, home)}</span>
+          </div>
+          {byTag.map(({ tag, total }) => {
+            const t = tagOf(state, tag);
+            return (
+              <div key={tag ?? 'none'} className="hbar">
+                <span className="hbar-name with-icon">{t ? <TagIcon icon={t.icon} color={t.color} size={16} /> : null}{t?.name ?? 'Sans étiquette'}</span>
+                <span className="hbar-track"><span className="hbar-fill" style={{ width: `${Math.max(2, (total / tagMax) * 100)}%`, background: t?.color ?? 'var(--muted)' }} /></span>
+                <span className="px hbar-val">{formatMoney(total, home)}</span>
+              </div>
+            );
+          })}
+        </section>
+      ) : null}
+
+      {list.length ? (
+        <div className="col tight">
+          {list.map((e) => {
+            const t = tagOf(state, e.tag);
+            const total = homeAmount(e, home);
+            const mine = me ? myShare(state, e, me) : 0;
+            return (
+              <button key={e.id} type="button" className="row exprow" onClick={() => open({ kind: 'expense', id: e.id, type: e.kind })}>
+                <span className="exp-icon">{e.kind === 'remboursement' ? <Icon name="loop" size={18} /> : t ? <TagIcon icon={t.icon} color={t.color} size={22} label={t.name} /> : <Icon name="coin" size={18} />}</span>
+                <span className="row-main">
+                  <span className="px row-name">{e.kind === 'remboursement' ? `${personOf(state, e.paidBy).name} → ${personOf(state, e.split.people[0]).name}` : e.name}</span>
+                  <span className="sub">
+                    {formatShort(e.date)}
+                    {!solo && e.kind === 'depense' ? ` · payé par ${personOf(state, e.paidBy).name}` : ''}
+                    {e.kind === 'remboursement' && e.name !== 'Remboursement' ? ` · ${e.name}` : ''}
+                  </span>
+                </span>
+                <span className="col tight right">
+                  <span className="px money">{formatMoney(e.currency === home ? e.amount : total, home)}</span>
+                  {e.currency !== home ? <span className="sub">{formatMoney(e.amount, e.currency)}</span> : null}
+                  {!solo && me && e.kind === 'depense' && mine !== total ? <span className="sub">{mine ? `ta part ${formatMoney(mine, home)}` : 'pas pour toi'}</span> : null}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="empty">
+          <BlinkCat fur="gris" mood="sleep" size={56} />
+          <span className="sub">Aucune dépense en {monthLabel(month)}.</span>
+        </div>
+      )}
+
+      <section className="card col">
+        <h2 className="light">Réglages</h2>
+        <Field label="Devise du foyer" hint="Les comptes sont faits dans cette devise. Une dépense dans une autre devise est convertie au taux du jour.">
+          <select className="input" aria-label="Devise du foyer" value={home} onChange={(e) => update((s) => setHomeCurrency(s, e.target.value))}>
+            {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}
+          </select>
+        </Field>
+        <button type="button" className="btn small" onClick={() => open({ kind: 'tags' })}>Gérer les étiquettes</button>
+      </section>
+    </div>
+  );
+}
+
+/* ---------- Saisie d'une dépense ou d'un remboursement ---------- */
+
+export function ExpenseSheet({ state, today, id, type, close }: {
+  state: AppState; today: ISODate; id: string | null; type: Expense['kind']; open?: (m: Modal) => void; close: () => void;
+}) {
+  const me = useMe();
+  const people = peopleOf(state);
+  const home = state.finance.currency;
+  const existing = id ? state.expenses.find((e) => e.id === id) : undefined;
+  const [kind, setKind] = useState<Expense['kind']>(existing?.kind ?? type);
+  const [name, setName] = useState(existing?.name === 'Remboursement' ? '' : existing?.name ?? '');
+  const [currency, setCurrency] = useState(existing?.currency ?? home);
+  const [amountText, setAmountText] = useState(existing ? moneyInput(existing.amount, existing.currency) : '');
+  const [rateText, setRateText] = useState(existing && existing.currency !== home ? String(existing.rate).replace('.', ',') : '');
+  const [rateState, setRateState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const [date, setDate] = useState(existing?.date ?? today);
+  const [tag, setTag] = useState<string | null>(existing?.tag ?? null);
+  const [paidBy, setPaidBy] = useState<PersonId>(existing?.paidBy ?? me ?? people[0].id);
+  const [to, setTo] = useState<PersonId | null>(existing?.kind === 'remboursement' ? existing.split.people[0] : people.find((p) => p.id !== (me ?? people[0].id))?.id ?? null);
+  const [mode, setMode] = useState<SplitMode>(existing?.kind === 'depense' ? existing.split.mode : 'egal');
+  const [who, setWho] = useState<PersonId[]>(existing?.kind === 'depense' ? existing.split.people : people.map((p) => p.id));
+  const [values, setValues] = useState<Record<PersonId, number>>(existing?.split.values ?? {});
+  const [locked, setLocked] = useState<PersonId[]>([]);
+  const [drafts, setDrafts] = useState<Record<PersonId, string>>({});
+  const [confirm, setConfirm] = useState(false);
+  const [newTag, setNewTag] = useState(false);
+  const [firstAmount] = useState(amountText);
+
+  const amount = parseMoney(amountText, currency) ?? 0;
+  const rate = currency === home ? 1 : Number(rateText.replace(',', '.')) || 0;
+  const total = mode === 'pourcent' ? 10000 : amount;
+  const unit = mode === 'pourcent' ? '%' : currency;
+
+  // Le taux de change, cherché tout seul quand la devise ou la date change
+  useEffect(() => {
+    if (currency === home) return;
+    if (existing && existing.currency === currency && existing.date === date && rateText) return;
+    let alive = true;
+    setRateState('loading');
+    fetchRate(currency, home, date, today)
+      .then((r) => alive && (setRateText(String(Math.round(r * 10000) / 10000).replace('.', ',')), setRateState('idle')))
+      .catch(() => alive && setRateState('error'));
+    return () => {
+      alive = false;
+    };
+  }, [currency, home, date]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Valeurs à parts égales quand on passe en pourcentage ou en montants, ou quand le total change
+  const resetValues = (m: SplitMode, list: PersonId[], amt: number) => {
+    setLocked([]);
+    setDrafts({});
+    setValues(m === 'egal' ? {} : evenValues(list, m === 'pourcent' ? 10000 : amt));
+  };
+  useEffect(() => {
+    if (mode === 'montant' && amountText !== firstAmount) resetValues('montant', who, amount);
+  }, [amount]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const togglePerson = (p: PersonId) => {
+    const next = who.includes(p) ? who.filter((x) => x !== p) : people.map((x) => x.id).filter((x) => x === p || who.includes(x));
+    setWho(next);
+    if (mode !== 'egal') resetValues(mode, next, amount);
+  };
+  const setValue = (p: PersonId, text: string) => {
+    setDrafts({ ...drafts, [p]: text });
+    const v = mode === 'pourcent' ? Math.round(Number(text.replace(',', '.')) * 100) : parseMoney(text, currency);
+    if (v === null || Number.isNaN(v)) return;
+    const next = redistribute(who, values, total, locked, p, v);
+    setValues(next);
+    setLocked(locked.includes(p) ? locked : [...locked, p]);
+    // Les autres champs affichent la nouvelle valeur calculée
+    setDrafts(Object.fromEntries(Object.entries({ ...drafts, [p]: text }).filter(([k]) => k === p || locked.includes(k))));
+  };
+  const shown = (p: PersonId) => drafts[p] ?? (mode === 'pourcent' ? String((values[p] ?? 0) / 100).replace('.', ',') : moneyInput(values[p] ?? 0, currency));
+  const gap = kind === 'depense' ? splitGap({ mode, people: who, values }, amount) : 0;
+  const valid = amount > 0 && (currency === home || rate > 0) && (kind === 'remboursement' ? !!to && to !== paidBy : who.length > 0 && gap === 0);
+
+  const save = () => {
+    update((s) =>
+      saveExpense(
+        s,
+        { kind, name, date, amount, currency, rate, paidBy, tag: kind === 'depense' ? tag : null, split: kind === 'remboursement' ? { mode: 'egal', people: [to!] } : { mode, people: who, values: mode === 'egal' ? undefined : values } },
+        me,
+        Date.now(),
+        id ?? undefined,
+      ),
+    );
+    close();
+  };
+
+  return (
+    <Sheet title={existing ? (kind === 'depense' ? 'Modifier la dépense' : 'Modifier le remboursement') : kind === 'depense' ? 'Nouvelle dépense' : 'Nouveau remboursement'} onClose={close}>
+      {people.length > 1 ? (
+        <div className="grid2" role="group" aria-label="Type">
+          <button type="button" className={'pill tab' + (kind === 'depense' ? ' on' : '')} aria-pressed={kind === 'depense'} onClick={() => setKind('depense')}>Dépense</button>
+          <button type="button" className={'pill tab' + (kind === 'remboursement' ? ' on' : '')} aria-pressed={kind === 'remboursement'} onClick={() => setKind('remboursement')}>Remboursement</button>
+        </div>
+      ) : null}
+
+      <Field label={kind === 'depense' ? 'Nom de la dépense' : 'Note (facultatif)'}>
+        <input className="input" aria-label="Nom de la dépense" placeholder={kind === 'depense' ? 'Courses Carrefour, loyer, ciné...' : 'Par exemple : virement'} value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
+
+      <Field label="Montant">
+        <div className="addbar">
+          <input className="input grow money-input" inputMode="decimal" aria-label="Montant" placeholder="0,00" value={amountText} onChange={(e) => setAmountText(e.target.value)} />
+          <select className="input small currency" aria-label="Devise" value={currency} onChange={(e) => { setCurrency(e.target.value); setAmountText(amountText); }}>
+            {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}
+          </select>
+        </div>
+      </Field>
+      {currency !== home ? (
+        <div className="card col tight">
+          <div className="addbar">
+            <span className="sub nowrap">1 {currency} =</span>
+            <input className="input small grow" inputMode="decimal" aria-label="Taux de change" value={rateText} onChange={(e) => setRateText(e.target.value)} />
+            <span className="sub nowrap">{home}</span>
+          </div>
+          <span className="hint">
+            {rateState === 'loading' ? 'Recherche du taux du jour...' : rateState === 'error' ? 'Taux introuvable (hors connexion ?) : saisissez-le à la main.' : `Taux de la Banque centrale européenne du ${formatShort(date)}, modifiable.`}
+            {amount && rate ? ` Soit ${formatMoney(Math.round((amount / 10 ** decimalsOf(currency)) * rate * 10 ** decimalsOf(home)), home)}.` : ''}
+          </span>
+        </div>
+      ) : null}
+
+      <Field label="Date">
+        <input className="input" type="date" aria-label="Date" value={date} max={today} onChange={(e) => e.target.value && setDate(e.target.value)} />
+      </Field>
+
+      {kind === 'depense' ? (
+        <Field label="Étiquette">
+          <div className="taggrid" role="group" aria-label="Étiquette">
+            {state.tags.map((t) => (
+              <button key={t.id} type="button" className={'tagbtn' + (tag === t.id ? ' on' : '')} aria-pressed={tag === t.id} onClick={() => setTag(tag === t.id ? null : t.id)}>
+                <TagIcon icon={t.icon} color={t.color} size={22} />
+                <span>{t.name}</span>
+              </button>
+            ))}
+            <button type="button" className="tagbtn add" aria-expanded={newTag} onClick={() => setNewTag(!newTag)}><span className="px">+</span><span>Créer</span></button>
+          </div>
+          {newTag ? <TagEditor done={(created) => { setNewTag(false); if (created) setTag(created); }} /> : null}
+        </Field>
+      ) : null}
+
+      {people.length > 1 ? (
+        <Field label={kind === 'depense' ? 'Payé par' : 'De'}>
+          <div className="choice" role="group" aria-label="Payé par">
+            {people.map((p) => (
+              <button key={p.id} type="button" className={'pill with-icon' + (paidBy === p.id ? ' on' : '')} aria-pressed={paidBy === p.id} onClick={() => { setPaidBy(p.id); if (to === p.id) setTo(people.find((x) => x.id !== p.id)?.id ?? null); }}>
+                <Avatar person={p} size={20} />{p.name}
+              </button>
+            ))}
+          </div>
+        </Field>
+      ) : null}
+
+      {kind === 'remboursement' ? (
+        <Field label="À">
+          <div className="choice" role="group" aria-label="Remboursé à">
+            {people.filter((p) => p.id !== paidBy).map((p) => (
+              <button key={p.id} type="button" className={'pill with-icon' + (to === p.id ? ' on' : '')} aria-pressed={to === p.id} onClick={() => setTo(p.id)}>
+                <Avatar person={p} size={20} />{p.name}
+              </button>
+            ))}
+          </div>
+        </Field>
+      ) : people.length > 1 ? (
+        <Field label="Division">
+          <div className="grid3" role="group" aria-label="Mode de division">
+            {([['egal', 'Égal'], ['pourcent', 'Parts (%)'], ['montant', 'Montants']] as [SplitMode, string][]).map(([m, l]) => (
+              <button key={m} type="button" className={'pill tab' + (mode === m ? ' on' : '')} aria-pressed={mode === m} onClick={() => { setMode(m); resetValues(m, who, amount); }}>{l}</button>
+            ))}
+          </div>
+          <div className="col tight splitlist">
+            {people.map((p) => {
+              const on = who.includes(p.id);
+              const shareEven = on && mode === 'egal' && amount ? formatMoney(Math.round(amount / who.length), currency) : '';
+              return (
+                <div key={p.id} className={'splitrow' + (on ? '' : ' off')}>
+                  <label className="checkline grow">
+                    <input type="checkbox" checked={on} onChange={() => togglePerson(p.id)} aria-label={'Pour ' + p.name} />
+                    <Avatar person={p} size={22} />
+                    <span>{p.name}</span>
+                  </label>
+                  {on && mode !== 'egal' ? (
+                    <span className="splitval">
+                      <input className={'input small' + (locked.includes(p.id) ? ' locked' : '')} inputMode="decimal" aria-label={`Part de ${p.name}`} value={shown(p.id)} onChange={(e) => setValue(p.id, e.target.value)} />
+                      <span className="sub">{unit === '%' ? '%' : ''}</span>
+                    </span>
+                  ) : (
+                    <span className="sub">{shareEven ? `${who.length > 1 ? '≈ ' : ''}${shareEven}` : ''}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {mode !== 'egal' ? (
+            <span className={'hint' + (gap ? ' warnline' : '')}>
+              {gap === 0
+                ? 'Le compte est bon. Changez une part : celles que vous n’avez pas touchées se mettent à jour.'
+                : gap > 0
+                  ? `Il reste ${mode === 'pourcent' ? (gap / 100).toLocaleString('fr-FR') + ' %' : formatMoney(gap, currency)} à répartir.`
+                  : `C'est ${mode === 'pourcent' ? (-gap / 100).toLocaleString('fr-FR') + ' %' : formatMoney(-gap, currency)} de trop.`}
+              {locked.length ? <button type="button" className="linkbtn" onClick={() => resetValues(mode, who, amount)}> Remettre à parts égales</button> : null}
+            </span>
+          ) : null}
+        </Field>
+      ) : null}
+
+      <button type="button" className="btn primary" disabled={!valid} onClick={save}>{existing ? 'Enregistrer' : 'Ajouter'}</button>
+      {existing ? (
+        confirm ? (
+          <div className="confirm-row">
+            <span className="sub grow">Supprimer pour tout le monde ?</span>
+            <button type="button" className="btn small danger" onClick={() => { update((s) => deleteExpense(s, existing.id)); close(); }}>Supprimer</button>
+            <button type="button" className="btn small" onClick={() => setConfirm(false)}>Annuler</button>
+          </div>
+        ) : (
+          <button type="button" className="linkbtn" onClick={() => setConfirm(true)}>Supprimer</button>
+        )
+      ) : null}
+    </Sheet>
+  );
+}
+
+/* ---------- Étiquettes ---------- */
+
+export function TagSheet({ state, close }: { state: AppState; close: () => void }) {
+  const [editing, setEditing] = useState<string | 'new' | null>(null);
+  return (
+    <Sheet title="Étiquettes" onClose={close}>
+      <span className="hint">Chaque étiquette a une image : une icône en pixels de la couleur choisie, ou une petite photo.</span>
+      {editing === 'new' ? <TagEditor done={() => setEditing(null)} /> : <button type="button" className="btn primary" onClick={() => setEditing('new')}>+ Nouvelle étiquette</button>}
+      <div className="col tight">
+        {state.tags.map((t) =>
+          editing === t.id ? (
+            <TagEditor key={t.id} tag={t} done={() => setEditing(null)} />
+          ) : (
+            <button key={t.id} type="button" className="row tagrow" onClick={() => setEditing(t.id)}>
+              <TagIcon icon={t.icon} color={t.color} size={24} />
+              <span className="px grow">{t.name}</span>
+              <span className="sub">{state.expenses.filter((e) => e.tag === t.id).length || ''}</span>
+            </button>
+          ),
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+function TagEditor({ tag, done }: { tag?: Tag; done: (createdId?: string) => void }) {
+  const [name, setName] = useState(tag?.name ?? '');
+  const [icon, setIcon] = useState(tag?.icon ?? 'star');
+  const [color, setColor] = useState(tag?.color ?? TAG_COLORS[0]);
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <div className="card col">
+      <div className="addbar">
+        <TagIcon icon={icon} color={color} size={36} />
+        <input className="input grow" aria-label="Nom de l'étiquette" placeholder="Par exemple : Danse" value={name} onChange={(e) => setName(e.target.value)} />
+      </div>
+      <span className="field-label">Image</span>
+      <div className="iconpick" role="group" aria-label="Icône">
+        {TAG_ICON_IDS.map((i) => (
+          <button key={i} type="button" className={'iconopt' + (icon === i ? ' on' : '')} aria-pressed={icon === i} aria-label={i} onClick={() => setIcon(i)}>
+            <TagIcon icon={i} color={color} size={20} />
+          </button>
+        ))}
+      </div>
+      <PhotoPicker photo={icon.startsWith('data:') ? icon : null} onChange={(p) => setIcon(p ?? 'star')} what="l'icône" />
+      <span className="field-label">Couleur</span>
+      <div className="colorpick" role="group" aria-label="Couleur">
+        {TAG_COLORS.map((c) => (
+          <button key={c} type="button" className={'colorbtn' + (color === c ? ' on' : '')} style={{ background: c }} aria-pressed={color === c} aria-label={'Couleur ' + c} onClick={() => setColor(c)} />
+        ))}
+      </div>
+      <div className="grid2">
+        <button type="button" className="btn small primary" disabled={!name.trim()} onClick={() => { const tid = tag?.id ?? 'tag-' + uid(); update((s) => saveTag(s, { id: tid, name, icon, color })); done(tag ? undefined : tid); }}>{tag ? 'Enregistrer' : 'Créer'}</button>
+        <button type="button" className="btn small" onClick={() => done()}>Annuler</button>
+      </div>
+      {tag ? (
+        confirm ? (
+          <div className="confirm-row">
+            <span className="sub grow">Les dépenses gardent leur montant, sans étiquette.</span>
+            <button type="button" className="btn small danger" onClick={() => { update((s) => deleteTag(s, tag.id)); done(); }}>Supprimer</button>
+          </div>
+        ) : (
+          <button type="button" className="linkbtn" onClick={() => setConfirm(true)}>Supprimer l'étiquette</button>
+        )
+      ) : null}
+    </div>
+  );
+}

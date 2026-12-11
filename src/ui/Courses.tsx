@@ -1,0 +1,354 @@
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import type { AppState, CatItem, CatSection, PersonId, ShopItem } from '../engine/types';
+import {
+  OTHER_SECTION, addCatalogItem, addFromCatalog, addSection, addTyped, deleteCatalogItem, deleteSection, ensureCatalog, favorites,
+  isOnList, normName, removeFromList, renameSection, setFavCount, suggest, updateCatalogItem,
+} from '../engine/catalog';
+import { clearBought, inCart, removeShopItem, toggleBought, updateShopItem } from '../engine/together';
+import { update } from '../store';
+import { useMe } from '../sync/manager';
+import { Avatar, peopleOf, personOf } from './common';
+import { BlinkCat, Icon } from './sprites';
+import { playSound } from './sounds';
+
+type Part = 'liste' | 'catalogue';
+const FAV_COUNTS = [5, 10, 20, 30];
+
+const tops = (state: AppState) => state.catSections.filter((s) => s.parent === null).sort((a, b) => a.order - b.order);
+const subsOf = (state: AppState, id: string) => state.catSections.filter((s) => s.parent === id).sort((a, b) => a.order - b.order);
+
+export function Courses({ state }: { state: AppState }) {
+  const me = useMe();
+  const [part, setPart] = useState<Part>('liste');
+  // Le catalogue de départ, et la reprise de l'ancienne liste, la première fois
+  useEffect(() => {
+    if (!state.catSections.length || state.shop.some((x) => !x.cat)) update(ensureCatalog);
+  }, [state.catSections.length, state.shop]);
+  const open = state.shop.filter((x) => !x.doneAt).length;
+
+  return (
+    <div className="screen">
+      <header className="head">
+        <div className="head-text">
+          <span className="sub">{open ? `${open} article${open > 1 ? 's' : ''} à acheter` : 'Rien à acheter'}</span>
+          <h1>Courses</h1>
+        </div>
+        <BlinkCat fur="roux" mood="ok" size={40} />
+      </header>
+      <div className="grid2" role="tablist" aria-label="Courses">
+        <button type="button" role="tab" className={'pill tab' + (part === 'liste' ? ' on' : '')} aria-selected={part === 'liste'} onClick={() => setPart('liste')}>La liste</button>
+        <button type="button" role="tab" className={'pill tab' + (part === 'catalogue' ? ' on' : '')} aria-selected={part === 'catalogue'} onClick={() => setPart('catalogue')}>Catalogue</button>
+      </div>
+      {part === 'liste' ? <ListView state={state} me={me} goCatalog={() => setPart('catalogue')} /> : <CatalogView state={state} me={me} />}
+    </div>
+  );
+}
+
+/* ---------- La liste ---------- */
+
+function ListView({ state, me, goCatalog }: { state: AppState; me: PersonId | null; goCatalog: () => void }) {
+  const [text, setText] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
+  const items = useMemo(() => new Map(state.catItems.map((i) => [i.id, i])), [state.catItems]);
+  const open = state.shop.filter((x) => !x.doneAt);
+  const cart = inCart(state, Date.now());
+  const several = peopleOf(state).length > 1;
+  const hints = suggest(state, text);
+  const add = (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!text.trim()) return;
+    update((s) => addTyped(s, text, me, Date.now()));
+    setText('');
+  };
+
+  // Rangement : section, puis sous-section, dans l'ordre du catalogue
+  const groups = useMemo(() => {
+    const sectionOf = (x: ShopItem) => items.get(x.cat ?? '')?.section ?? OTHER_SECTION;
+    const out: { top: CatSection; subs: { sub: CatSection | null; list: ShopItem[] }[] }[] = [];
+    for (const top of tops(state)) {
+      const subs = [
+        ...subsOf(state, top.id).map((sub) => ({ sub, list: open.filter((x) => sectionOf(x) === sub.id) })),
+        { sub: null, list: open.filter((x) => sectionOf(x) === top.id) },
+      ].filter((g) => g.list.length);
+      if (subs.length) out.push({ top, subs });
+    }
+    const known = new Set(state.catSections.map((s) => s.id));
+    const lost = open.filter((x) => !known.has(sectionOf(x)));
+    if (lost.length) out.push({ top: { id: 'perdu', name: 'Autre', parent: null, order: 99 }, subs: [{ sub: null, list: lost }] });
+    return out;
+  }, [state, items, open]);
+
+  return (
+    <>
+      <form className="col tight" onSubmit={add}>
+        <div className="addbar">
+          <input className="input grow" aria-label="Ajouter des articles" placeholder="Lait, 2 baguettes, croquettes..." value={text} onChange={(e) => setText(e.target.value)} enterKeyHint="done" autoComplete="off" />
+          <button type="submit" className="btn primary small" disabled={!text.trim()}>Ajouter</button>
+        </div>
+        {hints.length ? (
+          <div className="chips" aria-label="Suggestions du catalogue">
+            {hints.map((i) => (
+              <button
+                key={i.id}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  // On remplace le mot en cours par l'article choisi
+                  const before = text.split(/[,;\n]/).slice(0, -1).filter((p) => p.trim());
+                  update((s) => {
+                    let n = addFromCatalog(s, i.id, me, Date.now());
+                    if (before.length) n = addTyped(n, before.join(','), me, Date.now() + 1);
+                    return n;
+                  });
+                  setText('');
+                }}
+              >
+                + {i.name}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </form>
+
+      {groups.length ? (
+        groups.map(({ top, subs }) => (
+          <section key={top.id} className="col tight">
+            <h2 className="section-title">{top.name}</h2>
+            {subs.map(({ sub, list }) => (
+              <div key={sub?.id ?? top.id + '-root'} className="col tight">
+                {sub ? <span className="subsection-title">{sub.name}</span> : null}
+                {list.map((x) =>
+                  editing === x.id ? (
+                    <ListItemEditor key={x.id} item={x} done={() => setEditing(null)} />
+                  ) : (
+                    <div key={x.id} className="row shoprow">
+                      <button type="button" className="checkbtn" aria-label={'Acheté : ' + x.name} onClick={() => { playSound('grelot', false); update((s) => toggleBought(s, x.id, me, Date.now())); }}>
+                        <span className="box" />
+                      </button>
+                      <button type="button" className="row-main" onClick={() => setEditing(x.id)}>
+                        <span className="px row-name">{x.name}{x.qty ? <span className="qty"> {x.qty}</span> : null}</span>
+                      </button>
+                      {several && x.by ? <Avatar person={personOf(state, x.by)} size={22} /> : null}
+                    </div>
+                  ),
+                )}
+              </div>
+            ))}
+          </section>
+        ))
+      ) : (
+        <div className="empty">
+          <BlinkCat fur="gris" mood="sleep" size={56} />
+          <span className="sub">La liste est vide. Tapez ce qui manque, ou piochez dans le catalogue.</span>
+          <button type="button" className="btn small" onClick={goCatalog}>Ouvrir le catalogue</button>
+        </div>
+      )}
+
+      {cart.length ? (
+        <section className="col tight">
+          <div className="spread">
+            <h2 className="section-title">Dans le panier ({cart.length})</h2>
+            <button type="button" className="linkbtn" onClick={() => update(clearBought)}>Vider le panier</button>
+          </div>
+          {cart.map((x) => (
+            <div key={x.id} className="row shoprow bought">
+              <button type="button" className="checkbtn" aria-label={'Remettre sur la liste : ' + x.name} onClick={() => update((s) => toggleBought(s, x.id, me, Date.now()))}>
+                <span className="box on"><Icon name="paw" size={16} /></span>
+              </button>
+              <span className="px row-name done grow">{x.name}{x.qty ? ` ${x.qty}` : ''}</span>
+              {several && x.doneBy ? <Avatar person={personOf(state, x.doneBy)} size={22} /> : null}
+            </div>
+          ))}
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+function ListItemEditor({ item, done }: { item: ShopItem; done: () => void }) {
+  const [qty, setQty] = useState(item.qty ?? '');
+  return (
+    <div className="card col">
+      <span className="px">{item.name}</span>
+      <input className="input" aria-label="Quantité" placeholder="Quantité (2, 1kg, x3...)" value={qty} onChange={(e) => setQty(e.target.value)} />
+      <div className="grid3">
+        <button type="button" className="btn small primary" onClick={() => { update((s) => updateShopItem(s, item.id, { qty: qty.trim() || undefined })); done(); }}>OK</button>
+        <button type="button" className="btn small" onClick={done}>Annuler</button>
+        <button type="button" className="btn small danger" onClick={() => { update((s) => removeShopItem(s, item.id)); done(); }}>Retirer</button>
+      </div>
+      <span className="hint">Pour renommer l'article ou changer son rayon : Catalogue, puis « Modifier ».</span>
+    </div>
+  );
+}
+
+/* ---------- Le catalogue ---------- */
+
+function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
+  const [q, setQ] = useState('');
+  const [edit, setEdit] = useState(false);
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const favs = favorites(state);
+  const query = normName(q);
+  const toggle = (i: CatItem) => {
+    if (isOnList(state, i.id)) update((s) => removeFromList(s, i.id));
+    else {
+      playSound('grelot', false);
+      update((s) => addFromCatalog(s, i.id, me, Date.now()));
+    }
+  };
+  const itemsIn = (sectionId: string) =>
+    state.catItems.filter((i) => i.section === sectionId && (!query || normName(i.name).includes(query))).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const chip = (i: CatItem) => {
+    const on = isOnList(state, i.id);
+    return edit ? (
+      <CatItemChip key={i.id} state={state} item={i} />
+    ) : (
+      <button key={i.id} type="button" className={'catchip' + (on ? ' on' : '')} aria-pressed={on} onClick={() => toggle(i)}>
+        {on ? <Icon name="check" size={10} /> : null}
+        {i.name}
+      </button>
+    );
+  };
+
+  return (
+    <>
+      <div className="addbar">
+        <input className="input grow" type="search" aria-label="Chercher dans le catalogue" placeholder="Chercher un article" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button type="button" className={'btn small' + (edit ? ' primary' : '')} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? 'Terminé' : 'Modifier'}</button>
+      </div>
+      {!edit ? <span className="hint">Touchez un article pour l'ajouter à la liste, touchez-le encore pour l'enlever.</span> : null}
+
+      {!edit && !query ? (
+        <section className="card col">
+          <div className="spread">
+            <h2 className="light">Favoris</h2>
+            <div className="favcount" role="group" aria-label="Nombre de favoris">
+              {FAV_COUNTS.map((n) => (
+                <button key={n} type="button" className={'chip' + (state.shopPrefs.favCount === n ? ' on' : '')} aria-pressed={state.shopPrefs.favCount === n} onClick={() => update((s) => setFavCount(s, n))}>{n}</button>
+              ))}
+            </div>
+          </div>
+          {favs.length ? <div className="catchips">{favs.map(chip)}</div> : <span className="sub">Les articles que vous ajoutez le plus souvent apparaîtront ici.</span>}
+        </section>
+      ) : null}
+
+      {tops(state).map((top) => {
+        const subs = subsOf(state, top.id);
+        const count = subs.reduce((a, s) => a + itemsIn(s.id).length, itemsIn(top.id).length);
+        if (query && !count) return null;
+        const isClosed = closed.has(top.id) && !query;
+        return (
+          <section key={top.id} className="card col catsection">
+            <div className="spread">
+              {edit ? (
+                <SectionTitle state={state} section={top} />
+              ) : (
+                <button type="button" className="sectionbtn" aria-expanded={!isClosed} onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(top.id)) n.delete(top.id); else n.add(top.id); return n; })}>
+                  <span className="px">{top.name}</span>
+                  <span className="sub">{isClosed ? `${count} ›` : '⌄'}</span>
+                </button>
+              )}
+            </div>
+            {!isClosed ? (
+              <>
+                {itemsIn(top.id).length ? <div className="catchips">{itemsIn(top.id).map(chip)}</div> : null}
+                {subs.map((sub) => {
+                  const list = itemsIn(sub.id);
+                  if (query && !list.length) return null;
+                  return (
+                    <div key={sub.id} className="col tight">
+                      {edit ? <SectionTitle state={state} section={sub} small /> : <span className="subsection-title">{sub.name}</span>}
+                      <div className="catchips">
+                        {list.map(chip)}
+                        {edit ? <AddItem section={sub.id} /> : null}
+                      </div>
+                    </div>
+                  );
+                })}
+                {edit ? <AddSection parent={top.id} label="+ Sous-section" /> : null}
+              </>
+            ) : null}
+          </section>
+        );
+      })}
+      {edit ? <AddSection parent={null} label="+ Nouvelle section" /> : null}
+      {query && !state.catItems.some((i) => normName(i.name).includes(query)) ? (
+        <button type="button" className="btn small" onClick={() => { update((s) => addTyped(s, q, me, Date.now())); setQ(''); }}>
+          Ajouter « {q.trim()} » à la liste et au catalogue
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+function SectionTitle({ state, section, small = false }: { state: AppState; section: CatSection; small?: boolean }) {
+  const [name, setName] = useState(section.name);
+  const [confirm, setConfirm] = useState(false);
+  const fixed = section.id === OTHER_SECTION || section.id === 'cs-divers';
+  return (
+    <div className={'section-edit' + (small ? ' small' : '')}>
+      <input className="input small grow" aria-label={small ? 'Nom de la sous-section' : 'Nom de la section'} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() !== section.name && update((s) => renameSection(s, section.id, name))} />
+      {!fixed ? (
+        confirm ? (
+          <>
+            <button type="button" className="btn small danger" onClick={() => update((s) => deleteSection(s, section.id))}>Supprimer</button>
+            <button type="button" className="btn small" onClick={() => setConfirm(false)}>Non</button>
+          </>
+        ) : (
+          <button type="button" className="iconbtn small" aria-label={'Supprimer ' + section.name} title="Ses articles iront dans Divers > Autre" onClick={() => setConfirm(true)}><Icon name="close" size={12} /></button>
+        )
+      ) : null}
+      {confirm ? <span className="hint">{state.catItems.some((i) => i.section === section.id) ? 'Ses articles iront dans Divers > Autre.' : ''}</span> : null}
+    </div>
+  );
+}
+
+function AddSection({ parent, label }: { parent: string | null; label: string }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  if (!open) return <button type="button" className="linkbtn" onClick={() => setOpen(true)}>{label}</button>;
+  return (
+    <form className="addbar" onSubmit={(e) => { e.preventDefault(); update((s) => addSection(s, name, parent)); setName(''); setOpen(false); }}>
+      <input className="input small grow" autoFocus aria-label={parent ? 'Nouvelle sous-section' : 'Nouvelle section'} placeholder={parent ? 'Par exemple : Apéro' : 'Par exemple : Bébé'} value={name} onChange={(e) => setName(e.target.value)} />
+      <button type="submit" className="btn small primary" disabled={!name.trim()}>OK</button>
+    </form>
+  );
+}
+
+function AddItem({ section }: { section: string }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  if (!open) return <button type="button" className="catchip add" onClick={() => setOpen(true)}>+ article</button>;
+  return (
+    <form className="addbar wide" onSubmit={(e) => { e.preventDefault(); update((s) => addCatalogItem(s, name, section)); setName(''); }}>
+      <input className="input small grow" autoFocus aria-label="Nouvel article" placeholder="Nom de l'article" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => !name.trim() && setOpen(false)} />
+      <button type="submit" className="btn small primary" disabled={!name.trim()}>OK</button>
+    </form>
+  );
+}
+
+/** En mode modification, un article se renomme, change de rayon ou se supprime. */
+function CatItemChip({ state, item }: { state: AppState; item: CatItem }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(item.name);
+  const [section, setSection] = useState(item.section);
+  if (!open) return <button type="button" className="catchip editing" onClick={() => setOpen(true)}>{item.name} ✎</button>;
+  return (
+    <div className="card col wide">
+      <input className="input small" aria-label="Nom de l'article" value={name} onChange={(e) => setName(e.target.value)} />
+      <select className="input small" aria-label="Rayon" value={section} onChange={(e) => setSection(e.target.value)}>
+        {tops(state).map((top) => (
+          <optgroup key={top.id} label={top.name}>
+            <option value={top.id}>{top.name}</option>
+            {subsOf(state, top.id).map((s) => <option key={s.id} value={s.id}>{top.name} › {s.name}</option>)}
+          </optgroup>
+        ))}
+      </select>
+      <div className="grid3">
+        <button type="button" className="btn small primary" onClick={() => { update((s) => updateCatalogItem(s, item.id, { name, section })); setOpen(false); }}>OK</button>
+        <button type="button" className="btn small" onClick={() => setOpen(false)}>Annuler</button>
+        <button type="button" className="btn small danger" onClick={() => update((s) => deleteCatalogItem(s, item.id))}>Supprimer</button>
+      </div>
+    </div>
+  );
+}

@@ -1,9 +1,8 @@
 import { type CSSProperties, type FormEvent, useEffect, useMemo, useState } from 'react';
-import type { Aisle, AppState, Note, PersonId, ShopItem, Wish, WishKind } from '../engine/types';
+import type { AppState, Note, PersonId, Wish, WishKind } from '../engine/types';
 import {
-  AISLES, WISH_KINDS, addNote, addShopItems, addWish, clearBought, guessWishKind, inCart, markRead, pickWish, pruneTogether,
-  removeNote, removeShopItem, removeWish, setWishDone, toggleBought, toggleHeart, toggleLike, unreadNotes, updateShopItem,
-  updateWish, usualItems,
+  WISH_KINDS, addNote, addWish, guessWishKind, markRead, pickWish, pruneTogether, removeNote, removeWish, setWishDone, toggleHeart,
+  toggleLike, unreadNotes, updateWish,
 } from '../engine/together';
 import { update } from '../store';
 import { useMe } from '../sync/manager';
@@ -11,7 +10,7 @@ import { Avatar, Cats, namesOf, peopleOf, personOf } from './common';
 import { BlinkCat, Icon } from './sprites';
 import { playSound } from './sounds';
 
-type Part = 'courses' | 'envies' | 'mots';
+type Part = 'envies' | 'mots';
 
 /** Titre de l'onglet selon le foyer. */
 export const togetherLabel = (state: AppState): string =>
@@ -35,7 +34,7 @@ export function agoLabel(at: number, now: number): string {
 export function Together({ state }: { state: AppState }) {
   const me = useMe();
   const solo = peopleOf(state).length === 1;
-  const [part, setPart] = useState<Part>('courses');
+  const [part, setPart] = useState<Part>('envies');
   const unread = me ? unreadNotes(state, me).length : 0;
 
   // Range de temps en temps ce qui est trop vieux (achats, mots lus depuis longtemps)
@@ -44,7 +43,6 @@ export function Together({ state }: { state: AppState }) {
   }, []);
 
   const parts: { id: Part; label: string }[] = [
-    { id: 'courses', label: 'Courses' },
     { id: 'envies', label: 'Envies' },
     ...(solo ? [] : [{ id: 'mots' as Part, label: unread ? `Mots (${unread})` : 'Mots' }]),
   ];
@@ -58,123 +56,17 @@ export function Together({ state }: { state: AppState }) {
         </div>
         <BlinkCat fur="calico" mood="ok" size={40} />
       </header>
-      <div className={parts.length === 3 ? 'grid3' : 'grid2'} role="tablist" aria-label="Rubriques">
+      {parts.length > 1 ? (
+      <div className="grid2" role="tablist" aria-label="Rubriques">
         {parts.map((p) => (
           <button type="button" role="tab" key={p.id} className={'pill tab' + (p.id === part ? ' on' : '')} aria-selected={p.id === part} onClick={() => setPart(p.id)}>
             {p.label}
           </button>
         ))}
       </div>
-      {part === 'courses' ? <Shopping state={state} me={me} /> : null}
+      ) : null}
       {part === 'envies' ? <Wishes state={state} me={me} /> : null}
       {part === 'mots' ? <Notes state={state} me={me} /> : null}
-    </div>
-  );
-}
-
-/* ---------- Courses ---------- */
-
-function Shopping({ state, me }: { state: AppState; me: PersonId | null }) {
-  const [text, setText] = useState('');
-  const [editing, setEditing] = useState<string | null>(null);
-  const now = Date.now();
-  const open = state.shop.filter((x) => !x.doneAt);
-  const cart = inCart(state, now);
-  const usual = usualItems(state);
-  const several = peopleOf(state).length > 1;
-  const add = (e?: FormEvent) => {
-    e?.preventDefault();
-    if (!text.trim()) return;
-    update((s) => addShopItems(s, text, me, Date.now()));
-    setText('');
-  };
-  const byAisle = AISLES.map((a) => ({ ...a, items: open.filter((x) => x.aisle === a.id) })).filter((a) => a.items.length);
-
-  return (
-    <>
-      <form className="addbar" onSubmit={add}>
-        <input className="input grow" aria-label="Ajouter des articles" placeholder="Lait, 2 baguettes, croquettes..." value={text} onChange={(e) => setText(e.target.value)} enterKeyHint="done" />
-        <button type="submit" className="btn primary small" disabled={!text.trim()}>Ajouter</button>
-      </form>
-
-      {byAisle.length ? (
-        byAisle.map((a) => (
-          <section key={a.id} className="col tight">
-            <h2 className="section-title">{a.label}</h2>
-            {a.items.map((x) =>
-              editing === x.id ? (
-                <ShopEditor key={x.id} item={x} done={() => setEditing(null)} />
-              ) : (
-                <div key={x.id} className="row shoprow">
-                  <button type="button" className="checkbtn" aria-label={'Acheté : ' + x.name} onClick={() => { playSound('grelot', false); update((s) => toggleBought(s, x.id, me, Date.now())); }}>
-                    <span className="box" />
-                  </button>
-                  <button type="button" className="row-main" onClick={() => setEditing(x.id)}>
-                    <span className="px row-name">{x.name}{x.qty ? <span className="qty"> {x.qty}</span> : null}</span>
-                  </button>
-                  {several && x.by ? <Avatar person={personOf(state, x.by)} size={22} /> : null}
-                </div>
-              ),
-            )}
-          </section>
-        ))
-      ) : (
-        <div className="empty">
-          <BlinkCat fur="gris" mood="sleep" size={56} />
-          <span className="sub">La liste est vide. Ajoutez ce qui manque, un article ou plusieurs séparés par des virgules.</span>
-        </div>
-      )}
-
-      {cart.length ? (
-        <section className="col tight">
-          <div className="spread">
-            <h2 className="section-title">Dans le panier ({cart.length})</h2>
-            <button type="button" className="linkbtn" onClick={() => update(clearBought)}>Vider le panier</button>
-          </div>
-          {cart.map((x) => (
-            <div key={x.id} className="row shoprow bought">
-              <button type="button" className="checkbtn" aria-label={'Remettre sur la liste : ' + x.name} onClick={() => update((s) => toggleBought(s, x.id, me, Date.now()))}>
-                <span className="box on"><Icon name="paw" size={16} /></span>
-              </button>
-              <span className="px row-name done grow">{x.name}{x.qty ? ` ${x.qty}` : ''}</span>
-              {several && x.doneBy ? <Avatar person={personOf(state, x.doneBy)} size={22} /> : null}
-            </div>
-          ))}
-        </section>
-      ) : null}
-
-      {usual.length ? (
-        <section className="col tight">
-          <h2 className="section-title">Habituels</h2>
-          <div className="chips">
-            {usual.map((x) => (
-              <button key={x.id} type="button" className="chip" onClick={() => update((s) => addShopItems(s, x.name, me, Date.now(), x.aisle))}>+ {x.name}</button>
-            ))}
-          </div>
-        </section>
-      ) : null}
-    </>
-  );
-}
-
-function ShopEditor({ item, done }: { item: ShopItem; done: () => void }) {
-  const [name, setName] = useState(item.name);
-  const [qty, setQty] = useState(item.qty ?? '');
-  const [aisle, setAisle] = useState<Aisle>(item.aisle);
-  return (
-    <div className="card col">
-      <div className="spread">
-        <input className="input grow" aria-label="Article" value={name} onChange={(e) => setName(e.target.value)} />
-        <input className="input qty-input" aria-label="Quantité" placeholder="Qté" value={qty} onChange={(e) => setQty(e.target.value)} />
-      </div>
-      <select className="input" aria-label="Rayon" value={aisle} onChange={(e) => setAisle(e.target.value as Aisle)}>
-        {AISLES.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
-      </select>
-      <div className="grid3">
-        <button type="button" className="btn small primary" onClick={() => { update((s) => updateShopItem(s, item.id, { name: name.trim() || item.name, qty: qty.trim() || undefined, aisle })); done(); }}>OK</button>
-        <button type="button" className="btn small" onClick={done}>Annuler</button>
-        <button type="button" className="btn small danger" onClick={() => { update((s) => removeShopItem(s, item.id)); done(); }}>Retirer</button>
-      </div>
     </div>
   );
 }

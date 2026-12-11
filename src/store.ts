@@ -44,6 +44,12 @@ export const normalize = (s: AppState): AppState => ({
   rules: s.rules ?? { maxPerDay: null },
   animals: s.animals ?? [],
   shop: s.shop ?? [],
+  catSections: s.catSections ?? [],
+  catItems: s.catItems ?? [],
+  shopPrefs: s.shopPrefs ?? { favCount: 10 },
+  expenses: s.expenses ?? [],
+  tags: s.tags ?? [],
+  finance: s.finance ?? { currency: 'EUR' },
   wishes: s.wishes ?? [],
   notes: s.notes ?? [],
 });

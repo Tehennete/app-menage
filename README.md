@@ -105,6 +105,8 @@ Dans l'app : Réglages > Rappels sur cet appareil > Activer, puis « Envoyer un 
   `client.ts` : permission et abonnement de l'appareil) ; `public/push-sw.js` : leur affichage
 - `src/ui/` : les écrans (Aujourd'hui, Pièces, Semaine, Bilan) et les feuilles
   (fiche et édition d'une tâche, tâche ponctuelle, réglages)
+- `src/engine/catalog.ts` : le catalogue de courses ; `src/engine/finance.ts` : dépenses, divisions, soldes
+- `src/ui/Courses.tsx`, `src/ui/Finances.tsx` : leurs écrans ; `src/ui/tagIcons.ts` : les icônes des étiquettes
 - `src/ui/Animals.tsx` : les fiches des animaux ; `src/ui/Ceremony.tsx` : la remise des médailles
 - `src/ui/catArt.ts` : le pixel art des chats et du chien (pelages, humeurs, accessoires) et de la médaille
 - `src/ui/sprites.tsx` : son rendu, et les icônes
@@ -138,9 +140,16 @@ Dans l'app : Réglages > Rappels sur cet appareil > Activer, puis « Envoyer un 
   une autre tâche (le sol après l'aspirateur).
 - **Maximum par jour** (Réglages > Règles de répartition) : au-delà, la tâche passe à l'autre
   s'il a de la place, sinon elle est reportée. Les tâches à heure fixe ne comptent pas.
-- **Nous** (ou Ensemble, ou Perso) : liste de courses rangée par rayons, avec panier et articles
-  habituels ; envies et sorties avec « moi aussi » et tirage au hasard ; petits mots qui
-  s'affichent sur l'écran Aujourd'hui de la personne jusqu'à ce qu'elle les lise.
+- **Quatre onglets** : Ménage (Aujourd'hui, Pièces, Semaine, Bilan), Courses, Finances et Nous.
+- **Courses** : la liste rangée par sections et sous-sections (Alimentation › Fruits), un catalogue
+  où tout article saisi est enregistré, ajout et retrait d'un toucher, favoris (5, 10, 20 ou 30
+  articles), suggestions pendant la saisie, catalogue modifiable (sections, sous-sections, articles).
+- **Finances** : dépenses et remboursements avec étiquette en image (icône en pixels ou photo,
+  étiquettes personnalisables), date, nom, payeur, montant et devise (taux BCE via Frankfurter,
+  modifiable), division égale, en pourcentage ou en montants (les parts non touchées se mettent
+  à jour) ; soldes, virements pour remettre les comptes à zéro, dépenses du mois par étiquette.
+- **Nous** (ou Ensemble, ou Perso) : envies et sorties avec « moi aussi » et tirage au hasard ;
+  petits mots qui s'affichent sur l'écran Aujourd'hui de la personne jusqu'à ce qu'elle les lise.
 - **Plan de l'appartement** (Pièces > Plan) : une scène en pixel art par pièce, meublée d'après
   son nom, poussiéreuse ou brillante selon son état, avec les animaux qui s'y promènent.
 - **Statistiques** (Bilan > Statistiques) : points par semaine ou par mois face à ce qui était
