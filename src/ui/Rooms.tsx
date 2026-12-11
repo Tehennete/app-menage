@@ -160,7 +160,7 @@ function RoomPage({ state, today, idx, open, rs, room, back }: {
       </header>
 
       <div className="roombig">
-        <RoomScene room={room} kind={kind} pets={pets} today={today} label={`${room.name}, ${room.pct === null ? 'sans tâche' : room.pct + ' %'}`} />
+        <RoomScene big room={room} kind={kind} pets={pets} today={today} label={`${room.name}, ${room.pct === null ? 'sans tâche' : room.pct + ' %'}`} />
         <Bar pct={room.pct ?? 0} color={color} height={10} />
       </div>
 

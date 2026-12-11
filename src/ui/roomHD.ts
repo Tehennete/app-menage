@@ -1,0 +1,661 @@
+/*
+ * Les pièces en grand (64 × 48 pixels) : la version détaillée, pour la page d'une pièce.
+ * Dessinées en code, couleur par couleur : ombres, lumière de la fenêtre, veinure du parquet...
+ */
+import type { Level } from '../engine/types';
+import type { RoomKind } from './apartmentArt';
+
+export const HD_W = 64;
+export const HD_H = 48;
+const WALL_END = 21; // le mur : lignes 0 à 21 ; plinthe 22-23 ; sol ensuite
+const FLOOR = 24;
+
+type C = string;
+const INK = '#2a2236';
+
+/* ---------- Couleurs ---------- */
+
+const hex = (c: C) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+const toHex = (v: number[]) => '#' + v.map((x) => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0')).join('');
+export const mix = (a: C, b: C, t: number): C => {
+  const x = hex(a);
+  const y = hex(b);
+  return toHex(x.map((v, i) => v + (y[i] - v) * t));
+};
+const light = (c: C, t: number) => mix(c, '#ffffff', t);
+const dark = (c: C, t: number) => mix(c, '#000000', t);
+const grey = (c: C, t: number) => {
+  const [r, g, b] = hex(c);
+  const l = 0.3 * r + 0.59 * g + 0.11 * b;
+  return toHex([r, g, b].map((v) => v + (l - v) * t));
+};
+
+/* ---------- Toile ---------- */
+
+class Canvas {
+  px: (C | null)[][];
+  constructor(public w: number, public h: number) {
+    this.px = Array.from({ length: h }, () => Array<C | null>(w).fill(null));
+  }
+  set(x: number, y: number, c: C) {
+    if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.px[y][x] = c;
+  }
+  get(x: number, y: number): C | null {
+    return x >= 0 && y >= 0 && x < this.w && y < this.h ? this.px[y][x] : null;
+  }
+  rect(x: number, y: number, w: number, h: number, c: C) {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.set(x + i, y + j, c);
+  }
+  hline(x: number, y: number, w: number, c: C) {
+    this.rect(x, y, w, 1, c);
+  }
+  vline(x: number, y: number, h: number, c: C) {
+    this.rect(x, y, 1, h, c);
+  }
+  /** Un volume : contour sombre, reflet en haut à gauche, ombre en bas à droite. */
+  box(x: number, y: number, w: number, h: number, c: C, opts: { outline?: boolean } = {}) {
+    this.rect(x, y, w, h, c);
+    this.hline(x + 1, y + 1, w - 2, light(c, 0.25));
+    this.vline(x + 1, y + 1, h - 2, light(c, 0.12));
+    this.hline(x + 1, y + h - 2, w - 2, dark(c, 0.2));
+    this.vline(x + w - 2, y + 1, h - 2, dark(c, 0.12));
+    if (opts.outline !== false) this.frame(x, y, w, h, INK);
+  }
+  frame(x: number, y: number, w: number, h: number, c: C) {
+    this.hline(x, y, w, c);
+    this.hline(x, y + h - 1, w, c);
+    this.vline(x, y, h, c);
+    this.vline(x + w - 1, y, h, c);
+  }
+  /** Ombre portée douce au sol sous un meuble. */
+  shadow(x: number, y: number, w: number) {
+    for (let i = 0; i < w; i++) {
+      const c = this.get(x + i, y);
+      if (c) this.set(x + i, y, dark(c, 0.28));
+      const d = this.get(x + i, y + 1);
+      if (d && i > 0 && i < w - 1) this.set(x + i, y + 1, dark(d, 0.14));
+    }
+  }
+  sprite(rows: string[], x: number, y: number, pal: Record<string, C>) {
+    rows.forEach((line, j) => [...line].forEach((ch, i) => ch !== '.' && pal[ch] && this.set(x + i, y + j, pal[ch])));
+  }
+  map(fn: (c: C, x: number, y: number) => C, x0 = 0, y0 = 0, w = this.w, h = this.h) {
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+      const c = this.get(x, y);
+      if (c) this.set(x, y, fn(c, x, y));
+    }
+  }
+}
+
+/** Petit générateur pseudo-aléatoire, pour que chaque pièce garde ses détails au même endroit. */
+const seeded = (seed: string) => {
+  let h = 2166136261;
+  for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+};
+
+/* ---------- Ambiances ---------- */
+
+const WALLS: Record<RoomKind, C> = {
+  chambre: '#b9a6d9', salon: '#dcc6a2', cuisine: '#a9d9c1', bain: '#c4e3ee', wc: '#c4e3ee', bureau: '#b8cc9d', cabinet: '#e3d3b5',
+  terrasse: '#9fd8ff', entree: '#e9bba3', rangement: '#aab5c9', logement: '#e9bba3', autre: '#aab5c9',
+};
+const WOOD = '#c98f5a';
+const FABRIC: Record<string, C> = { rose: '#ff8fab', bleu: '#6c8cd5', vert: '#5cbf6a', jaune: '#ffd76a', violet: '#a78bdb', corail: '#f2994a' };
+
+/* ---------- Murs et sols ---------- */
+
+function wall(cv: Canvas, kind: RoomKind) {
+  const base = WALLS[kind];
+  if (kind === 'terrasse') return sky(cv);
+  for (let y = 0; y <= WALL_END; y++)
+    for (let x = 0; x < HD_W; x++) {
+      // Papier peint : fines rayures et petits motifs, un peu d'ombre près du plafond
+      let c = base;
+      if (kind === 'chambre' && (x + y * 2) % 8 === 0 && y % 4 === 1) c = light(base, 0.22);
+      else if ((kind === 'salon' || kind === 'cabinet' || kind === 'logement' || kind === 'entree') && x % 6 === 0) c = dark(base, 0.05);
+      else if (kind === 'bureau' && (x % 8 === 0 || y % 8 === 0)) c = dark(base, 0.04);
+      if (y < 4) c = dark(c, 0.12 - y * 0.03);
+      cv.set(x, y, c);
+    }
+  // Moulure au plafond
+  cv.hline(0, 0, HD_W, dark(base, 0.25));
+  cv.hline(0, 1, HD_W, light(base, 0.35));
+  // Carrelage à mi-hauteur dans les pièces d'eau
+  if (kind === 'cuisine' || kind === 'bain' || kind === 'wc') {
+    const tile = kind === 'cuisine' ? '#f1efe6' : '#e9f6fb';
+    for (let y = 11; y <= WALL_END; y++)
+      for (let x = 0; x < HD_W; x++) cv.set(x, y, (y - 11) % 4 === 3 || x % 5 === 4 ? dark(tile, 0.12) : (x + y) % 9 === 0 ? light(tile, 0.5) : tile);
+    cv.hline(0, 10, HD_W, dark(base, 0.2));
+  }
+  // Coins de la pièce plus sombres
+  cv.map((c, x) => (x < 2 || x > HD_W - 3 ? dark(c, 0.1) : c), 0, 0, HD_W, WALL_END + 1);
+  // Plinthe
+  cv.hline(0, 22, HD_W, '#f2e8da');
+  cv.hline(0, 23, HD_W, '#b9a98f');
+}
+
+function sky(cv: Canvas) {
+  for (let y = 0; y <= WALL_END; y++) cv.hline(0, y, HD_W, mix('#6fb8f0', '#cdeeff', y / WALL_END));
+  // Soleil et nuages
+  for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) if (x * x + y * y <= 13) cv.set(9 + x, 6 + y, x * x + y * y <= 6 ? '#fff3a8' : '#ffd23f');
+  const cloud = ['..hhh.....', '.hhhhhh.hh', 'hhhhhhhhhh', '.ssssssss.'];
+  cv.sprite(cloud, 26, 3, { h: '#ffffff', s: '#dbeefa' });
+  cv.sprite(cloud, 46, 7, { h: '#ffffff', s: '#dbeefa' });
+  // Toits au loin (tuiles orangées) et collines
+  const r = seeded('toits');
+  for (let x = 0; x < HD_W; x++) cv.vline(x, 14 + Math.round(Math.sin(x / 6) * 1.5), 8, '#9cc7a4');
+  for (let b = 0; b < 8; b++) {
+    const bx = Math.floor(r() * 60);
+    const bw = 5 + Math.floor(r() * 6);
+    const top = 13 + Math.floor(r() * 3);
+    cv.rect(bx, top + 2, bw, WALL_END - top - 1, '#f3e1c4');
+    for (let i = 0; i < bw; i++) cv.set(bx + i, top + 1 + (i % 2), '#d86f45');
+    cv.hline(bx, top, bw, '#b8553a');
+    for (let k = 0; k < bw - 2; k += 3) cv.set(bx + 1 + k, top + 4, '#7fb4d8');
+  }
+  // Garde-corps
+  cv.hline(0, 13, HD_W, INK);
+  cv.hline(0, 14, HD_W, '#8b93a1');
+  for (let x = 0; x < HD_W; x += 4) cv.vline(x, 15, 7, '#5f6677');
+  cv.hline(0, 22, HD_W, '#5f6677');
+  cv.hline(0, 23, HD_W, INK);
+  // Guirlande lumineuse
+  for (let x = 0; x < HD_W; x++) {
+    const y = 1 + Math.round(Math.sin((x / HD_W) * Math.PI * 2) ** 2 * 3);
+    cv.set(x, y, '#3b3548');
+    if (x % 6 === 3) cv.set(x, y + 1, ['#ffd76a', '#ff8fab', '#7fd4ff', '#8fd16a'][(x / 6) % 4 | 0]);
+  }
+}
+
+function floor(cv: Canvas, kind: RoomKind, seed: string) {
+  const rand = seeded(seed + 'sol');
+  if (kind === 'cuisine' || kind === 'bain' || kind === 'wc') {
+    const a = kind === 'cuisine' ? '#ece6d8' : '#e6eef0';
+    const b = kind === 'cuisine' ? '#c9b896' : '#9fc4cf';
+    for (let y = FLOOR; y < HD_H; y++)
+      for (let x = 0; x < HD_W; x++) {
+        const tx = Math.floor(x / 6);
+        const ty = Math.floor((y - FLOOR) / 6);
+        let c = (tx + ty) % 2 ? b : a;
+        if ((x % 6 === 5) || ((y - FLOOR) % 6 === 5)) c = dark(c, 0.1);
+        cv.set(x, y, c);
+      }
+  } else {
+    const base = kind === 'terrasse' ? '#b08968' : WOOD;
+    for (let y = FLOOR; y < HD_H; y++) {
+      const band = Math.floor((y - FLOOR) / 4);
+      const tone = [0, 0.06, -0.04, 0.03][band % 4];
+      const off = (band * 23) % 32;
+      for (let x = 0; x < HD_W; x++) {
+        let c = tone >= 0 ? light(base, tone) : dark(base, -tone);
+        if ((y - FLOOR) % 4 === 3) c = dark(base, 0.22);
+        else if ((x + off) % 32 === 0) c = dark(base, 0.18);
+        else if (rand() < 0.05) c = dark(c, 0.07); // veinure
+        cv.set(x, y, c);
+      }
+    }
+  }
+  // Ombre au pied du mur
+  cv.map((c, _x, y) => (y === FLOOR ? dark(c, 0.22) : y === FLOOR + 1 ? dark(c, 0.1) : c));
+}
+
+/* ---------- Fenêtre, lumière, déco ---------- */
+
+function windowAt(cv: Canvas, x: number, y: number, w: number, h: number, curtain: C) {
+  cv.rect(x, y, w, h, INK);
+  for (let j = 1; j < h - 1; j++) cv.hline(x + 1, y + j, w - 2, mix('#7cc4f5', '#d8f2ff', j / h));
+  cv.sprite(['.hh..', 'hhhh.'], x + 3, y + 3, { h: '#ffffff' });
+  cv.vline(x + Math.floor(w / 2), y + 1, h - 2, '#f1e3cf');
+  cv.hline(x + 1, y + Math.floor(h / 2), w - 2, '#f1e3cf');
+  cv.frame(x + 1, y + 1, w - 2, h - 2, '#f1e3cf');
+  cv.box(x - 2, y + h, w + 4, 2, '#f1e3cf'); // rebord
+  // Rideaux avec plis
+  for (const cx of [x - 4, x + w]) {
+    for (let j = 0; j < h + 3; j++) for (let i = 0; i < 4; i++) cv.set(cx + i, y - 1 + j, (i + (j > h - 2 ? 1 : 0)) % 2 ? dark(curtain, 0.15) : curtain);
+    cv.vline(cx, y - 1, h + 3, dark(curtain, 0.3));
+  }
+  cv.hline(x - 6, y - 2, w + 12, '#7d4f30'); // tringle
+}
+
+/** La lumière du jour : un rayon qui éclaire le sol sous la fenêtre. */
+function sunbeam(cv: Canvas, x: number, w: number, strength: number) {
+  for (let y = FLOOR; y < HD_H; y++) {
+    const shift = Math.round((y - FLOOR) * 0.7);
+    for (let i = 0; i < w + 4; i++) {
+      const c = cv.get(x + shift + i - 2, y);
+      if (c) cv.set(x + shift + i - 2, y, light(c, strength * (i < 2 || i > w + 1 ? 0.5 : 1)));
+    }
+  }
+}
+
+function picture(cv: Canvas, x: number, y: number, w: number, h: number, scene: 'mer' | 'montagne' | 'chat') {
+  cv.rect(x, y, w, h, '#7d4f30');
+  cv.frame(x, y, w, h, INK);
+  for (let j = 1; j < h - 1; j++)
+    for (let i = 1; i < w - 1; i++) {
+      let c = j < h / 2 ? '#bfe6ff' : scene === 'mer' ? '#4f9bd9' : '#8fd16a';
+      if (scene === 'montagne' && j > 1 && Math.abs(i - w / 2) < j - 1 && j < h - 2) c = j < 3 ? '#ffffff' : '#9d89c2';
+      if (scene === 'mer' && j === Math.floor(h / 2)) c = '#ffd76a';
+      cv.set(x + i, y + j, c);
+    }
+  if (scene === 'chat') cv.sprite(['K.K', 'KKK', '.K.'], x + Math.floor(w / 2) - 1, y + h - 4, { K: INK });
+}
+
+function plant(cv: Canvas, x: number, y: number, big = false) {
+  const leaf = '#5cbf6a';
+  const leafD = '#3a8f4b';
+  const h = big ? 12 : 7;
+  for (let j = 0; j < h; j++) {
+    const spread = Math.round(Math.sin((j / h) * Math.PI) * (big ? 4 : 3));
+    for (let i = -spread; i <= spread; i++) cv.set(x + 3 + i, y + j, (i + j) % 3 === 0 ? leafD : leaf);
+  }
+  cv.box(x, y + h, 7, big ? 6 : 5, '#d9774a');
+  cv.hline(x + 1, y + h + 1, 5, '#e89a6b');
+  cv.shadow(x, y + h + (big ? 6 : 5), 7);
+}
+
+function rug(cv: Canvas, x: number, y: number, w: number, h: number, c: C) {
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const edge = j === 0 || j === h - 1 || i === 0 || i === w - 1;
+      const motif = (i + j) % 4 === 0 || (i - j + 64) % 4 === 0;
+      cv.set(x + i, y + j, edge ? dark(c, 0.25) : motif ? light(c, 0.2) : c);
+    }
+  for (let i = 1; i < w - 1; i += 2) {
+    cv.set(x + i, y - 1, '#f1e3cf');
+    cv.set(x + i, y + h, '#f1e3cf');
+  }
+}
+
+function lampStand(cv: Canvas, x: number, y: number) {
+  cv.sprite(['.YYYY.', 'YYYYYY', 'YyyyyY'], x, y, { Y: '#ffd76a', y: '#e8b84a' });
+  cv.vline(x + 2, y + 3, 14, '#8b93a1');
+  cv.vline(x + 3, y + 3, 14, '#5f6677');
+  cv.rect(x + 1, y + 17, 4, 1, INK);
+  // Halo autour de l'abat-jour
+  cv.map((c, px, py) => (Math.hypot(px - x - 3, py - y - 1) < 7 ? light(c, 0.12) : c), x - 6, y - 6, 15, 14);
+}
+
+/* ---------- Meubles ---------- */
+
+function bed(cv: Canvas, x: number, y: number) {
+  cv.box(x, y, 26, 11, '#7d4f30'); // tête de lit
+  cv.rect(x + 3, y + 3, 20, 5, '#a8713f');
+  cv.box(x - 1, y + 8, 28, 16, '#f4f0ff'); // matelas
+  cv.box(x + 2, y + 9, 10, 5, '#ffffff'); // oreillers
+  cv.box(x + 14, y + 9, 10, 5, '#ffffff');
+  // Couette à carreaux
+  for (let j = 0; j < 10; j++)
+    for (let i = 0; i < 26; i++) cv.set(x + i, y + 14 + j, (Math.floor(i / 4) + Math.floor(j / 3)) % 2 ? '#ff8fab' : '#ffb3c7');
+  cv.hline(x, y + 14, 26, '#d9607e');
+  cv.frame(x - 1, y + 13, 28, 12, INK);
+  cv.rect(x, y + 25, 2, 2, '#7d4f30');
+  cv.rect(x + 24, y + 25, 2, 2, '#7d4f30');
+  cv.shadow(x - 1, y + 25, 28);
+}
+
+function nightstand(cv: Canvas, x: number, y: number) {
+  cv.box(x, y, 9, 10, '#a8713f');
+  cv.hline(x + 1, y + 4, 7, INK);
+  cv.set(x + 4, y + 2, '#ffd76a');
+  cv.set(x + 4, y + 7, '#ffd76a');
+  cv.shadow(x, y + 10, 9);
+  cv.sprite(['.YYY.', 'YYYYY', '..m..', '.mmm.'], x + 2, y - 4, { Y: '#ffd76a', m: '#8b93a1' });
+}
+
+function sofa(cv: Canvas, x: number, y: number, c: C) {
+  cv.box(x + 3, y, 26, 9, c); // dossier
+  cv.box(x, y + 4, 5, 12, dark(c, 0.08)); // accoudoirs
+  cv.box(x + 27, y + 4, 5, 12, dark(c, 0.08));
+  cv.box(x + 4, y + 8, 24, 7, light(c, 0.05)); // assise
+  cv.vline(x + 16, y + 9, 5, dark(c, 0.25));
+  cv.box(x + 6, y + 3, 7, 6, FABRIC.jaune); // coussins
+  cv.box(x + 20, y + 3, 7, 6, FABRIC.corail);
+  cv.rect(x + 2, y + 16, 2, 2, '#7d4f30');
+  cv.rect(x + 28, y + 16, 2, 2, '#7d4f30');
+  cv.shadow(x, y + 16, 32);
+}
+
+function coffeeTable(cv: Canvas, x: number, y: number) {
+  cv.box(x, y, 18, 4, '#a8713f');
+  cv.vline(x + 1, y + 4, 3, '#7d4f30');
+  cv.vline(x + 16, y + 4, 3, '#7d4f30');
+  cv.shadow(x, y + 7, 18);
+  cv.sprite(['mm.', 'mmK'], x + 4, y - 2, { m: '#f4f0ff', K: INK }); // tasse
+  cv.rect(x + 10, y - 1, 5, 1, FABRIC.bleu); // livre
+}
+
+function bookshelf(cv: Canvas, x: number, y: number, w: number, h: number, seed: string) {
+  const rand = seeded(seed + 'livres');
+  cv.box(x, y, w, h, '#7d4f30');
+  const colors = Object.values(FABRIC);
+  for (let sy = y + 2; sy < y + h - 3; sy += 6) {
+    cv.hline(x + 1, sy + 5, w - 2, '#5a3820');
+    for (let bx = x + 2; bx < x + w - 2; ) {
+      const bw = 1 + Math.floor(rand() * 2);
+      const bh = 3 + Math.floor(rand() * 2);
+      if (rand() < 0.15) {
+        bx += 2;
+        continue;
+      }
+      cv.rect(bx, sy + 5 - bh, bw, bh, colors[Math.floor(rand() * colors.length)]);
+      bx += bw;
+    }
+  }
+}
+
+function kitchen(cv: Canvas) {
+  // Placards du haut
+  for (let i = 0; i < 3; i++) {
+    cv.box(22 + i * 8, 2, 8, 8, '#f1efe6');
+    cv.set(22 + i * 8 + 4, 7, INK);
+  }
+  // Plan de travail et meubles bas
+  cv.box(2, 14, 44, 3, '#8b93a1');
+  for (let i = 0; i < 4; i++) {
+    cv.box(2 + i * 11, 17, 11, 13, '#a8d8c0');
+    cv.hline(2 + i * 11 + 4, 19, 3, INK);
+  }
+  // Évier et robinet
+  cv.rect(6, 14, 10, 2, '#5f6677');
+  cv.sprite(['mmm.', 'm...', 'm...'], 10, 10, { m: '#c9ced6' });
+  // Plaques et four
+  cv.box(24, 13, 12, 2, '#3a3f5c');
+  cv.set(27, 13, '#ff6b6b');
+  cv.set(32, 13, '#ff6b6b');
+  cv.box(24, 17, 12, 13, '#c9ced6');
+  cv.box(26, 20, 8, 6, '#3a3f5c');
+  cv.hline(27, 21, 6, '#ffb84d');
+  cv.sprite(['.KK.', 'KrrK', 'KrrK', '.KK.'], 26, 9, { K: INK, r: '#e05252' }); // casserole
+  cv.shadow(2, 30, 44);
+  // Frigo avec magnets
+  cv.box(48, 3, 13, 29, '#f4f4f8');
+  cv.hline(49, 14, 11, INK);
+  cv.vline(50, 6, 6, '#8b93a1');
+  cv.vline(50, 17, 8, '#8b93a1');
+  cv.set(55, 7, '#ff6b6b');
+  cv.set(57, 9, '#ffd76a');
+  cv.set(54, 18, '#7fd4ff');
+  cv.rect(56, 19, 3, 3, '#ffffff');
+  cv.shadow(48, 32, 13);
+}
+
+function diningTable(cv: Canvas, x: number, y: number) {
+  cv.box(x + 2, y - 6, 5, 9, '#a8713f'); // chaise
+  cv.box(x, y, 20, 4, '#b7794a');
+  cv.vline(x + 2, y + 4, 6, '#7d4f30');
+  cv.vline(x + 17, y + 4, 6, '#7d4f30');
+  cv.shadow(x, y + 10, 20);
+  cv.sprite(['.r.', 'rrr', 'ggg'], x + 8, y - 3, { r: '#ff6b6b', g: '#5cbf6a' }); // corbeille de fruits
+}
+
+function bathroom(cv: Canvas, toiletOnly: boolean) {
+  if (!toiletOnly) {
+    // Baignoire et rideau de douche
+    cv.hline(2, 3, 30, '#8b93a1');
+    for (let j = 4; j < 30; j++) for (let i = 0; i < 6; i++) cv.set(2 + i, j, i % 2 ? '#7fc8ff' : '#a6dbff');
+    cv.box(2, 22, 30, 12, '#f4f4f8');
+    cv.rect(8, 23, 22, 2, '#7fc8ff');
+    cv.sprite(['mm', 'm.', 'm.'], 26, 18, { m: '#c9ced6' });
+    cv.shadow(2, 34, 30);
+    // Serviette
+    cv.hline(52, 12, 10, '#8b93a1');
+    cv.box(53, 12, 8, 11, FABRIC.vert);
+    cv.hline(54, 20, 6, '#ffffff');
+    rug(cv, 8, 40, 16, 4, '#7fc8ff');
+  }
+  // Lavabo et miroir
+  const sx = toiletOnly ? 4 : 38;
+  cv.box(sx, 3, 11, 10, '#bfe6ff');
+  cv.frame(sx, 3, 11, 10, '#c9ced6');
+  cv.set(sx + 3, 5, '#ffffff');
+  cv.set(sx + 4, 6, '#ffffff');
+  cv.box(sx - 1, 16, 13, 4, '#f4f4f8');
+  cv.rect(sx + 2, 16, 7, 2, '#7fc8ff');
+  cv.box(sx + 4, 20, 5, 14, '#f4f4f8');
+  cv.shadow(sx + 3, 34, 7);
+  cv.sprite(['P', 'P'], sx + 12, 12, { P: '#ff8fab' }); // brosse à dents
+  if (toiletOnly) {
+    // Toilettes
+    cv.box(28, 12, 12, 10, '#f4f4f8');
+    cv.box(26, 22, 16, 5, '#f4f4f8');
+    cv.box(29, 27, 10, 8, '#f4f4f8');
+    cv.shadow(29, 35, 10);
+    cv.box(46, 18, 6, 6, '#ffffff'); // papier
+    cv.frame(46, 18, 6, 6, '#c9ced6');
+    plant(cv, 55, 26);
+  }
+}
+
+function office(cv: Canvas) {
+  cv.box(4, 20, 34, 4, '#b7794a'); // bureau
+  cv.box(6, 24, 4, 12, '#a8713f');
+  cv.box(32, 24, 4, 12, '#a8713f');
+  cv.shadow(4, 36, 34);
+  // Écran qui brille
+  cv.box(12, 6, 18, 12, '#3a3f5c');
+  for (let j = 0; j < 6; j++) cv.hline(14, 8 + j * 1.4 | 0, 3 + ((j * 5) % 9), ['#7fd4ff', '#8fd16a', '#ffd76a'][j % 3]);
+  cv.rect(19, 18, 4, 2, '#5f6677');
+  cv.map((c, x, y) => (Math.hypot(x - 21, y - 12) < 14 ? light(c, 0.08) : c), 4, 0, 36, 24);
+  cv.rect(14, 19, 12, 1, '#c9ced6'); // clavier
+  cv.sprite(['.YY', 'YY.', 'm..', 'm..', 'mm.'], 32, 15, { Y: '#ffd76a', m: '#8b93a1' }); // lampe
+  // Chaise
+  cv.box(17, 28, 10, 8, FABRIC.bleu);
+  cv.box(16, 35, 12, 3, dark(FABRIC.bleu, 0.15));
+  cv.vline(21, 38, 4, '#5f6677');
+  cv.hline(17, 42, 10, '#3a3f5c');
+  cv.shadow(16, 43, 12);
+}
+
+function cabinet(cv: Canvas, seed: string) {
+  bookshelf(cv, 2, 3, 12, 20, seed);
+  picture(cv, 17, 5, 8, 6, 'montagne');
+  picture(cv, 27, 5, 8, 6, 'mer');
+  for (const ax of [6, 40]) {
+    cv.box(ax, 22, 16, 8, FABRIC.violet);
+    cv.box(ax - 1, 27, 4, 8, dark(FABRIC.violet, 0.1));
+    cv.box(ax + 13, 27, 4, 8, dark(FABRIC.violet, 0.1));
+    cv.box(ax + 2, 29, 12, 5, light(FABRIC.violet, 0.1));
+    cv.shadow(ax - 1, 35, 18);
+  }
+  cv.box(25, 33, 12, 3, '#b7794a');
+  cv.vline(26, 36, 4, '#7d4f30');
+  cv.vline(35, 36, 4, '#7d4f30');
+  cv.rect(28, 31, 4, 2, '#ffffff'); // boîte de mouchoirs
+  cv.shadow(25, 40, 12);
+}
+
+function terrace(cv: Canvas) {
+  plant(cv, 2, 20, true);
+  plant(cv, 55, 22, true);
+  // Cactus en pot
+  cv.sprite(['.g.', 'ggg', 'g.g', '.g.', '.g.'], 12, 28, { g: '#3a8f4b' });
+  cv.box(11, 33, 5, 4, '#d9774a');
+  // Transat
+  for (let i = 0; i < 18; i++) cv.rect(28 + i, 30 - Math.floor(i / 2.5), 1, 3, i % 3 ? FABRIC.bleu : '#ffffff');
+  cv.hline(26, 33, 22, '#7d4f30');
+  cv.vline(28, 33, 5, '#7d4f30');
+  cv.vline(45, 33, 5, '#7d4f30');
+  cv.shadow(26, 38, 22);
+  // Petite table ronde et un verre
+  cv.box(17, 34, 8, 2, '#c9ced6');
+  cv.vline(21, 36, 5, '#8b93a1');
+  cv.rect(19, 41, 5, 1, '#8b93a1');
+  cv.sprite(['A', 'A'], 20, 32, { A: '#ffb84d' });
+}
+
+function entrance(cv: Canvas) {
+  // Porte
+  cv.box(4, 3, 14, 21, '#a8713f');
+  cv.frame(5, 5, 12, 8, '#7d4f30');
+  cv.frame(5, 14, 12, 8, '#7d4f30');
+  cv.rect(15, 14, 2, 2, '#ffd76a');
+  rug(cv, 2, 26, 18, 4, '#c27ba0');
+  // Portemanteau et manteaux
+  cv.hline(24, 4, 14, '#7d4f30');
+  cv.box(25, 5, 5, 12, FABRIC.bleu);
+  cv.box(31, 5, 5, 10, FABRIC.corail);
+  cv.sprite(['.yy.', 'yyyy'], 33, 1, { y: '#ffd76a' }); // chapeau
+  // Meuble à chaussures
+  cv.box(24, 26, 14, 8, '#a8713f');
+  cv.sprite(['rr.bb', 'rrrbbb'], 26, 24, { r: '#e05252', b: '#3a3f5c' });
+  cv.shadow(24, 34, 14);
+  // Miroir et console avec les clés
+  cv.box(43, 4, 9, 11, '#bfe6ff');
+  cv.set(45, 6, '#ffffff');
+  cv.box(41, 17, 14, 3, '#b7794a');
+  cv.vline(42, 20, 10, '#7d4f30');
+  cv.vline(53, 20, 10, '#7d4f30');
+  cv.sprite(['.m.', 'mym'], 46, 15, { m: '#c9ced6', y: '#ffd76a' });
+  cv.shadow(41, 30, 14);
+}
+
+function storage(cv: Canvas) {
+  cv.box(2, 3, 24, 20, '#c9ced6');
+  for (const sy of [9, 15]) cv.hline(3, sy, 22, '#8b93a1');
+  // Boîtes et bacs posés sur les étagères (x, haut, hauteur, couleur)
+  const boxes: [number, number, number, C][] = [[4, 5, 4, '#d9a066'], [12, 4, 5, '#7fc8ff'], [19, 6, 3, '#d9a066'], [4, 11, 4, '#ff8fab'], [13, 10, 5, '#d9a066'], [4, 17, 5, '#8fd16a'], [14, 18, 4, '#d9a066']];
+  for (const [bx, by, bh, c] of boxes) cv.box(bx, by, 7, bh, c);
+  // Machine à laver
+  cv.box(32, 12, 16, 20, '#f4f4f8');
+  cv.hline(33, 15, 14, '#c9ced6');
+  for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) if (x * x + y * y <= 26) cv.set(40 + x, 23 + y, x * x + y * y >= 18 ? '#8b93a1' : '#7fc8ff');
+  cv.set(44, 13, '#8fd16a');
+  cv.shadow(32, 32, 16);
+  // Panier à linge
+  cv.box(51, 26, 10, 9, '#d9a066');
+  cv.sprite(['.bb.r', 'bbrrr'], 52, 24, { b: FABRIC.bleu, r: FABRIC.rose });
+  cv.shadow(51, 35, 10);
+  // Ampoule au plafond
+  cv.vline(29, 0, 5, INK);
+  cv.rect(28, 5, 3, 3, '#ffd76a');
+}
+
+/* ---------- Désordre selon l'état ---------- */
+
+function mess(cv: Canvas, level: Level | null, seed: string) {
+  const rand = seeded(seed + 'poussiere');
+  const spot = (w: number) => [2 + Math.floor(rand() * (HD_W - w - 4)), FLOOR + 6 + Math.floor(rand() * (HD_H - FLOOR - 10))] as const;
+  const bunny = (x: number, y: number) => cv.sprite(['.dd..', 'dDDd.', 'DDDDd', '.DDD.'], x, y, { D: '#6f6982', d: '#9d96ad' });
+  const speck = (x: number, y: number) => cv.sprite(['dD'], x, y, { D: '#6f6982', d: '#9d96ad' });
+  if (level === 'todo') {
+    for (let i = 0; i < 6; i++) speck(...spot(2));
+    for (let i = 0; i < 2; i++) bunny(...spot(5));
+  }
+  if (level === 'urgent') {
+    // Toiles d'araignée dans les deux coins, avec leur habitante
+    const web = ['XXXXXXXXX', 'X..X..X..', 'X.X.X.X..', 'XX..XX...', 'X..X.X...', 'X.X..X...', 'XX..X....', 'X.X......', 'X........'];
+    cv.sprite(web, 2, 2, { X: '#e6e4ee' });
+    cv.sprite(web.map((l) => [...l].reverse().join('')), HD_W - 11, 2, { X: '#e6e4ee' });
+    cv.sprite(['.K.', 'KKK', 'K.K'], 6, 9, { K: INK });
+    cv.vline(7, 6, 3, '#e6e4ee');
+    for (let i = 0; i < 4; i++) bunny(...spot(5));
+    for (let i = 0; i < 8; i++) speck(...spot(2));
+    // Une tache, une chaussette, un papier froissé
+    const [tx, ty] = spot(8);
+    cv.map((c) => dark(c, 0.18), tx, ty, 7, 2);
+    cv.map((c) => dark(c, 0.18), tx + 1, ty + 2, 5, 1);
+    cv.sprite(['.BB', '.BB', 'BBB', 'BB.'], ...spot(3), { B: FABRIC.rose });
+    cv.sprite(['.ww', 'www', 'ww.'], ...spot(3), { w: '#f4f0ff' });
+    // Tout est un peu terne
+    cv.map((c) => grey(dark(c, 0.06), 0.25));
+  }
+}
+
+/* ---------- La scène ---------- */
+
+export function roomArtHD(kind: RoomKind, level: Level | null, seed: string): { w: number; h: number; rects: { x: number; y: number; w: number; fill: C }[] } {
+  const cv = new Canvas(HD_W, HD_H);
+  wall(cv, kind);
+  floor(cv, kind, seed);
+  const curtain = { chambre: FABRIC.rose, salon: FABRIC.corail, bureau: FABRIC.vert, cabinet: FABRIC.violet, autre: FABRIC.bleu } as Partial<Record<RoomKind, C>>;
+  switch (kind) {
+    case 'chambre':
+      windowAt(cv, 8, 4, 14, 11, curtain.chambre!);
+      sunbeam(cv, 10, 14, 0.12);
+      picture(cv, 28, 4, 8, 6, 'chat');
+      rug(cv, 3, 39, 20, 6, '#c27ba0');
+      plant(cv, 1, 23);
+      nightstand(cv, 26, 24);
+      bed(cv, 36, 12);
+      break;
+    case 'salon':
+      windowAt(cv, 44, 4, 12, 11, curtain.salon!);
+      sunbeam(cv, 44, 12, 0.12);
+      bookshelf(cv, 2, 3, 12, 21, seed);
+      picture(cv, 20, 5, 12, 7, 'mer');
+      rug(cv, 12, 36, 38, 8, '#9d89c2');
+      sofa(cv, 15, 18, FABRIC.bleu);
+      coffeeTable(cv, 22, 38);
+      plant(cv, 55, 25, true);
+      break;
+    case 'cuisine':
+      windowAt(cv, 5, 2, 12, 8, '#ffffff');
+      kitchen(cv);
+      diningTable(cv, 8, 38);
+      plant(cv, 40, 34);
+      break;
+    case 'bain':
+      bathroom(cv, false);
+      break;
+    case 'wc':
+      windowAt(cv, 44, 3, 10, 6, '#ffffff');
+      bathroom(cv, true);
+      break;
+    case 'bureau':
+      windowAt(cv, 46, 4, 12, 11, curtain.bureau!);
+      sunbeam(cv, 46, 12, 0.1);
+      office(cv);
+      cv.box(44, 19, 16, 2, '#7d4f30');
+      cv.sprite(['VUB.SZ', 'VUBYSZ'], 46, 17, { V: '#e05252', U: '#8fd16a', B: '#6c8cd5', Y: '#ffd76a', S: '#ff8fab', Z: '#c27ba0' });
+      plant(cv, 54, 30);
+      break;
+    case 'cabinet':
+      windowAt(cv, 44, 4, 12, 10, curtain.cabinet!);
+      sunbeam(cv, 44, 12, 0.1);
+      rug(cv, 8, 38, 46, 7, '#c27ba0');
+      cabinet(cv, seed);
+      plant(cv, 56, 24, true);
+      break;
+    case 'terrasse':
+      terrace(cv);
+      break;
+    case 'entree':
+    case 'logement':
+      entrance(cv);
+      if (kind === 'logement') picture(cv, 56, 5, 7, 6, 'montagne');
+      plant(cv, 56, 27);
+      break;
+    case 'rangement':
+      storage(cv);
+      break;
+    default:
+      windowAt(cv, 8, 4, 14, 11, curtain.autre!);
+      sunbeam(cv, 10, 14, 0.12);
+      picture(cv, 36, 5, 10, 7, 'montagne');
+      rug(cv, 14, 38, 32, 6, '#7fc8ff');
+      diningTable(cv, 22, 33);
+      lampStand(cv, 47, 20);
+      plant(cv, 54, 26, true);
+  }
+  mess(cv, level, seed);
+  if (level === 'ok') cv.map((c) => light(c, 0.04));
+  // Assemblage en bandes horizontales d'une même couleur
+  const rects: { x: number; y: number; w: number; fill: C }[] = [];
+  for (let y = 0; y < HD_H; y++) {
+    let x = 0;
+    while (x < HD_W) {
+      const c = cv.px[y][x];
+      let n = 1;
+      while (x + n < HD_W && cv.px[y][x + n] === c) n++;
+      if (c) rects.push({ x, y, w: n, fill: c });
+      x += n;
+    }
+  }
+  return { w: HD_W, h: HD_H, rects };
+}

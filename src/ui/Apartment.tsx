@@ -4,6 +4,7 @@ import type { RoomState } from '../engine/engine';
 import { ROOM_W, type RoomKind, kindOf, roomArt } from './apartmentArt';
 import { LEVEL_COLOR } from './common';
 import { attitude, petArt, poseSize, type Pose } from './petArt';
+import { HD_W, roomArtHD } from './roomHD';
 import { Pixels } from './sprites';
 
 /** Petit hachage stable, pour placer les animaux toujours de la même façon un jour donné. */
@@ -31,19 +32,40 @@ export function placePets(rooms: RoomState[], animals: Animal[], today: ISODate)
   return out;
 }
 
-/** La scène d'une pièce : son décor, ses étincelles si elle est propre, ses animaux. */
-export function RoomScene({ room, kind, pets, today, label }: { room: RoomState; kind: RoomKind; pets: Animal[]; today: ISODate; label?: string }) {
+const hdCache = new Map<string, ReturnType<typeof roomArtHD>>();
+
+/** La pièce en grand, dessinée en détail (64 × 48). */
+function RoomHD({ kind, level, seed }: { kind: RoomKind; level: Level | null; seed: string }) {
+  const id = `${kind}-${level ?? 'none'}-${seed}`;
+  let a = hdCache.get(id);
+  if (!a) {
+    a = roomArtHD(kind, level, seed);
+    hdCache.set(id, a);
+  }
+  return (
+    <svg className="px-art" viewBox={`0 0 ${a.w} ${a.h}`} width={a.w * 6} height={a.h * 6} shapeRendering="crispEdges" aria-hidden="true">
+      {a.rects.map((r, i) => <rect key={i} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} />)}
+    </svg>
+  );
+}
+
+/** La scène d'une pièce : son décor, ses étincelles si elle est propre, ses animaux. En grand, le décor détaillé. */
+export function RoomScene({ room, kind, pets, today, label, big = false }: { room: RoomState; kind: RoomKind; pets: Animal[]; today: ISODate; label?: string; big?: boolean }) {
   const key = roomKey(room);
   return (
-    <span className="aptile-art" role={label ? 'img' : undefined} aria-label={label}>
-      <Pixels id={`room-${kind}-${room.level ?? 'none'}-${key}`} make={() => roomArt(kind, room.level, key)} width={ROOM_W * 4} />
+    <span className={'aptile-art' + (big ? ' big' : '')} role={label ? 'img' : undefined} aria-label={label}>
+      {big ? (
+        <RoomHD kind={kind} level={room.level} seed={key} />
+      ) : (
+        <Pixels id={`room-${kind}-${room.level ?? 'none'}-${key}`} make={() => roomArt(kind, room.level, key)} width={ROOM_W * 4} />
+      )}
       {room.level === 'ok' ? (
         <>
           <span className="sparkle" style={{ left: `${18 + (hash(key) % 50)}%`, top: '48%' }} />
           <span className="sparkle" style={{ left: `${60 + (hash(key + 'b') % 30)}%`, top: '70%', animationDelay: '0.9s' }} />
         </>
       ) : null}
-      {pets.map((a, i) => <RoomPet key={a.id} animal={a} level={room.level} index={i} today={today} cozy={kind === 'chambre' || kind === 'salon'} />)}
+      {pets.map((a, i) => <RoomPet key={a.id} animal={a} level={room.level} index={i} today={today} cozy={kind === 'chambre' || kind === 'salon'} scale={big ? (1 / HD_W) * ROOM_W : PET_SCALE} />)}
     </span>
   );
 }
@@ -84,13 +106,13 @@ export function Apartment({ state, rooms, onOpen, today }: Props) {
 }
 
 /** Un animal en pied dans une pièce, avec une attitude selon la propreté. */
-function RoomPet({ animal, level, index, today, cozy }: { animal: Animal; level: Level | null; index: number; today: ISODate; cozy: boolean }) {
+function RoomPet({ animal, level, index, today, cozy, scale }: { animal: Animal; level: Level | null; index: number; today: ISODate; cozy: boolean; scale: number }) {
   const h = hash(animal.id + today);
   const mood = attitude(level, cozy ? index === 0 : h % 3 === 0);
   const [a, b]: [Pose, Pose | null] =
     mood === 'balade' ? ['marche', 'marche2'] : mood === 'regarde' ? ['assis', 'assis2'] : mood === 'herisse' ? ['herisse', null] : ['dodo', null];
   const { w } = poseSize(a);
-  const width = (w / ROOM_W) * 100 * PET_SCALE;
+  const width = (w / ROOM_W) * 100 * scale;
   const x = 8 + ((h >> 3) % Math.max(1, Math.round(84 - width)));
   const style = {
     width: `${width}%`,
