@@ -9,6 +9,9 @@ export const HD_W = 64;
 export const HD_H = 48;
 const WALL_END = 21; // le mur : lignes 0 à 21 ; plinthe 22-23 ; sol ensuite
 const FLOOR = 24;
+/** Point de fuite : un peu au-dessus du milieu de la pièce. */
+const VX = 32;
+const VY = 9;
 
 type C = string;
 const INK = '#2a2236';
@@ -46,6 +49,8 @@ class Canvas {
   /** Variété des plantes : chacune différente de la précédente. */
   plants = 0;
   props = false;
+  /** Dessiner les meubles en volume (dessus et côté visibles, vers le point de fuite). */
+  depth = false;
   constructor(public w: number, public h: number) {
     this.px = Array.from({ length: h }, () => Array<C | null>(w).fill(null));
   }
@@ -217,6 +222,72 @@ function floor(cv: Canvas, kind: RoomKind, seed: string) {
   cv.map((c, _x, y) => (y === FLOOR ? dark(c, 0.22) : y === FLOOR + 1 ? dark(c, 0.1) : c));
 }
 
+
+/* ---------- Volumes en perspective ---------- */
+
+type P = [number, number];
+/** Un point du devant, ramené vers le point de fuite (k < 1 : plus au fond). */
+const toward = ([x, y]: P, k: number): P => [VX + (x - VX) * k, VY + (y - VY) * k];
+
+/** Remplit un quadrilatère convexe (centres de pixels). */
+function quad(cv: Canvas, pts: P[], c: C) {
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  const inside = (px: number, py: number) => {
+    let sign = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [ax, ay] = pts[i];
+      const [bx, by] = pts[(i + 1) % pts.length];
+      const cr = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+      if (Math.abs(cr) < 1e-9) continue;
+      if (!sign) sign = Math.sign(cr);
+      else if (Math.sign(cr) !== sign) return false;
+    }
+    return true;
+  };
+  for (let y = Math.floor(Math.min(...ys)); y <= Math.ceil(Math.max(...ys)); y++)
+    for (let x = Math.floor(Math.min(...xs)); x <= Math.ceil(Math.max(...xs)); x++) if (inside(x + 0.5, y + 0.5)) cv.set(x, y, c);
+}
+
+function seg(cv: Canvas, [x0, y0]: P, [x1, y1]: P, c: C) {
+  const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
+  for (let i = 0; i <= n; i++) cv.set(Math.floor(x0 + ((x1 - x0) * i) / n), Math.floor(y0 + ((y1 - y0) * i) / n), c);
+}
+
+/**
+ * Le volume d'un meuble dont on dessine ensuite la face avant (x, y, w, h) : le dessus se voit
+ * s'il est sous la ligne d'horizon, le côté gauche ou droit selon qu'il est à droite ou à gauche
+ * du point de fuite. `k` : plus il est petit, plus le meuble est profond.
+ */
+function solid(cv: Canvas, x: number, y: number, w: number, h: number, k: number, c: C, top?: C) {
+  if (!cv.depth) return;
+  const FL: P = [x, y];
+  const FR: P = [x + w, y];
+  const BL: P = [x, y + h];
+  const BR: P = [x + w, y + h];
+  const side = dark(c, 0.24);
+  // Côté visible
+  if (x + w < VX) {
+    const pts = [FR, toward(FR, k), toward(BR, k), BR];
+    quad(cv, pts, side);
+    seg(cv, pts[0], pts[1], INK);
+    seg(cv, pts[1], pts[2], INK);
+  } else if (x > VX) {
+    const pts = [FL, toward(FL, k), toward(BL, k), BL];
+    quad(cv, pts, side);
+    seg(cv, pts[0], pts[1], INK);
+    seg(cv, pts[1], pts[2], INK);
+  }
+  // Dessus visible (sous la ligne d'horizon)
+  if (y > VY + 1) {
+    const pts = [FL, FR, toward(FR, k), toward(FL, k)];
+    quad(cv, pts, top ?? light(c, 0.18));
+    seg(cv, pts[1], pts[2], INK);
+    seg(cv, pts[2], pts[3], INK);
+    seg(cv, pts[3], pts[0], INK);
+  }
+}
+
 /* ---------- Fenêtre, lumière, déco ---------- */
 
 function windowAt(cv: Canvas, x: number, y: number, w: number, h: number, curtain: C) {
@@ -265,6 +336,12 @@ function plant(cv: Canvas, x: number, y: number, big = false) {
   const kind = cv.props ? cv.plants++ % 3 : 0;
   const h = big ? 12 : 7;
   const potH = big ? 6 : 5;
+  // Le pot d'abord (sa terre se voit d'en haut), puis la plante qui en sort
+  const pot = ['#d9774a', '#e9e4da', '#6c8cd5'][kind];
+  solid(cv, x, y + h, 7, potH, 0.93, pot, '#5a3a28');
+  cv.box(x, y + h, 7, potH, pot);
+  cv.hline(x + 1, y + h + 1, 5, light(pot, 0.25));
+  cv.shadow(x, y + h + potH, 7);
   if (kind === 1) {
     // Monstera : grandes feuilles découpées sur des tiges
     const leaves: [number, number, number][] = big ? [[-3, 1, 3], [3, 0, 3], [0, -2, 3], [-1, 5, 2], [3, 6, 2]] : [[-2, 1, 2], [2, 0, 2], [0, 3, 2]];
@@ -293,22 +370,28 @@ function plant(cv: Canvas, x: number, y: number, big = false) {
       for (let i = -spread; i <= spread; i++) cv.set(x + 3 + i, y + j, (i + j) % 3 === 0 ? leafD : leaf);
     }
   }
-  const pot = [ '#d9774a', '#e9e4da', '#6c8cd5' ][kind];
-  cv.box(x, y + h, 7, potH, pot);
-  cv.hline(x + 1, y + h + 1, 5, light(pot, 0.25));
-  cv.shadow(x, y + h + potH, 7);
 }
 
 function rug(cv: Canvas, x: number, y: number, w: number, h: number, c: C) {
-  for (let j = 0; j < h; j++)
-    for (let i = 0; i < w; i++) {
-      const edge = j === 0 || j === h - 1 || i === 0 || i === w - 1;
+  // Le tapis est à plat sur le sol : avec la perspective, il rétrécit vers le fond
+  const front = y + h - 1;
+  const span = (row: number): [number, number] => {
+    if (!cv.depth) return [x, x + w - 1];
+    const k = (row + 0.5 - VY) / (front + 0.5 - VY);
+    return [Math.round(VX + (x - VX) * k), Math.round(VX + (x + w - 1 - VX) * k)];
+  };
+  for (let j = 0; j < h; j++) {
+    const [l, r] = span(y + j);
+    for (let px = l; px <= r; px++) {
+      const i = Math.round(((px - l) / Math.max(1, r - l)) * (w - 1));
+      const edge = j === 0 || j === h - 1 || px === l || px === r;
       const motif = (i + j) % 4 === 0 || (i - j + 64) % 4 === 0;
-      cv.set(x + i, y + j, edge ? dark(c, 0.25) : motif ? light(c, 0.2) : c);
+      cv.set(px, y + j, edge ? dark(c, 0.25) : motif ? light(c, 0.2) : c);
     }
-  for (let i = 1; i < w - 1; i += 2) {
-    cv.set(x + i, y - 1, '#f1e3cf');
-    cv.set(x + i, y + h, '#f1e3cf');
+  }
+  for (const [row, dy] of [[y, -1], [front, 1]] as const) {
+    const [l, r] = span(row);
+    for (let px = l + 1; px < r; px += 2) cv.set(px, row + dy, '#f1e3cf');
   }
 }
 
@@ -341,6 +424,7 @@ function bed(cv: Canvas, x: number, y: number) {
 }
 
 function nightstand(cv: Canvas, x: number, y: number) {
+  solid(cv, x, y, 9, 10, 0.84, '#a8713f');
   cv.box(x, y, 9, 10, '#a8713f');
   cv.hline(x + 1, y + 4, 7, INK);
   cv.set(x + 4, y + 2, '#ffd76a');
@@ -351,6 +435,8 @@ function nightstand(cv: Canvas, x: number, y: number) {
 }
 
 function sofa(cv: Canvas, x: number, y: number, c: C) {
+  solid(cv, x, y + 4, 32, 12, 0.86, dark(c, 0.08));
+  solid(cv, x + 3, y, 26, 9, 0.93, c);
   cv.box(x + 3, y, 26, 9, c); // dossier
   cv.box(x, y + 4, 5, 12, dark(c, 0.08)); // accoudoirs
   cv.box(x + 27, y + 4, 5, 12, dark(c, 0.08));
@@ -364,6 +450,7 @@ function sofa(cv: Canvas, x: number, y: number, c: C) {
 }
 
 function coffeeTable(cv: Canvas, x: number, y: number) {
+  solid(cv, x, y, 18, 4, 0.83, '#a8713f');
   cv.box(x, y, 18, 4, '#a8713f');
   cv.vline(x + 1, y + 4, 3, '#7d4f30');
   cv.vline(x + 16, y + 4, 3, '#7d4f30');
@@ -374,6 +461,7 @@ function coffeeTable(cv: Canvas, x: number, y: number) {
 
 function bookshelf(cv: Canvas, x: number, y: number, w: number, h: number, seed: string) {
   const rand = seeded(seed + 'livres');
+  solid(cv, x, y, w, h, 0.86, '#7d4f30');
   cv.box(x, y, w, h, '#7d4f30');
   const colors = Object.values(FABRIC);
   for (let sy = y + 2; sy < y + h - 3; sy += 6) {
@@ -398,6 +486,7 @@ function kitchen(cv: Canvas) {
     cv.set(22 + i * 8 + 4, 7, INK);
   }
   // Plan de travail et meubles bas
+  solid(cv, 2, 14, 44, 16, 0.78, '#8b93a1');
   cv.box(2, 14, 44, 3, '#8b93a1');
   for (let i = 0; i < 4; i++) {
     cv.box(2 + i * 11, 17, 11, 13, '#a8d8c0');
@@ -416,6 +505,7 @@ function kitchen(cv: Canvas) {
   cv.sprite(['.KK.', 'KrrK', 'KrrK', '.KK.'], 26, 9, { K: INK, r: '#e05252' }); // casserole
   cv.shadow(2, 30, 44);
   // Frigo avec magnets
+  solid(cv, 48, 3, 13, 29, 0.82, '#e6e8ef');
   cv.box(48, 3, 13, 29, '#f4f4f8');
   cv.hline(49, 14, 11, INK);
   cv.vline(50, 6, 6, '#8b93a1');
@@ -428,7 +518,9 @@ function kitchen(cv: Canvas) {
 }
 
 function diningTable(cv: Canvas, x: number, y: number) {
-  cv.box(x + 2, y - 6, 5, 9, '#a8713f'); // chaise
+  cv.box(x + 2, y - 10, 5, 12, '#a8713f'); // chaise, derrière la table
+  cv.hline(x + 3, y - 7, 3, '#7d4f30');
+  solid(cv, x, y, 20, 4, 0.83, '#b7794a');
   cv.box(x, y, 20, 4, '#b7794a');
   cv.vline(x + 2, y + 4, 6, '#7d4f30');
   cv.vline(x + 17, y + 4, 6, '#7d4f30');
@@ -441,6 +533,7 @@ function bathroom(cv: Canvas, toiletOnly: boolean) {
     // Baignoire et rideau de douche
     cv.hline(2, 3, 30, '#8b93a1');
     for (let j = 4; j < 30; j++) for (let i = 0; i < 6; i++) cv.set(2 + i, j, i % 2 ? '#7fc8ff' : '#a6dbff');
+    solid(cv, 2, 22, 30, 12, 0.74, '#f4f4f8', '#e6eef5');
     cv.box(2, 22, 30, 12, '#f4f4f8');
     cv.rect(8, 23, 22, 2, '#7fc8ff');
     cv.sprite(['mm', 'm.', 'm.'], 26, 18, { m: '#c9ced6' });
@@ -457,6 +550,7 @@ function bathroom(cv: Canvas, toiletOnly: boolean) {
   cv.frame(sx, 3, 11, 10, '#c9ced6');
   cv.set(sx + 3, 5, '#ffffff');
   cv.set(sx + 4, 6, '#ffffff');
+  solid(cv, sx - 1, 16, 13, 4, 0.8, '#f4f4f8');
   cv.box(sx - 1, 16, 13, 4, '#f4f4f8');
   cv.rect(sx + 2, 16, 7, 2, '#7fc8ff');
   cv.box(sx + 4, 20, 5, 14, '#f4f4f8');
@@ -465,9 +559,11 @@ function bathroom(cv: Canvas, toiletOnly: boolean) {
   if (toiletOnly) {
     // Toilettes
     cv.box(28, 12, 12, 10, '#f4f4f8');
+    solid(cv, 26, 22, 16, 5, 0.82, '#f4f4f8', '#e6eef5');
     cv.box(26, 22, 16, 5, '#f4f4f8');
     cv.box(29, 27, 10, 8, '#f4f4f8');
     cv.shadow(29, 35, 10);
+    solid(cv, 46, 18, 6, 6, 0.86, '#ffffff');
     cv.box(46, 18, 6, 6, '#ffffff'); // papier
     cv.frame(46, 18, 6, 6, '#c9ced6');
     plant(cv, 55, 26);
@@ -475,6 +571,7 @@ function bathroom(cv: Canvas, toiletOnly: boolean) {
 }
 
 function office(cv: Canvas) {
+  solid(cv, 4, 20, 34, 4, 0.8, '#b7794a');
   cv.box(4, 20, 34, 4, '#b7794a'); // bureau
   cv.box(6, 24, 4, 12, '#a8713f');
   cv.box(32, 24, 4, 12, '#a8713f');
@@ -500,12 +597,14 @@ function cabinet(cv: Canvas, seed: string) {
   picture(cv, 17, 5, 8, 6, 'montagne');
   picture(cv, 27, 5, 8, 6, 'mer');
   for (const ax of [6, 40]) {
+    solid(cv, ax - 1, 22, 18, 13, 0.86, FABRIC.violet);
     cv.box(ax, 22, 16, 8, FABRIC.violet);
     cv.box(ax - 1, 27, 4, 8, dark(FABRIC.violet, 0.1));
     cv.box(ax + 13, 27, 4, 8, dark(FABRIC.violet, 0.1));
     cv.box(ax + 2, 29, 12, 5, light(FABRIC.violet, 0.1));
     cv.shadow(ax - 1, 35, 18);
   }
+  solid(cv, 25, 33, 12, 3, 0.83, '#b7794a');
   cv.box(25, 33, 12, 3, '#b7794a');
   cv.vline(26, 36, 4, '#7d4f30');
   cv.vline(35, 36, 4, '#7d4f30');
@@ -526,6 +625,7 @@ function terrace(cv: Canvas) {
   cv.vline(45, 33, 5, '#7d4f30');
   cv.shadow(26, 38, 22);
   // Petite table ronde et un verre
+  solid(cv, 17, 34, 8, 2, 0.84, '#c9ced6');
   cv.box(17, 34, 8, 2, '#c9ced6');
   cv.vline(21, 36, 5, '#8b93a1');
   cv.rect(19, 41, 5, 1, '#8b93a1');
@@ -545,12 +645,14 @@ function entrance(cv: Canvas) {
   cv.box(31, 5, 5, 10, FABRIC.corail);
   cv.sprite(['.yy.', 'yyyy'], 33, 1, { y: '#ffd76a' }); // chapeau
   // Meuble à chaussures
+  solid(cv, 24, 26, 14, 8, 0.82, '#a8713f');
   cv.box(24, 26, 14, 8, '#a8713f');
   cv.sprite(['rr.bb', 'rrrbbb'], 26, 24, { r: '#e05252', b: '#3a3f5c' });
   cv.shadow(24, 34, 14);
   // Miroir et console avec les clés
   cv.box(43, 4, 9, 11, '#bfe6ff');
   cv.set(45, 6, '#ffffff');
+  solid(cv, 41, 17, 14, 3, 0.82, '#b7794a');
   cv.box(41, 17, 14, 3, '#b7794a');
   cv.vline(42, 20, 10, '#7d4f30');
   cv.vline(53, 20, 10, '#7d4f30');
@@ -559,18 +661,21 @@ function entrance(cv: Canvas) {
 }
 
 function storage(cv: Canvas) {
+  solid(cv, 2, 3, 24, 20, 0.84, '#c9ced6');
   cv.box(2, 3, 24, 20, '#c9ced6');
   for (const sy of [9, 15]) cv.hline(3, sy, 22, '#8b93a1');
   // Boîtes et bacs posés sur les étagères (x, haut, hauteur, couleur)
   const boxes: [number, number, number, C][] = [[4, 5, 4, '#d9a066'], [12, 4, 5, '#7fc8ff'], [19, 6, 3, '#d9a066'], [4, 11, 4, '#ff8fab'], [13, 10, 5, '#d9a066'], [4, 17, 5, '#8fd16a'], [14, 18, 4, '#d9a066']];
   for (const [bx, by, bh, c] of boxes) cv.box(bx, by, 7, bh, c);
   // Machine à laver
+  solid(cv, 33, 12, 15, 20, 0.85, '#f4f4f8');
   cv.box(32, 12, 16, 20, '#f4f4f8');
   cv.hline(33, 15, 14, '#c9ced6');
   for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) if (x * x + y * y <= 26) cv.set(40 + x, 23 + y, x * x + y * y >= 18 ? '#8b93a1' : '#7fc8ff');
   cv.set(44, 13, '#8fd16a');
   cv.shadow(32, 32, 16);
   // Panier à linge
+  solid(cv, 51, 26, 10, 9, 0.84, '#d9a066', '#7a5a3a');
   cv.box(51, 26, 10, 9, '#d9a066');
   cv.sprite(['.bb.r', 'bbrrr'], 52, 24, { b: FABRIC.bleu, r: FABRIC.rose });
   cv.shadow(51, 35, 10);
@@ -614,9 +719,6 @@ function mess(cv: Canvas, level: Level | null, seed: string) {
 
 /* ---------- Profondeur : murs de côté et sol en perspective ---------- */
 
-/** Point de fuite : un peu au-dessus du milieu de la pièce. */
-const VX = 32;
-const VY = 9;
 const SIDE = 7; // largeur des murs de côté, au plus près
 
 /** Hauteur du bas des murs de côté à la colonne x (le mur du fond s'arrête en FLOOR). */
@@ -754,9 +856,12 @@ function catTree(cv: Canvas, x: number, y: number) {
   };
   post(x + 2, y + 3, 15);
   post(x + 8, y + 9, 9);
+  solid(cv, x, y, 7, 3, 0.93, carpet);
   cv.box(x, y, 7, 3, carpet); // plateforme du haut
+  solid(cv, x + 4, y + 7, 8, 6, 0.93, carpet);
   cv.box(x + 4, y + 7, 8, 6, carpet); // niche
   cv.rect(x + 7, y + 9, 3, 3, '#5a4a3a');
+  solid(cv, x - 1, y + 17, 14, 3, 0.93, carpet);
   cv.box(x - 1, y + 17, 14, 3, carpet); // socle
   cv.vline(x + 6, y + 3, 2, INK); // pompon
   cv.set(x + 6, y + 5, '#ff8fab');
@@ -805,6 +910,7 @@ function extras(cv: Canvas, kind: RoomKind) {
       break;
     case 'entree':
     case 'logement':
+      solid(cv, 19, 28, 4, 8, 0.88, '#3a3f5c');
       cv.box(19, 28, 4, 8, '#3a3f5c'); // porte-parapluie
       cv.vline(20, 22, 6, '#e05252');
       cv.sprite(['.rr.', 'rrrr'], 19, 21, { r: '#e05252' });
@@ -813,6 +919,7 @@ function extras(cv: Canvas, kind: RoomKind) {
     case 'rangement':
       cv.vline(28, 16, 18, '#a8713f'); // balai
       cv.sprite(['.yyy.', 'yyyyy', 'y.y.y'], 26, 34, { y: '#e8b84a' });
+      solid(cv, 30, 36, 6, 5, 0.86, '#6c8cd5', '#bfe6ff');
       cv.box(30, 36, 6, 5, '#6c8cd5'); // seau
       break;
     default:
@@ -908,6 +1015,7 @@ export const OLD_STYLE: RoomStyle = { depth: false, light: false, props: false, 
 export function roomArtHD(kind: RoomKind, level: Level | null, seed: string, style: RoomStyle = BEST_STYLE): { w: number; h: number; rects: { x: number; y: number; w: number; fill: C }[] } {
   const cv = new Canvas(HD_W, HD_H);
   cv.props = style.props;
+  cv.depth = style.depth;
   cv.plants = [...kind].reduce((a, ch) => a + ch.charCodeAt(0), 0);
   wall(cv, kind);
   if (style.depth) {
