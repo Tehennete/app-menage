@@ -7,6 +7,8 @@ import { update, useNow } from '../store';
 import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar } from './common';
 import { BlinkCat, Cat, Icon, furColor, moodOf } from './sprites';
 import { useMe } from '../sync/manager';
+import { unreadNotes } from '../engine/together';
+import { NoteCard } from './Together';
 import { playSound } from './sounds';
 
 interface Props {
@@ -188,6 +190,14 @@ export function Today({ state, today, idx, open, goRooms }: Props) {
           );
         })}
       </section>
+
+      {me
+        ? unreadNotes(state, me).slice(-3).map((n) => (
+            <div className="note-arrival" key={n.id}>
+              <NoteCard state={state} note={n} me={me} onRead={() => undefined} />
+            </div>
+          ))
+        : null}
 
       {thanks.length ? (
         <section className="card thanks-card" role="status">

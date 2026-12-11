@@ -368,6 +368,9 @@ export function emptyState(today: ISODate, people: { id: string; name: string }[
     groups: [],
     rules: { maxPerDay: null },
     animals: [],
+    shop: [],
+    wishes: [],
+    notes: [],
   };
 }
 

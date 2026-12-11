@@ -43,6 +43,9 @@ export const normalize = (s: AppState): AppState => ({
   groups: s.groups ?? [],
   rules: s.rules ?? { maxPerDay: null },
   animals: s.animals ?? [],
+  shop: s.shop ?? [],
+  wishes: s.wishes ?? [],
+  notes: s.notes ?? [],
 });
 
 const isState = (s: unknown): s is AppState => {

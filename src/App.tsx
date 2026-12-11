@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { indexLog } from './engine/engine';
 import { ensureWeek, pruneSwaps } from './engine/actions';
 import { LOCAL, setDeviceMe, setScope, update, useAppState, useStoreInfo, useToday } from './store';
-import { publishHousehold, signOut, useSyncStatus } from './sync/manager';
+import { publishHousehold, signOut, useMe, useSyncStatus } from './sync/manager';
 import { supabase } from './sync/client';
 import { type Modal } from './ui/common';
 import { Cat, Icon, type IconName } from './ui/sprites';
@@ -14,12 +14,15 @@ import { Onboarding } from './ui/Onboarding';
 import { AccountForm, JoinForm } from './ui/Account';
 import { AnimalSheet } from './ui/Animals';
 import { MedalCeremony } from './ui/Ceremony';
+import { Together, togetherLabel } from './ui/Together';
+import { unreadNotes } from './engine/together';
 import { OneOffSheet, SettingsSheet, TaskEditor, TaskSheet } from './ui/Sheets';
 
-type Tab = 'today' | 'rooms' | 'week' | 'bilan';
+type Tab = 'today' | 'rooms' | 'nous' | 'week' | 'bilan';
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'today', label: "Aujourd'hui", icon: 'today' },
   { id: 'rooms', label: 'Pièces', icon: 'rooms' },
+  { id: 'nous', label: 'Nous', icon: 'us' },
   { id: 'week', label: 'Semaine', icon: 'week' },
   { id: 'bilan', label: 'Bilan', icon: 'bilan' },
 ];
@@ -77,6 +80,8 @@ export function App() {
   const [error, setError] = useState('');
   const idx = useMemo(() => indexLog(state.log), [state.log]);
   const close = useCallback(() => setModal(null), []);
+  const me = useMe();
+  const unread = me ? unreadNotes(state, me).length : 0;
 
   // Nouvelle semaine : on fige ce que chacun avait prévu, pour les médailles
   useEffect(() => {
@@ -130,6 +135,7 @@ export function App() {
       <main>
         {tab === 'today' ? <Today state={state} today={today} idx={idx} open={setModal} goRooms={() => setTab('rooms')} /> : null}
         {tab === 'rooms' ? <Rooms state={state} today={today} idx={idx} open={setModal} /> : null}
+        {tab === 'nous' ? <Together state={state} /> : null}
         {tab === 'week' ? <Week state={state} today={today} idx={idx} /> : null}
         {tab === 'bilan' ? <Bilan state={state} today={today} /> : null}
       </main>
@@ -140,7 +146,8 @@ export function App() {
         {TABS.map((t) => (
           <button type="button" key={t.id} className={'navbtn' + (t.id === tab ? ' on' : '')} aria-current={t.id === tab ? 'page' : undefined} onClick={() => setTab(t.id)}>
             <Icon name={t.icon} size={24} />
-            <span>{t.label}</span>
+            <span>{t.id === 'nous' ? togetherLabel(state) : t.label}</span>
+            {t.id === 'nous' && unread ? <span className="navdot" aria-label={`${unread} mot${unread > 1 ? 's' : ''} non lu${unread > 1 ? 's' : ''}`}>{unread}</span> : null}
           </button>
         ))}
       </nav>

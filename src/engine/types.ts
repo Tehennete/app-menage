@@ -47,6 +47,51 @@ export interface Animal {
   notes?: string;
 }
 
+/* ---------- Vie à plusieurs : courses, envies, petits mots ---------- */
+
+export type Aisle = 'frais' | 'fruits' | 'epicerie' | 'boissons' | 'surgeles' | 'hygiene' | 'maison' | 'animaux' | 'autre';
+
+/** Un article de la liste de courses. */
+export interface ShopItem {
+  id: string;
+  name: string;
+  qty?: string;
+  aisle: Aisle;
+  by: PersonId | null;
+  at: number;
+  /** Acheté : quand et par qui. */
+  doneAt?: number | null;
+  doneBy?: PersonId | null;
+  /** Rangé hors du panier (gardé pour les articles habituels). */
+  cleared?: boolean;
+}
+
+export type WishKind = 'sortie' | 'resto' | 'film' | 'voyage' | 'maison' | 'autre';
+
+/** Une envie, une idée de sortie ou de projet. */
+export interface Wish {
+  id: string;
+  text: string;
+  kind: WishKind;
+  by: PersonId | null;
+  at: number;
+  /** Ceux qui ont dit « moi aussi ». */
+  likes: PersonId[];
+  doneAt?: number | null;
+}
+
+/** Un petit mot laissé aux autres (ou à une personne). */
+export interface Note {
+  id: string;
+  from: PersonId;
+  to: PersonId | null;
+  text: string;
+  at: number;
+  readBy: PersonId[];
+  /** Un cœur en retour. */
+  hearts?: PersonId[];
+}
+
 export interface Room {
   id: string;
   name: string;
@@ -166,6 +211,9 @@ export interface AppState {
   groups: string[];
   rules: Rules;
   animals: Animal[];
+  shop: ShopItem[];
+  wishes: Wish[];
+  notes: Note[];
 }
 
 /** Règles générales de répartition. */
