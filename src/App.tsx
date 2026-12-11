@@ -9,31 +9,31 @@ import { Cat, Icon, type IconName } from './ui/sprites';
 import { Today } from './ui/Today';
 import { Rooms } from './ui/Rooms';
 import { Week } from './ui/Week';
-import { Bilan } from './ui/Bilan';
 import { Onboarding } from './ui/Onboarding';
 import { AccountForm, JoinForm } from './ui/Account';
 import { AnimalSheet } from './ui/Animals';
 import { MedalCeremony } from './ui/Ceremony';
 import { Together, togetherLabel } from './ui/Together';
 import { Courses } from './ui/Courses';
+import { Overview } from './ui/Overview';
 import { ExpenseSheet, Finances, TagSheet } from './ui/Finances';
 import { unreadNotes } from './engine/together';
 import { OneOffSheet, SettingsSheet, TaskEditor, TaskSheet } from './ui/Sheets';
 
-type Tab = 'menage' | 'courses' | 'finances' | 'nous';
-type Sub = 'today' | 'rooms' | 'week' | 'bilan';
+type Tab = 'menage' | 'courses' | 'finances' | 'nous' | 'bilan';
+type Sub = 'today' | 'rooms' | 'week';
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'menage', label: 'Ménage', icon: 'broom' },
   { id: 'courses', label: 'Courses', icon: 'cart' },
   { id: 'finances', label: 'Finances', icon: 'coin' },
   { id: 'nous', label: 'Nous', icon: 'us' },
+  { id: 'bilan', label: 'Bilan', icon: 'bilan' },
 ];
 
 const SUBS: { id: Sub; label: string; icon: IconName }[] = [
   { id: 'today', label: "Aujourd'hui", icon: 'today' },
   { id: 'rooms', label: 'Pièces', icon: 'rooms' },
   { id: 'week', label: 'Semaine', icon: 'week' },
-  { id: 'bilan', label: 'Bilan', icon: 'bilan' },
 ];
 
 /** Premier lancement : rejoindre un foyer existant avec son code. */
@@ -156,12 +156,12 @@ export function App() {
             {sub === 'today' ? <Today state={state} today={today} idx={idx} open={setModal} goRooms={() => setSub('rooms')} /> : null}
             {sub === 'rooms' ? <Rooms state={state} today={today} idx={idx} open={setModal} /> : null}
             {sub === 'week' ? <Week state={state} today={today} idx={idx} /> : null}
-            {sub === 'bilan' ? <Bilan state={state} today={today} /> : null}
           </>
         ) : null}
         {tab === 'courses' ? <Courses state={state} /> : null}
         {tab === 'finances' ? <Finances state={state} today={today} open={setModal} /> : null}
         {tab === 'nous' ? <Together state={state} /> : null}
+        {tab === 'bilan' ? <Overview state={state} today={today} usLabel={togetherLabel(state)} /> : null}
       </main>
 
       {modal ? null : <MedalCeremony state={state} today={today} />}

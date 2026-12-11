@@ -140,14 +140,18 @@ Dans l'app : Réglages > Rappels sur cet appareil > Activer, puis « Envoyer un 
   une autre tâche (le sol après l'aspirateur).
 - **Maximum par jour** (Réglages > Règles de répartition) : au-delà, la tâche passe à l'autre
   s'il a de la place, sinon elle est reportée. Les tâches à heure fixe ne comptent pas.
-- **Quatre onglets** : Ménage (Aujourd'hui, Pièces, Semaine, Bilan), Courses, Finances et Nous.
+- **Cinq onglets** : Ménage (Aujourd'hui, Pièces, Semaine), Courses, Finances, Nous et Bilan.
+- **Bilan** : médailles et statistiques du ménage, puis courses (articles les plus achetés, rayons,
+  qui fait les courses), finances (par mois, par étiquette, payé et consommé) et Nous (envies
+  réalisées, petits mots), sur le mois, 3 mois ou 12 mois.
 - **Courses** : la liste rangée par sections et sous-sections (Alimentation › Fruits), un catalogue
   où tout article saisi est enregistré, ajout et retrait d'un toucher, favoris (5, 10, 20 ou 30
   articles), suggestions pendant la saisie, catalogue modifiable (sections, sous-sections, articles).
 - **Finances** : dépenses et remboursements avec étiquette en image (icône en pixels ou photo,
   étiquettes personnalisables), date, nom, payeur, montant et devise (taux BCE via Frankfurter,
   modifiable), division égale, en pourcentage ou en montants (les parts non touchées se mettent
-  à jour) ; soldes, virements pour remettre les comptes à zéro, dépenses du mois par étiquette.
+  à jour) ; sous-onglet Soldes : solde de chacun, virements pour tout remettre à zéro, détail
+  de qui doit à qui entre chaque personne, derniers remboursements.
 - **Nous** (ou Ensemble, ou Perso) : envies et sorties avec « moi aussi » et tirage au hasard ;
   petits mots qui s'affichent sur l'écran Aujourd'hui de la personne jusqu'à ce qu'elle les lise.
 - **Plan de l'appartement** (Pièces > Plan) : une scène en pixel art par pièce, meublée d'après

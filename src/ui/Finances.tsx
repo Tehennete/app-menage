@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AppState, Expense, ISODate, PersonId, SplitMode, Tag } from '../engine/types';
 import {
-  CURRENCIES, balances, decimalsOf, deleteExpense, deleteTag, ensureTags, evenValues, formatMoney, homeAmount, moneyInput, monthByTag,
+  CURRENCIES, balances, pairDebts, personTotals, decimalsOf, deleteExpense, deleteTag, ensureTags, evenValues, formatMoney, homeAmount, moneyInput, monthByTag,
   myShare, parseMoney, recordTransfer, redistribute, saveExpense, saveTag, setHomeCurrency, settle, splitGap,
 } from '../engine/finance';
 import { formatShort } from '../engine/dates';
@@ -28,6 +28,7 @@ const tagOf = (state: AppState, id: string | null): Tag | undefined => (id ? sta
 export function Finances({ state, today, open }: { state: AppState; today: ISODate; open: (m: Modal) => void }) {
   const me = useMe();
   const [month, setMonth] = useState(today.slice(0, 7));
+  const [part, setPart] = useState<'depenses' | 'soldes'>('depenses');
   useEffect(() => {
     if (!state.tags.length) update(ensureTags);
   }, [state.tags.length]);
@@ -52,33 +53,25 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
       </header>
 
       {!solo ? (
-        <section className="card col">
-          <h2 className="light">Les comptes</h2>
-          {people.map((p) => {
-            const v = bal[p.id] ?? 0;
-            return (
-              <div key={p.id} className="spread balance">
-                <span className="with-icon"><Avatar person={p} size={26} /> <span className="px">{p.name}</span></span>
-                <span className={'px money ' + (v > 0 ? 'plus' : v < 0 ? 'minus' : '')}>
-                  {v > 0 ? `on lui doit ${formatMoney(v, home)}` : v < 0 ? `doit ${formatMoney(-v, home)}` : 'à jour'}
-                </span>
-              </div>
-            );
-          })}
-          {plan.length ? (
-            <div className="col tight settle">
-              <span className="sub">Pour remettre les comptes à zéro :</span>
-              {plan.map((t) => (
-                <div key={t.from + t.to} className="spread">
-                  <span>{personOf(state, t.from).name} rembourse <b>{formatMoney(t.amount, home)}</b> à {personOf(state, t.to).name}</span>
-                  <button type="button" className="btn small" onClick={() => update((s) => recordTransfer(s, t, today, me, Date.now()))}>C'est fait</button>
-                </div>
-              ))}
-            </div>
-          ) : state.expenses.length ? (
-            <span className="sub">Les comptes sont équilibrés.</span>
-          ) : null}
-        </section>
+        <div className="grid2" role="tablist" aria-label="Finances">
+          <button type="button" role="tab" className={'pill tab' + (part === 'depenses' ? ' on' : '')} aria-selected={part === 'depenses'} onClick={() => setPart('depenses')}>Dépenses</button>
+          <button type="button" role="tab" className={'pill tab' + (part === 'soldes' ? ' on' : '')} aria-selected={part === 'soldes'} onClick={() => setPart('soldes')}>
+            Soldes{plan.length ? ` (${plan.length})` : ''}
+          </button>
+        </div>
+      ) : null}
+
+      {part === 'soldes' && !solo ? (
+        <Balances state={state} today={today} me={me} open={open} />
+      ) : (
+      <>
+      {!solo && plan.length ? (
+        <button type="button" className="card owe-banner" onClick={() => setPart('soldes')}>
+          {plan.slice(0, 2).map((t) => (
+            <span key={t.from + t.to}>{personOf(state, t.from).name} doit <b>{formatMoney(t.amount, home)}</b> à {personOf(state, t.to).name}</span>
+          ))}
+          <span className="linkbtn">Voir les soldes ›</span>
+        </button>
       ) : null}
 
       <div className={solo ? 'col' : 'grid2'}>
@@ -153,7 +146,98 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
         </Field>
         <button type="button" className="btn small" onClick={() => open({ kind: 'tags' })}>Gérer les étiquettes</button>
       </section>
+      </>
+      )}
     </div>
+  );
+}
+
+/* ---------- Soldes : qui doit de l'argent à qui ---------- */
+
+function Balances({ state, today, me, open }: { state: AppState; today: ISODate; me: PersonId | null; open: (m: Modal) => void }) {
+  const home = state.finance.currency;
+  const people = peopleOf(state);
+  const bal = balances(state);
+  const plan = settle(bal);
+  const pairs = pairDebts(state);
+  const totals = personTotals(state);
+  const transfers = state.expenses.filter((e) => e.kind === 'remboursement').sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.at - a.at)).slice(0, 12);
+  const max = Math.max(1, ...people.map((p) => Math.abs(bal[p.id] ?? 0)));
+  // Un virement n'a de sens à trois ou plus que s'il diffère des dettes directes
+  const samePlan = plan.length === pairs.length && plan.every((t) => pairs.some((p) => p.from === t.from && p.to === t.to && p.amount === t.amount));
+
+  return (
+    <>
+      <section className="card col">
+        <h2 className="light">Le solde de chacun</h2>
+        {people.map((p) => {
+          const v = bal[p.id] ?? 0;
+          return (
+            <div key={p.id} className="col tight balancerow">
+              <div className="spread">
+                <span className="with-icon"><Avatar person={p} size={26} /> <span className="px">{p.name}</span></span>
+                <span className={'px money ' + (v > 0 ? 'plus' : v < 0 ? 'minus' : '')}>{v > 0 ? '+' : v < 0 ? '−' : ''}{formatMoney(Math.abs(v), home)}</span>
+              </div>
+              <div className="duobar" aria-hidden="true">
+                <span className="duo-neg">{v < 0 ? <span style={{ width: `${(-v / max) * 100}%` }} /> : null}</span>
+                <span className="duo-pos">{v > 0 ? <span style={{ width: `${(v / max) * 100}%` }} /> : null}</span>
+              </div>
+              <span className="sub">
+                {v > 0 ? 'On lui doit de l’argent' : v < 0 ? 'Doit de l’argent' : 'À jour'} · a payé {formatMoney(totals[p.id]?.paid ?? 0, home)}, sa part {formatMoney(totals[p.id]?.share ?? 0, home)}
+              </span>
+            </div>
+          );
+        })}
+      </section>
+
+      <section className="card col">
+        <h2 className="light">Pour tout remettre à zéro</h2>
+        {plan.length ? (
+          plan.map((t) => (
+            <div key={t.from + t.to} className="transfer">
+              <span className="with-icon"><Avatar person={personOf(state, t.from)} size={24} /></span>
+              <span className="grow">
+                <b>{personOf(state, t.from).name}</b> rembourse <b className="px">{formatMoney(t.amount, home)}</b> à <b>{personOf(state, t.to).name}</b>
+              </span>
+              <button type="button" className="btn small" onClick={() => update((s) => recordTransfer(s, t, today, me, Date.now()))}>C'est fait</button>
+            </div>
+          ))
+        ) : (
+          <span className="sub">Les comptes sont à zéro. Personne ne doit rien à personne.</span>
+        )}
+        {plan.length ? <span className="hint">Le moins de virements possible. « C'est fait » enregistre le remboursement.</span> : null}
+      </section>
+
+      {pairs.length && !samePlan ? (
+        <section className="card col">
+          <h2 className="light">Le détail entre chaque personne</h2>
+          {pairs.map((t) => (
+            <div key={t.from + t.to} className="spread statline">
+              <span>{personOf(state, t.from).name} doit à {personOf(state, t.to).name}</span>
+              <span className="px money">{formatMoney(t.amount, home)}</span>
+            </div>
+          ))}
+          <span className="hint">Ce que chacun doit directement à chaque autre, d'après les dépenses partagées entre eux.</span>
+        </section>
+      ) : null}
+
+      <section className="card col">
+        <div className="spread">
+          <h2 className="light">Derniers remboursements</h2>
+          <button type="button" className="btn small" onClick={() => open({ kind: 'expense', id: null, type: 'remboursement' })}>+ Remboursement</button>
+        </div>
+        {transfers.length ? (
+          transfers.map((e) => (
+            <button key={e.id} type="button" className="spread statline linkrow" onClick={() => open({ kind: 'expense', id: e.id, type: 'remboursement' })}>
+              <span>{personOf(state, e.paidBy).name} → {personOf(state, e.split.people[0]).name} <span className="sub">· {formatShort(e.date)}</span></span>
+              <span className="px money">{formatMoney(homeAmount(e, home), home)}</span>
+            </button>
+          ))
+        ) : (
+          <span className="sub">Aucun remboursement pour le moment.</span>
+        )}
+      </section>
+    </>
   );
 }
 

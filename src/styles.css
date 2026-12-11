@@ -156,7 +156,7 @@ h3 { font-family: var(--pixel); font-weight: 600; font-size: 16px; color: var(--
 .histrow { display: flex; align-items: center; gap: 10px; padding: 4px 2px 4px 10px; background: var(--card); border: 2px solid var(--line); font-size: 13px; }
 
 /* Navigation */
-.nav { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); width: 100%; max-width: 480px; height: 64px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--card); border-top: 2px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+.nav { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); width: 100%; max-width: 480px; height: 64px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--card); border-top: 2px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 .navbtn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: none; border: 0; color: var(--muted); font-family: var(--pixel); font-size: 13px; }
 .navbtn.on { color: var(--accent); }
 
@@ -423,7 +423,7 @@ span.thanks { cursor: default; }
 .statline { gap: 8px; font-size: 14px; }
 
 /* ---------- Sous-onglets du ménage ---------- */
-.subnav { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 8px 12px; background: var(--bg); border-bottom: 2px solid var(--line); }
+.subnav { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 8px 12px; background: var(--bg); border-bottom: 2px solid var(--line); }
 .subbtn { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 44px; padding: 4px 2px; background: var(--card); border: 2px solid var(--line); color: var(--muted); font-family: var(--pixel); font-size: 12px; }
 .subbtn.on { background: var(--accent); color: var(--line); }
 .subnav + .screen { padding-top: 12px; }
@@ -480,3 +480,18 @@ span.thanks { cursor: default; }
 .colorbtn { width: 32px; height: 32px; border: 2px solid var(--line); }
 .colorbtn.on { outline: 3px solid var(--text); outline-offset: 1px; }
 .tagrow { text-align: left; padding: 8px 10px; gap: 10px; }
+
+/* ---------- Soldes ---------- */
+.owe-banner { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; font-size: 14px; box-shadow: none; }
+.balancerow { padding: 4px 0; }
+.duobar { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; height: 10px; }
+.duo-neg, .duo-pos { position: relative; display: block; background: rgba(255, 255, 255, 0.05); }
+.duo-neg > span { position: absolute; right: 0; top: 0; bottom: 0; background: var(--urgent); border-radius: 4px 0 0 4px; }
+.duo-pos > span { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ok); border-radius: 0 4px 4px 0; }
+.transfer { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.linkrow { background: none; border: 0; padding: 4px 0; color: var(--text); text-align: left; width: 100%; }
+
+/* ---------- Bilan global ---------- */
+.grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.pill.tab.small { font-size: 12px; padding-left: 2px; padding-right: 2px; }
+.bars.tall .barcol { height: 110px; }

@@ -276,3 +276,48 @@ export function monthByTag(state: AppState, month: string): TagTotal[] {
 
 /** Ce que la dépense représente pour une personne : sa part, dans la devise du foyer. */
 export const myShare = (state: AppState, e: Expense, me: PersonId): number => homeShares(e, state.finance.currency)[me] ?? 0;
+
+/* ---------- Qui doit à qui ---------- */
+
+/**
+ * Les dettes entre chaque paire de personnes, sans simplification : ce que chacun doit
+ * directement à chaque autre, une fois compensé dans les deux sens et les remboursements déduits.
+ */
+export function pairDebts(state: AppState): Transfer[] {
+  const home = state.finance.currency;
+  const owe = new Map<string, number>(); // « a>b » : ce que a doit à b
+  const add = (a: PersonId, b: PersonId, v: number) => owe.set(`${a}>${b}`, (owe.get(`${a}>${b}`) ?? 0) + v);
+  for (const e of state.expenses) {
+    for (const [p, v] of Object.entries(homeShares(e, home))) if (p !== e.paidBy && v) add(p, e.paidBy, v);
+  }
+  const ids = [...new Set([...owe.keys()].flatMap((k) => k.split('>')))].sort();
+  const out: Transfer[] = [];
+  for (let i = 0; i < ids.length; i++)
+    for (let j = i + 1; j < ids.length; j++) {
+      const a = ids[i];
+      const b = ids[j];
+      const net = (owe.get(`${a}>${b}`) ?? 0) - (owe.get(`${b}>${a}`) ?? 0);
+      if (net > 0) out.push({ from: a, to: b, amount: net });
+      if (net < 0) out.push({ from: b, to: a, amount: -net });
+    }
+  return out.sort((x, y) => y.amount - x.amount);
+}
+
+export interface PersonTotals {
+  /** Ce que la personne a payé pour des dépenses (sans les remboursements). */
+  paid: number;
+  /** Sa part de ces dépenses. */
+  share: number;
+}
+
+/** Ce que chacun a avancé et consommé, sur une période (toutes les dates si non précisée). */
+export function personTotals(state: AppState, from?: ISODate, to?: ISODate): Record<PersonId, PersonTotals> {
+  const home = state.finance.currency;
+  const out: Record<PersonId, PersonTotals> = Object.fromEntries(state.people.map((p) => [p.id, { paid: 0, share: 0 }]));
+  for (const e of state.expenses) {
+    if (e.kind !== 'depense' || (from && e.date < from) || (to && e.date > to)) continue;
+    (out[e.paidBy] ??= { paid: 0, share: 0 }).paid += homeAmount(e, home);
+    for (const [p, v] of Object.entries(homeShares(e, home))) (out[p] ??= { paid: 0, share: 0 }).share += v;
+  }
+  return out;
+}

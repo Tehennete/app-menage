@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { seedState } from './actions';
 import {
-  apportion, balances, deleteTag, ensureTags, evenValues, formatMoney, homeAmount, monthByTag, parseMoney, recordTransfer, redistribute,
+  apportion, balances, pairDebts, personTotals, deleteTag, ensureTags, evenValues, formatMoney, homeAmount, monthByTag, parseMoney, recordTransfer, redistribute,
   saveExpense, settle, sharesOf, splitGap,
 } from './finance';
 import type { AppState, Expense } from './types';
@@ -53,11 +53,15 @@ describe('finances', () => {
     expect(homeAmount(s.expenses[2], 'EUR')).toBe(1800);
     let b = balances(s);
     expect(b).toEqual({ p1: 4500, p2: -1500, p3: -3000 });
+    // Entre chaque paire : Jennifer doit 30 à Hugo, Hugo lui doit 15 pour le resto, donc 15 net ; Sam doit 30 à Hugo
+    expect(pairDebts(s)).toEqual([{ from: 'p3', to: 'p1', amount: 3000 }, { from: 'p2', to: 'p1', amount: 1500 }]);
+    expect(personTotals(s)).toMatchObject({ p1: { paid: 9000, share: 4500 }, p2: { paid: 3000, share: 4500 }, p3: { paid: 1800, share: 4800 } });
     const plan = settle(b);
     expect(plan).toEqual([{ from: 'p3', to: 'p1', amount: 3000 }, { from: 'p2', to: 'p1', amount: 1500 }]);
     for (const t of plan) s = recordTransfer(s, t, '2026-12-05', null, 9);
     b = balances(s);
     expect(Object.values(b).every((x) => x === 0)).toBe(true);
+    expect(pairDebts(s)).toEqual([]);
     expect(monthByTag(s, '2026-12')).toEqual([{ tag: 'tag-courses', total: 9000 }, { tag: 'tag-resto', total: 3000 }, { tag: null, total: 1800 }]);
     s = deleteTag(s, 'tag-resto');
     expect(s.expenses[1].tag).toBeNull();

@@ -12,6 +12,7 @@ import { Icon, Medal, furColor } from './sprites';
 
 const LABEL: Record<PeriodKind, string> = { week: 'Semaine', month: 'Mois', year: 'Année' };
 
+/** Le bilan du ménage : médailles, historique et statistiques (dans l'onglet Bilan). */
 export function Bilan({ state, today }: { state: AppState; today: ISODate }) {
   const m = useMemo(() => medals(state, today), [state, today]);
   const [period, setPeriod] = useState<PeriodKind>('week');
@@ -28,13 +29,7 @@ export function Bilan({ state, today }: { state: AppState; today: ISODate }) {
   const [view, setView] = useState<'medals' | 'stats'>('medals');
 
   return (
-    <div className="screen">
-      <header className="head">
-        <div className="head-text">
-          <span className="sub">Médailles, historique et statistiques</span>
-          <h1>Bilan</h1>
-        </div>
-      </header>
+    <div className="col">
 
       <div className="grid2" role="tablist" aria-label="Rubriques du bilan">
         <button type="button" role="tab" className={'pill tab' + (view === 'medals' ? ' on' : '')} aria-selected={view === 'medals'} onClick={() => setView('medals')}>Médailles</button>

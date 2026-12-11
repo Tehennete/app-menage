@@ -186,7 +186,7 @@ export function removeNote(state: AppState, id: string): AppState {
 const DAY = 86_400_000;
 
 /**
- * Range ce qui n'a plus besoin d'être gardé : les achats de plus de 7 jours (en gardant le dernier
+ * Range ce qui n'a plus besoin d'être gardé : les achats de plus d'un an (en gardant le dernier
  * achat de chaque article, pour les « habituels », jusqu'à 60 articles) et les mots lus de plus de 60 jours.
  */
 export function pruneTogether(state: AppState, now: number): AppState {
@@ -197,7 +197,8 @@ export function pruneTogether(state: AppState, now: number): AppState {
     if (!cur || (cur.doneAt ?? 0) < x.doneAt) lastOf.set(k, x);
   }
   const keep = new Set([...lastOf.values()].sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)).slice(0, 60));
-  const shop = state.shop.filter((x) => !x.doneAt || now - x.doneAt < 7 * DAY || keep.has(x));
+  // Les achats de l'année restent, pour le bilan des courses
+  const shop = state.shop.filter((x) => !x.doneAt || now - x.doneAt < 400 * DAY || keep.has(x));
   const notes = state.notes.filter((n) => now - n.at < 60 * DAY || state.people.some((p) => !p.left && !n.readBy.includes(p.id) && (n.to === null || n.to === p.id) && n.from !== p.id));
   if (shop.length === state.shop.length && notes.length === state.notes.length) return state;
   return { ...state, shop, notes };

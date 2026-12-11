@@ -37,9 +37,9 @@ describe('courses', () => {
     // Racheter : le lait revient avec son rayon, et sort des habituels
     s = addShopItems(s, 'lait', 'p1', T0 + 5 * H);
     expect(usualItems(s).map((x) => x.name)).toEqual(['Pain']);
-    // Dix jours plus tard, on ne garde que le dernier achat de chaque article
+    // Plus d'un an plus tard, on ne garde que le dernier achat de chaque article
     s = toggleBought(s, s.shop[s.shop.length - 1].id, 'p1', T0 + 6 * H);
-    const pruned = pruneTogether(s, T0 + 10 * 24 * H);
+    const pruned = pruneTogether(s, T0 + 410 * 24 * H);
     expect(pruned.shop.filter((x) => x.name === 'Lait')).toHaveLength(1);
     expect(pruned.shop.some((x) => x.name === 'PQ' && !x.doneAt)).toBe(true);
   });
