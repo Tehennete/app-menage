@@ -264,7 +264,21 @@ export function upgradeTags(state: AppState): AppState {
   return { ...state, tags, finance: { ...state.finance, tagsVersion: TAGS_VERSION } };
 }
 
-const FAST_FOOD = /\b(mcdo|mc ?do|macdo|mac ?do|mcdonald|domac|do ?mac|deumac|burger ?king|bk|kfc|quick|subway|kebab|keb|o ?tacos|tacos|five ?guys|burgers?|crousty|chikin|chicken|shawarmax?|frites|hot ?dog|panini|sandwichs?|pizza ?hut|dominos?|glam)\b/;
+/** Enseignes et plats de fast-food (en minuscules, sans accents). */
+const FAST_FOOD_WORDS = [
+  // Les chaînes
+  'mcdo', 'mc ?do', 'macdo', 'mac ?do', 'mcdonalds?', 'mc ?donalds?', 'domac', 'do ?mac', 'deumac', 'mcdal',
+  'burger ?king', 'bk', 'kfc', 'quick', 'subway', 'sub', 'five ?guys', 'big ?fernand', 'o ?tacos', 'tacos ?avenue', 'french ?tacos',
+  'pizza ?hut', 'dominos?', 'popeyes', 'taco ?bell', 'chipotle', 'flunch', 'brioche ?doree', 'pomme ?de ?pain', 'class ?croute',
+  'bagelstein', 'king ?marcel', 'burger ?&? ?fries', 'chicken ?street', 'pitaya ?street',
+  // Vos adresses
+  'gimm(y|ies)', 'gummy', 'tatcho', 'crousty', 'chikin', 'jo ?s ?burger', 'barlou', 'glam',
+  // Les plats
+  'burgers?', 'bjrger', 'cheese', 'kebab', 'kebap', 'keb', 'doner', 'grecs?', 'grecque', 'tacos', 'burritos?', 'nachos',
+  'pizzas?', 'shawarmax?', 'falafels?', 'frites', 'friterie', 'nuggets?', 'chicken', 'hot ?dogs?', 'panini', 'croque',
+  'sandwichs?', 'dwich', 'wraps?', 'bagels?', 'mal ?bou(f|ffe)', 'fast ?food',
+];
+const FAST_FOOD = new RegExp(`\\b(${FAST_FOOD_WORDS.join('|')})\\b`);
 const plain = (s: string) => s.replace(/œ/gi, 'oe').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 /** Le nom fait penser à du fast-food (McDo, kebab, burger, tacos...). */

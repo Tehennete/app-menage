@@ -92,6 +92,8 @@ describe('étiquettes Restaurants et Fast-food', () => {
     expect(without.tags.some((t) => t.id === 'tag-fastfood')).toBe(false);
     expect(isFastFood('Mc Do + glaces')).toBe(true);
     expect(isFastFood('Sushi')).toBe(false);
+    for (const n of ['Gimmy', 'Gimmies burger', 'Sub+Inter', 'Big Fernand', "O'Tacos", 'Pizzas Domino\'s', 'Le grec du coin', 'Frisch Cag Kebap']) expect(isFastFood(n), n).toBe(true);
+    for (const n of ['Croquettes', 'Starbucks', 'Restaurant italien', 'Ramen']) expect(isFastFood(n), n).toBe(false);
     expect(fastFoodCandidates(s).map((e) => e.name)).toEqual(['Mcdo Jen', 'Kebab', 'Burger King']);
     const moved = moveToFastFood(s, fastFoodCandidates(s).map((e) => e.id));
     expect(moved.expenses.filter((e) => e.tag === 'tag-fastfood')).toHaveLength(3);
