@@ -94,6 +94,8 @@ export interface ShopItem {
   cleared?: boolean;
   /** L'article du catalogue correspondant. */
   cat?: string;
+  /** Prix payé pour cette ligne (toute la quantité), en centimes. */
+  price?: number;
 }
 
 /** Une section du catalogue de courses (« Alimentation »), ou une sous-section (« Fruits »). */
@@ -114,11 +116,23 @@ export interface CatItem {
   /** Combien de fois il a été mis sur la liste : sert pour les favoris. */
   uses: number;
   lastAt?: number;
+  /** Les derniers prix notés (prix d'une unité, dans la devise du foyer). */
+  prices?: PricePoint[];
+}
+
+export interface PricePoint {
+  /** Prix d'une unité, en centimes. */
+  v: number;
+  at: number;
+  /** L'article de la liste qui a donné ce prix (pour le corriger sans doublon). */
+  shop?: string;
 }
 
 export interface ShopPrefs {
   /** Nombre d'articles dans les favoris du catalogue. */
   favCount: number;
+  /** Noter le prix des articles et estimer la liste (désactivé au départ). */
+  prices?: boolean;
 }
 
 export type WishKind = 'sortie' | 'resto' | 'film' | 'voyage' | 'maison' | 'autre';

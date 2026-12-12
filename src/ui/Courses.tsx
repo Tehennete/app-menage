@@ -5,7 +5,8 @@ import {
   isOnList, normName, removeFromList, renameSection, setFavCount, suggest, updateCatalogItem,
 } from '../engine/catalog';
 import { clearBought, inCart, lastCheckout, removeShopItem, toggleBought, updateShopItem } from '../engine/together';
-import { formatMoney, homeAmount } from '../engine/finance';
+import { formatMoney, homeAmount, moneyInput, parseMoney } from '../engine/finance';
+import { addCatPrice, estimate, linePrice, pricesOn, removeCatPrice, setLinePrice, setPricesOn, usualPrice } from '../engine/prices';
 import { formatShort } from '../engine/dates';
 import { update } from '../store';
 import { useMe } from '../sync/manager';
@@ -57,6 +58,10 @@ function ListView({ state, me, goCatalog, openModal }: { state: AppState; me: Pe
   const last = lastCheckout(state);
   const several = peopleOf(state).length > 1;
   const hints = suggest(state, text);
+  const withPrices = pricesOn(state);
+  const home = state.finance.currency;
+  const listEst = withPrices ? estimate(state, open) : null;
+  const cartEst = withPrices ? estimate(state, cart) : null;
   const add = (e?: FormEvent) => {
     e?.preventDefault();
     if (!text.trim()) return;
@@ -113,6 +118,15 @@ function ListView({ state, me, goCatalog, openModal }: { state: AppState; me: Pe
         ) : null}
       </form>
 
+      {listEst && open.length ? (
+        <div className="estimate" role="status">
+          <span className="px">≈ {formatMoney(listEst.total, home)}</span>
+          <span className="sub">
+            {listEst.known === listEst.count ? `pour les ${listEst.count} article${listEst.count > 1 ? 's' : ''}` : `${listEst.known} article${listEst.known > 1 ? 's' : ''} sur ${listEst.count} ont un prix`}
+          </span>
+        </div>
+      ) : null}
+
       {groups.length ? (
         groups.map(({ top, subs }) => (
           <section key={top.id} className="col tight">
@@ -131,6 +145,7 @@ function ListView({ state, me, goCatalog, openModal }: { state: AppState; me: Pe
                       <button type="button" className="row-main" onClick={() => setEditing(x.id)}>
                         <span className="px row-name">{x.name}{x.qty ? <span className="qty"> {x.qty}</span> : null}</span>
                       </button>
+                      {withPrices && linePrice(state, x) ? <span className="sub nowrap shopprice">≈ {formatMoney(linePrice(state, x)!.v, home)}</span> : null}
                       {several && x.by ? <Avatar person={personOf(state, x.by)} size={22} /> : null}
                     </div>
                   ),
@@ -153,6 +168,12 @@ function ListView({ state, me, goCatalog, openModal }: { state: AppState; me: Pe
             <h2 className="section-title">Dans le panier ({cart.length})</h2>
             <button type="button" className="linkbtn" onClick={() => update(clearBought)}>Vider le panier</button>
           </div>
+          {cartEst && cartEst.known ? (
+            <span className="sub">
+              Panier : {cartEst.paid === cartEst.count ? formatMoney(cartEst.paidTotal, home) : `≈ ${formatMoney(cartEst.total, home)}`}
+              {cartEst.paid && cartEst.paid < cartEst.count ? ` (${cartEst.paid} prix noté${cartEst.paid > 1 ? 's' : ''}, le reste estimé)` : ''}
+            </span>
+          ) : null}
           <button type="button" className="btn primary checkout" onClick={() => openModal({ kind: 'expense', id: null, type: 'depense', fromCart: true })}>
             <Icon name="coin" size={18} /> Passer en caisse
           </button>
@@ -162,6 +183,7 @@ function ListView({ state, me, goCatalog, openModal }: { state: AppState; me: Pe
                 <span className="box on"><Icon name="paw" size={16} /></span>
               </button>
               <span className="px row-name done grow">{x.name}{x.qty ? ` ${x.qty}` : ''}</span>
+              {withPrices ? <PriceInput state={state} item={x} /> : null}
               {several && x.doneBy ? <Avatar person={personOf(state, x.doneBy)} size={22} /> : null}
             </div>
           ))}
@@ -245,6 +267,20 @@ function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
             </div>
           </div>
           {favs.length ? <div className="catchips">{favs.map(chip)}</div> : <span className="sub">Les articles que vous ajoutez le plus souvent apparaîtront ici.</span>}
+        </section>
+      ) : null}
+
+      {!query ? (
+        <section className="card col tight">
+          <label className="checkline">
+            <input type="checkbox" checked={pricesOn(state)} onChange={(e) => update((s) => setPricesOn(s, e.target.checked))} />
+            <span className="grow">Noter les prix des articles</span>
+          </label>
+          <span className="hint">
+            {pricesOn(state)
+              ? 'Tapez le prix des articles cochés dans le panier, ou ajoutez-en dans « Modifier ». Le prix retenu est la médiane des derniers prix : un autre magasin ou une promo ne fausse pas l’estimation de la liste.'
+              : 'Désactivé. En l’activant, on peut noter le prix des articles et voir une estimation de la liste et du panier.'}
+          </span>
         </section>
       ) : null}
 
@@ -360,10 +396,72 @@ function CatItemChip({ state, item }: { state: AppState; item: CatItem }) {
           </optgroup>
         ))}
       </select>
+      {pricesOn(state) ? <PriceHistory state={state} item={item} /> : null}
       <div className="grid3">
         <button type="button" className="btn small primary" onClick={() => { update((s) => updateCatalogItem(s, item.id, { name, section })); setOpen(false); }}>OK</button>
         <button type="button" className="btn small" onClick={() => setOpen(false)}>Annuler</button>
         <button type="button" className="btn small danger" onClick={() => update((s) => deleteCatalogItem(s, item.id))}>Supprimer</button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Prix ---------- */
+
+/** Le prix payé pour une ligne du panier : on le tape, il rejoint l'historique de l'article. */
+function PriceInput({ state, item }: { state: AppState; item: ShopItem }) {
+  const home = state.finance.currency;
+  const [text, setText] = useState(item.price ? moneyInput(item.price, home) : '');
+  const guess = linePrice(state, { ...item, price: undefined });
+  const commit = () => {
+    const v = text.trim() ? parseMoney(text, home) : null;
+    if (v !== null && Number.isNaN(v)) return;
+    if ((v ?? 0) === (item.price ?? 0)) return;
+    update((s) => setLinePrice(s, item.id, v, Date.now()));
+  };
+  return (
+    <input
+      className="input small priceinput"
+      inputMode="decimal"
+      aria-label={'Prix payé : ' + item.name}
+      placeholder={guess ? '≈ ' + moneyInput(guess.v, home) : 'Prix'}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+    />
+  );
+}
+
+/** Dans le catalogue : le prix habituel d'un article, ses derniers prix, en ajouter ou en retirer. */
+function PriceHistory({ state, item }: { state: AppState; item: CatItem }) {
+  const home = state.finance.currency;
+  const [text, setText] = useState('');
+  const usual = usualPrice(item);
+  const list = [...(item.prices ?? [])].reverse();
+  const add = () => {
+    const v = parseMoney(text, home);
+    if (v === null || Number.isNaN(v) || v <= 0) return;
+    update((s) => addCatPrice(s, item.id, v, Date.now()));
+    setText('');
+  };
+  return (
+    <div className="col tight pricehistory">
+      <span className="sub">
+        {usual ? <>Prix habituel : <b>{formatMoney(usual, home)}</b> (médiane de {list.length} prix)</> : 'Pas encore de prix.'}
+      </span>
+      {list.length ? (
+        <div className="chips">
+          {list.map((p) => (
+            <button key={p.at} type="button" className="chip" aria-label={`Retirer le prix ${formatMoney(p.v, home)} du ${formatShort(new Date(p.at).toISOString().slice(0, 10))}`} onClick={() => update((s) => removeCatPrice(s, item.id, p.at))}>
+              {formatMoney(p.v, home)} · {formatShort(new Date(p.at).toISOString().slice(0, 10))} ×
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div className="addbar">
+        <input className="input small grow" inputMode="decimal" aria-label="Ajouter un prix" placeholder={`Prix d'une unité (${home})`} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+        <button type="button" className="btn small" disabled={!text.trim()} onClick={add}>Ajouter</button>
       </div>
     </div>
   );

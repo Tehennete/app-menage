@@ -564,3 +564,10 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .monthnav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .summonth { text-align: center; }
 .flipx .px-art, .flipx svg { transform: scaleX(-1); }
+
+/* Prix des courses */
+.estimate { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; background: var(--card); border: 2px solid var(--line); }
+.estimate .px { color: var(--accent); font-size: 16px; }
+.shopprice { margin-left: auto; }
+.input.priceinput { width: 78px; flex: none; text-align: right; padding: 4px 6px; }
+.pricehistory { padding: 6px 0; }

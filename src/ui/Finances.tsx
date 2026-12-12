@@ -5,7 +5,8 @@ import {
   myShare, parseMoney, recordTransfer, redistribute, saveExpense, saveTag, setHomeCurrency, settle, splitGap,
 } from '../engine/finance';
 import { formatShort } from '../engine/dates';
-import { cartSummary, clearBought } from '../engine/together';
+import { cartSummary, clearBought, inCart } from '../engine/together';
+import { estimate, pricesOn } from '../engine/prices';
 import { type ImportFile, applyImport, guessPeople, planImport, readSharedCsv, removeImported } from '../engine/tricount';
 import { uid } from '../engine/actions';
 import { fetchRate } from '../notify/rates';
@@ -260,10 +261,12 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
   const items = existing?.items ?? cart?.items;
   const [emptyCart, setEmptyCart] = useState(true);
   const [showItems, setShowItems] = useState(false);
+  // Avec les prix : tous notés, le total est déjà là ; sinon une estimation à reprendre d'un geste
+  const [cartEst] = useState(() => (cart && pricesOn(state) ? estimate(state, inCart(state, Date.now())) : null));
   const [kind, setKind] = useState<Expense['kind']>(existing?.kind ?? type);
   const [name, setName] = useState(existing?.name === 'Remboursement' ? '' : existing?.name ?? (cart ? 'Courses' : ''));
   const [currency, setCurrency] = useState(existing?.currency ?? home);
-  const [amountText, setAmountText] = useState(existing ? moneyInput(existing.amount, existing.currency) : '');
+  const [amountText, setAmountText] = useState(existing ? moneyInput(existing.amount, existing.currency) : cartEst && cartEst.paid === cartEst.count && cartEst.paidTotal ? moneyInput(cartEst.paidTotal, state.finance.currency) : '');
   const [rateText, setRateText] = useState(existing && existing.currency !== home ? String(existing.rate).replace('.', ',') : '');
   const [rateState, setRateState] = useState<'idle' | 'loading' | 'error'>('idle');
   const [date, setDate] = useState(existing?.date ?? today);
@@ -361,7 +364,19 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
             <button type="button" className="linkbtn" aria-expanded={showItems} onClick={() => setShowItems(!showItems)}>{showItems ? 'Masquer' : 'Voir'}</button>
           </div>
           <span className="sub">{showItems ? items.join(', ') : items.slice(0, 4).join(', ') + (items.length > 4 ? '…' : '')}</span>
-          {cart ? <span className="hint">Tapez le total du ticket : le reste est déjà rempli, modifiable.</span> : null}
+          {cart ? (
+            <span className="hint">
+              {cartEst && cartEst.paid === cartEst.count && cartEst.paidTotal
+                ? 'Total des prix notés dans le panier : vérifiez-le avec le ticket.'
+                : 'Tapez le total du ticket : le reste est déjà rempli, modifiable.'}
+              {cartEst && cartEst.known && cartEst.paid < cartEst.count ? (
+                <>
+                  {' '}Estimation : ≈ {formatMoney(cartEst.total, state.finance.currency)}.{' '}
+                  <button type="button" className="linkbtn" onClick={() => setAmountText(moneyInput(cartEst.total, state.finance.currency))}>Utiliser</button>
+                </>
+              ) : null}
+            </span>
+          ) : null}
         </section>
       ) : null}
 
