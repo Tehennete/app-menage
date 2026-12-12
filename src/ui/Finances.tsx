@@ -160,6 +160,34 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
 
 /* ---------- Soldes : qui doit de l'argent à qui ---------- */
 
+/**
+ * Le calcul du solde, ligne par ligne, pour qu'il tombe juste à la main :
+ * dépenses payées − sa part des dépenses + remboursements versés − remboursements reçus.
+ */
+function BalanceMath({ t, total, home }: { t: { paid: number; share: number; sent: number; received: number } | undefined; total: number; home: string }) {
+  const [open, setOpen] = useState(false);
+  if (!t) return null;
+  const rows: [string, number][] = [
+    ['Dépenses payées', t.paid],
+    ['Sa part des dépenses', -t.share],
+    ...(t.sent || t.received ? ([['Remboursements versés', t.sent], ['Remboursements reçus', -t.received]] as [string, number][]) : []),
+  ];
+  const sign = (v: number) => (v > 0 ? '+ ' : v < 0 ? '− ' : '');
+  return (
+    <>
+      <button type="button" className="linkbtn small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Masquer le calcul' : 'Voir le calcul'}</button>
+      {open ? (
+        <div className="balmath">
+          {rows.map(([label, v]) => (
+            <div key={label} className="spread"><span className="sub">{label}</span><span className="px">{sign(v)}{formatMoney(Math.abs(v), home)}</span></div>
+          ))}
+          <div className="spread balmath-total"><span>Solde</span><span className="px">{sign(total)}{formatMoney(Math.abs(total), home)}</span></div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function Balances({ state, today, me, open }: { state: AppState; today: ISODate; me: PersonId | null; open: (m: Modal) => void }) {
   const home = state.finance.currency;
   const people = peopleOf(state);
@@ -188,9 +216,8 @@ function Balances({ state, today, me, open }: { state: AppState; today: ISODate;
                 <span className="duo-neg">{v < 0 ? <span style={{ width: `${(-v / max) * 100}%` }} /> : null}</span>
                 <span className="duo-pos">{v > 0 ? <span style={{ width: `${(v / max) * 100}%` }} /> : null}</span>
               </div>
-              <span className="sub">
-                {v > 0 ? 'On lui doit de l’argent' : v < 0 ? 'Doit de l’argent' : 'À jour'} · a payé {formatMoney(totals[p.id]?.paid ?? 0, home)}, sa part {formatMoney(totals[p.id]?.share ?? 0, home)}
-              </span>
+              <span className="sub">{v > 0 ? 'On lui doit de l’argent' : v < 0 ? 'Doit de l’argent' : 'À jour'}</span>
+              <BalanceMath t={totals[p.id]} total={v} home={home} />
             </div>
           );
         })}

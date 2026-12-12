@@ -60,6 +60,10 @@ describe('finances', () => {
     expect(plan).toEqual([{ from: 'p3', to: 'p1', amount: 3000 }, { from: 'p2', to: 'p1', amount: 1500 }]);
     for (const t of plan) s = recordTransfer(s, t, '2026-12-05', null, 9);
     b = balances(s);
+    // Le calcul tombe juste, remboursements compris : payé − part + versé − reçu = solde
+    const tot = personTotals(s);
+    for (const p of Object.keys(b)) expect(tot[p].paid - tot[p].share + tot[p].sent - tot[p].received).toBe(b[p]);
+    expect(tot.p3).toMatchObject({ sent: 3000, received: 0 });
     expect(Object.values(b).every((x) => x === 0)).toBe(true);
     expect(pairDebts(s)).toEqual([]);
     expect(monthByTag(s, '2026-12')).toEqual([{ tag: 'tag-courses', total: 9000 }, { tag: 'tag-resto', total: 3000 }, { tag: null, total: 1800 }]);

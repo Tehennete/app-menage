@@ -356,16 +356,26 @@ export interface PersonTotals {
   paid: number;
   /** Sa part de ces dépenses. */
   share: number;
+  /** Remboursements versés aux autres, et reçus des autres. */
+  sent: number;
+  received: number;
 }
 
 /** Ce que chacun a avancé et consommé, sur une période (toutes les dates si non précisée). */
 export function personTotals(state: AppState, from?: ISODate, to?: ISODate): Record<PersonId, PersonTotals> {
   const home = state.finance.currency;
-  const out: Record<PersonId, PersonTotals> = Object.fromEntries(state.people.map((p) => [p.id, { paid: 0, share: 0 }]));
+  const zero = (): PersonTotals => ({ paid: 0, share: 0, sent: 0, received: 0 });
+  const out: Record<PersonId, PersonTotals> = Object.fromEntries(state.people.map((p) => [p.id, zero()]));
   for (const e of state.expenses) {
-    if (e.kind !== 'depense' || (from && e.date < from) || (to && e.date > to)) continue;
-    (out[e.paidBy] ??= { paid: 0, share: 0 }).paid += homeAmount(e, home);
-    for (const [p, v] of Object.entries(homeShares(e, home))) (out[p] ??= { paid: 0, share: 0 }).share += v;
+    if ((from && e.date < from) || (to && e.date > to)) continue;
+    const v = homeAmount(e, home);
+    if (e.kind === 'remboursement') {
+      (out[e.paidBy] ??= zero()).sent += v;
+      for (const [p, sv] of Object.entries(homeShares(e, home))) (out[p] ??= zero()).received += sv;
+      continue;
+    }
+    (out[e.paidBy] ??= zero()).paid += v;
+    for (const [p, sv] of Object.entries(homeShares(e, home))) (out[p] ??= zero()).share += sv;
   }
   return out;
 }
