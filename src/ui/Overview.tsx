@@ -280,7 +280,7 @@ function MonthView({ state, today }: { state: AppState; today: ISODate }) {
     <>
       <div className="monthnav">
         <button type="button" className="sq" aria-label="Mois précédent" disabled={month <= first} onClick={() => { setMonth(shiftMonth(month, -1)); setShared(''); }}><Icon name="back" size={12} /></button>
-        <span className="px monthname">{monthName(month).replace(/^./, (c) => c.toUpperCase())}{month === current ? ' (en cours)' : ''}</span>
+        <span className="px summonth">{monthName(month).replace(/^./, (c) => c.toUpperCase())}{month === current ? ' (en cours)' : ''}</span>
         <button type="button" className="sq flipx" aria-label="Mois suivant" disabled={month >= current} onClick={() => { setMonth(shiftMonth(month, 1)); setShared(''); }}><Icon name="back" size={12} /></button>
       </div>
 

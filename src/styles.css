@@ -559,5 +559,5 @@ span.thanks { cursor: default; }
 .grid5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .grid5 .pill.tab.small { padding-left: 2px; padding-right: 2px; font-size: 11px; }
 .monthnav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.monthname { text-align: center; }
+.summonth { text-align: center; }
 .flipx .px-art, .flipx svg { transform: scaleX(-1); }
