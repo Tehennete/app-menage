@@ -379,6 +379,7 @@ export function emptyState(today: ISODate, people: { id: string; name: string }[
     wishes: [],
     notes: [],
     expenses: [],
+    health: [],
     tags: [],
     finance: { currency: 'EUR' },
   };
@@ -426,6 +427,7 @@ export function removeAnimal(state: AppState, id: string, now: number): AppState
   return {
     ...state,
     animals: state.animals.filter((a) => a.id !== id),
+    health: (state.health ?? []).filter((h) => h.animal !== id),
     tasks: state.tasks.map((t) => {
       if (!t.animals?.includes(id)) return t;
       const rest = t.animals.filter((x) => x !== id);

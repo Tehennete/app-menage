@@ -5,11 +5,13 @@ import { answerSwap, cancelSwap, checkTask, removeEntry, stopChrono, thanksOf, t
 import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
 import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar } from './common';
-import { Cat, Icon, furColor } from './sprites';
+import { Cat, Icon, TagIcon, furColor } from './sprites';
 import { useMe } from '../sync/manager';
 import { unreadNotes } from '../engine/together';
 import { NoteCard } from './Together';
 import { playSound } from './sounds';
+import { dueText, reminderLabel, reminders } from '../engine/health';
+import { KIND_ICON } from './Health';
 
 interface Props {
   state: AppState;
@@ -135,6 +137,9 @@ export function Today({ state, today, idx, open }: Props) {
   /* Échanges proposés pour aujourd'hui */
   const swaps = state.swaps.filter((s) => s.date === today && s.status === 'pending');
 
+  /* Rappels de santé des animaux : en retard, ou dans les 3 jours */
+  const health = reminders(state, today).filter((r) => r.days <= 3);
+
   /* Absences en cours */
   const away = people.map((p) => ({ p, a: absenceOn(state, p.id, today) })).filter((x) => x.a);
 
@@ -205,6 +210,23 @@ export function Today({ state, today, idx, open }: Props) {
             <span className="sub">Pour : {[...new Set(thanks.map((e) => e.name))].join(', ')}</span>
           </div>
           <button type="button" className="sq small" aria-label="Masquer" onClick={dismissThanks}><Icon name="close" size={12} /></button>
+        </section>
+      ) : null}
+
+      {health.length ? (
+        <section className="card col tight healthcard">
+          {health.map((r) => {
+            const pet = state.animals.find((x) => x.id === r.entry.animal)!;
+            return (
+              <button key={r.entry.id} type="button" className="row reminder" onClick={() => open({ kind: 'animal', id: pet.id })}>
+                <TagIcon icon={KIND_ICON[r.entry.kind].icon} color={KIND_ICON[r.entry.kind].color} size={20} />
+                <span className="row-main">
+                  <span>{reminderLabel(r.entry)} · {pet.name}</span>
+                  <span className="sub" style={{ color: r.days <= 0 ? 'var(--urgent)' : 'var(--todo)' }}>{dueText(r.days)}</span>
+                </span>
+              </button>
+            );
+          })}
         </section>
       ) : null}
 

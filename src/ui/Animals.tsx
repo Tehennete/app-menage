@@ -7,6 +7,8 @@ import { update } from '../store';
 import { AnimalAvatar, Field, LEVEL_COLOR, type Modal, Sheet, formatTime, namesOf } from './common';
 import { ACCESSORIES, ACCESSORY_IDS, BlinkCat, COATS, COAT_IDS, Cat, moodOf } from './sprites';
 import { PhotoPicker } from './Sheets';
+import { type Editing, HealthEditor, HealthPanel, OutingsPanel } from './Health';
+import { formatWeight, outingsWeek, reminders, weightTrend } from '../engine/health';
 
 const SPECIES: { id: Species; label: string }[] = [
   { id: 'chat', label: 'Chat' },
@@ -104,8 +106,20 @@ function AnimalView({ state, today, idx, animal, open, edit, close }: {
   const rows = useMemo(() => careOf(state, animal.id, today, idx), [state, animal.id, today, idx]);
   const level = careLevel(rows);
   const [linking, setLinking] = useState(false);
+  const [tab, setTab] = useState<'soins' | 'sante' | 'sorties'>('soins');
+  const [entry, setEntry] = useState<Editing | null>(null);
   const age = animal.born ? ageLabel(animal.born, today) : '';
   const coat = animal.photo ? '' : COATS[animal.fur]?.label ?? '';
+  const trend = weightTrend(state, animal.id);
+  const next = reminders(state, today, animal.id)[0];
+  const week = outingsWeek(state, animal.id, today);
+  if (entry) {
+    return (
+      <Sheet title={animal.name} onClose={close}>
+        <HealthEditor state={state} animal={animal} today={today} editing={entry} done={() => setEntry(null)} />
+      </Sheet>
+    );
+  }
   return (
     <Sheet title={animal.name} onClose={close}>
       <div className="animal-hero">
@@ -119,7 +133,31 @@ function AnimalView({ state, today, idx, animal, open, edit, close }: {
       </div>
       {animal.notes ? <p className="card notes">{animal.notes}</p> : null}
 
-      <h3 className="section-title">Ses soins</h3>
+      <div className="healthstats">
+        <button type="button" className="healthstat" onClick={() => (trend ? setTab('sante') : setEntry({ kind: 'poids', id: null }))}>
+          <span className="sub">Poids</span>
+          <span className="px">{trend ? formatWeight(trend.last) : 'Peser'}</span>
+        </button>
+        <button type="button" className="healthstat" onClick={() => setTab('sante')}>
+          <span className="sub">Prochain rappel</span>
+          <span className="px" style={{ color: next?.level === 'urgent' ? LEVEL_COLOR.urgent : next?.level === 'bientot' ? LEVEL_COLOR.todo : undefined }}>{next ? (next.days <= 0 ? 'À faire' : formatShort(next.due)) : 'Aucun'}</span>
+        </button>
+        <button type="button" className="healthstat" onClick={() => setTab('sorties')}>
+          <span className="sub">Sorties (7 j)</span>
+          <span className="px">{week.count}</span>
+        </button>
+      </div>
+
+      <div className="tabs3" role="tablist" aria-label={'Fiche de ' + animal.name}>
+        {([['soins', 'Au quotidien'], ['sante', 'Santé'], ['sorties', 'Sorties']] as const).map(([id, label]) => (
+          <button key={id} type="button" role="tab" className={'pill tab' + (tab === id ? ' on' : '')} aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>
+        ))}
+      </div>
+
+      {tab === 'sante' ? <HealthPanel state={state} animal={animal} today={today} edit={setEntry} /> : null}
+      {tab === 'sorties' ? <OutingsPanel state={state} animal={animal} today={today} edit={setEntry} /> : null}
+
+      {tab === 'soins' ? (<>
       {rows.length ? (
         <div className="col tight">
           {rows.map((r) => {
@@ -147,6 +185,7 @@ function AnimalView({ state, today, idx, animal, open, edit, close }: {
       ) : (
         <button type="button" className="btn small" onClick={() => setLinking(true)}>Choisir ses tâches</button>
       )}
+      </>) : null}
       <button type="button" className="btn" onClick={edit}>Modifier la fiche</button>
     </Sheet>
   );

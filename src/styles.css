@@ -537,3 +537,20 @@ span.thanks { cursor: default; }
 .btn.checkout { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 4px 0 6px; }
 .cartcard .px { display: inline-flex; align-items: center; gap: 6px; }
 .row.lastcheckout { width: 100%; text-align: left; gap: 10px; opacity: 0.9; }
+
+/* ---------- Carnet de santé des animaux ---------- */
+.healthstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.healthstat { display: flex; flex-direction: column; gap: 2px; padding: 8px; background: var(--card); border: 2px solid var(--line); text-align: left; }
+.tabs3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.healthbtns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.healthbtn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 2px; background: var(--card); border: 2px solid var(--line); font-size: 11px; line-height: 1.15; text-align: center; }
+.row.reminder, .row.healthrow { gap: 10px; align-items: center; }
+.row.healthrow { width: 100%; text-align: left; }
+.weightchart svg { display: block; overflow: visible; }
+.chart-label { fill: var(--text, #fff); font: 700 12px var(--pixel, monospace); }
+.chart-axis { fill: var(--muted); font-size: 10px; }
+.weightchart line { stroke: var(--muted); opacity: 0.35; }
+.chip.big { padding: 6px 10px; font-size: 13px; }
+.weekdots { display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; gap: 6px; height: 54px; }
+.weekdot { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; height: 100%; }
+.weekdot-bar { width: 70%; background: #ffd34d; display: block; }

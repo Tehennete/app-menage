@@ -4,6 +4,7 @@
  */
 import type { AppState, ISODate, PersonId } from '../engine/types';
 import { type PlanRow, dayPlan } from '../engine/engine';
+import { reminderLabel, reminders } from '../engine/health';
 
 export interface NotifyPrefs {
   /** Résumé du jour, le matin. */
@@ -79,6 +80,17 @@ export function notesFor(state: AppState, person: PersonId, prefs: NotifyPrefs, 
       if (r.task.time && inWindow(clock, r.task.time, FIXED_WINDOW)) {
         add({ tag: 'heure:' + r.task.id, title: `${r.task.name} · ${hourText(r.task.time)}`, body: r.late > 0 ? 'En retard, à faire dès que possible.' : "C'est l'heure !" });
       }
+    }
+  }
+  // Santé des animaux : une semaine avant, le jour même, puis chaque semaine de retard, avec le résumé du matin
+  if (prefs.morning && inWindow(clock, prefs.morningAt, SUMMARY_WINDOW)) {
+    for (const r of reminders(state, today)) {
+      const step = r.days === 7 ? 'j-7' : r.days === 0 ? 'j0' : r.days < 0 && -r.days % 7 === 0 ? 'retard' + -r.days : null;
+      if (!step) continue;
+      const pet = state.animals.find((a) => a.id === r.entry.animal);
+      if (!pet) continue;
+      const when = r.days === 7 ? 'dans une semaine' : r.days === 0 ? "c'est aujourd'hui" : `en retard de ${-r.days} jours`;
+      add({ tag: `sante:${r.entry.id}:${step}`, title: `${pet.name} : ${reminderLabel(r.entry)}`, body: `Rappel ${when}.` });
     }
   }
   if (prefs.evening && inWindow(clock, prefs.eveningAt, SUMMARY_WINDOW) && open.length) {

@@ -26,6 +26,10 @@ export const TAG_ICONS: Record<string, string[]> = {
   coin: ['....LLLL....', '..LLLLLLLL..', '.LLL....LLL.', '.LL..LLL.LL.', 'LL..LL....LL', 'LL.LLLLL..LL', 'LL..LL....LL', 'LL.LLLLL..LL', '.LL..LLL.LL.', '.LLL....LLL.', '..LLLLLLLL..', '....LLLL....'],
   broom: ['.........LL.', '........LL..', '.......LL...', '......LL....', '.....LL.....', '....LL......', '..LLLLL.....', '.LLLLLLL....', 'LLLLLLLL....', 'LLLLLLL.....', 'L.L.L.L.....', '............'],
   dots: ['............', '............', '............', '............', '............', 'LL...LL...LL', 'LL...LL...LL', '............', '............', '............', '............', '............'],
+  scale: ['............', '............', '.LLLLLLLLLL.', 'L..........L', 'L...LLLL...L', 'L..L.LL.L..L', 'L.....L....L', 'L..........L', 'L..........L', '.LLLLLLLLLL.', '............', '............'],
+  syringe: ['.....LL.....', '....LLLL....', '.....LL.....', '....LLLL....', '....L..L....', '....LLLL....', '....L..L....', '....LLLL....', '....L..L....', '....LLLL....', '.....LL.....', '.....L......'],
+  pill: ['............', '.......LLL..', '......LLLLL.', '.....LLLLLL.', '....L.LLLLL.', '...L...LLL..', '..L...L.....', '.L...L......', '.L..L.......', '..LL........', '............', '............'],
+  tree: ['.....LL.....', '....LLLL....', '...LLLLLL...', '..LLLLLLLL..', '...LLLLLL...', '..LLLLLLLL..', '.LLLLLLLLLL.', '..LLLLLLLL..', '.....LL.....', '.....LL.....', '.....LL.....', '...LLLLLL...'],
 };
 
 /** Les icônes qu'on peut choisir pour une étiquette (sans celles de la navigation). */

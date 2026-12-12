@@ -356,6 +356,7 @@ function emptyState(today, people = [{
 		wishes: [],
 		notes: [],
 		expenses: [],
+		health: [],
 		tags: [],
 		finance: { currency: "EUR" }
 	};
@@ -382,6 +383,7 @@ function fromEntities(m, base) {
 	const tags = [];
 	const wishes = [];
 	const notes = [];
+	const health = [];
 	for (const [key, data] of m) if (key.startsWith("absence:")) absences.push(data);
 	else if (key.startsWith("swap:")) swaps.push(data);
 	else if (key.startsWith("animal:")) animals.push(data);
@@ -392,6 +394,7 @@ function fromEntities(m, base) {
 	else if (key.startsWith("tag:")) tags.push(data);
 	else if (key.startsWith("wish:")) wishes.push(data);
 	else if (key.startsWith("note:")) notes.push(data);
+	else if (key.startsWith("health:")) health.push(data);
 	else if (key.startsWith("person:")) people.push(data);
 	else if (key.startsWith("room:")) rooms.push(data);
 	else if (key.startsWith("task:")) tasks.push(data);
@@ -427,9 +430,38 @@ function fromEntities(m, base) {
 		tags: tags.sort((a, b) => a.name.localeCompare(b.name, "fr")),
 		finance: m.get("finance") ?? base.finance ?? { currency: "EUR" },
 		wishes: wishes.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
-		notes: notes.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
+		notes: notes.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
+		health: health.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.at - b.at)
 	};
 }
+// src/engine/health.ts
+const norm = (s) => (s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+/**
+* Les rappels en cours : pour chaque vaccin, traitement ou contrôle, la dernière entrée qui
+* prévoit un rappel. Refaire le même vaccin (même nom) remplace le rappel précédent.
+*/
+function reminders(state, today, animal) {
+	const latest = /* @__PURE__ */ new Map();
+	for (const h of state.health) {
+		if (animal && h.animal !== animal) continue;
+		if (h.kind !== "vaccin" && h.kind !== "soin" && h.kind !== "veto") continue;
+		if (!state.animals.some((a) => a.id === h.animal)) continue;
+		const key = `${h.animal}|${h.kind === "veto" ? "veto" : h.kind + ":" + norm(h.name)}`;
+		const cur = latest.get(key);
+		if (!cur || h.date > cur.date || h.date === cur.date && h.at > cur.at) latest.set(key, h);
+	}
+	return [...latest.values()].filter((h) => h.next).map((h) => {
+		const days = diffDays(h.next, today);
+		return {
+			entry: h,
+			due: h.next,
+			days,
+			level: days <= 0 ? "urgent" : days <= 14 ? "bientot" : "plus-tard"
+		};
+	}).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
+}
+/** Le nom d'un rappel : « Vaccin Typhus et coryza », « Vermifuge », « Contrôle chez le véto ». */
+const reminderLabel = (h) => h.kind === "vaccin" ? `Vaccin ${h.name ?? ""}`.trim() : h.kind === "veto" ? "Contrôle chez le véto" : h.name ?? "Traitement";
 // src/notify/plan.ts
 const DEFAULT_PREFS = {
 	morning: true,
@@ -500,6 +532,18 @@ function notesFor(state, person, prefs, today, clock, sent) {
 			tag: "heure:" + r.task.id,
 			title: `${r.task.name} · ${hourText(r.task.time)}`,
 			body: r.late > 0 ? "En retard, à faire dès que possible." : "C'est l'heure !"
+		});
+	}
+	if (prefs.morning && inWindow(clock, prefs.morningAt, SUMMARY_WINDOW)) for (const r of reminders(state, today)) {
+		const step = r.days === 7 ? "j-7" : r.days === 0 ? "j0" : r.days < 0 && -r.days % 7 === 0 ? "retard" + -r.days : null;
+		if (!step) continue;
+		const pet = state.animals.find((a) => a.id === r.entry.animal);
+		if (!pet) continue;
+		const when = r.days === 7 ? "dans une semaine" : r.days === 0 ? "c'est aujourd'hui" : `en retard de ${-r.days} jours`;
+		add({
+			tag: `sante:${r.entry.id}:${step}`,
+			title: `${pet.name} : ${reminderLabel(r.entry)}`,
+			body: `Rappel ${when}.`
 		});
 	}
 	if (prefs.evening && inWindow(clock, prefs.eveningAt, SUMMARY_WINDOW) && open.length) add({

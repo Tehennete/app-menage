@@ -47,3 +47,18 @@ describe('rappels', () => {
     expect(notesFor(s, 'inconnu', prefs, MON, '20:31', new Set())).toEqual([]);
   });
 });
+
+describe('rappels de santé des animaux', () => {
+  it('une semaine avant et le jour même, avec le résumé du matin', async () => {
+    const { saveHealth } = await import('../engine/health');
+    let s = seedState(MON);
+    s = { ...s, health: [], animals: [{ id: 'm', name: 'Mimi', species: 'chat', fur: 'roux' }] };
+    s = saveHealth(s, { animal: 'm', kind: 'vaccin', date: '2025-12-19', name: 'Rage', next: '2026-12-19' }, null, 1);
+    const p = s.people[0].id;
+    const at = (d: string) => notesFor(s, p, DEFAULT_PREFS, d, '08:40', new Set()).filter((n) => n.tag.startsWith('sante'));
+    expect(at('2026-12-12').map((n) => n.title)).toEqual(['Mimi : Vaccin Rage']);
+    expect(at('2026-12-13')).toEqual([]);
+    expect(at('2026-12-19')[0].body).toContain("aujourd'hui");
+    expect(at('2026-12-26')[0].body).toContain('en retard de 7 jours');
+  });
+});

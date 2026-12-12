@@ -47,6 +47,34 @@ export interface Animal {
   notes?: string;
 }
 
+/* ---------- Santé des animaux ---------- */
+
+/** Pesée, vaccin, visite chez le vétérinaire, traitement (vermifuge, anti-puces...), sortie dehors. */
+export type HealthKind = 'poids' | 'vaccin' | 'veto' | 'soin' | 'sortie';
+
+export interface HealthEntry {
+  id: string;
+  animal: string;
+  kind: HealthKind;
+  date: ISODate;
+  /** Poids, en grammes. */
+  grams?: number;
+  /** Nom du vaccin ou du traitement, motif de la visite. */
+  name?: string;
+  /** Prochain rappel (vaccin, traitement, contrôle chez le vétérinaire). */
+  next?: ISODate | null;
+  /** Durée d'une sortie. */
+  minutes?: number;
+  /** Où : jardin, balade... ou le cabinet vétérinaire. */
+  where?: string;
+  /** Coût, dans la devise du foyer, et la dépense créée dans Finances. */
+  cost?: number;
+  expense?: string | null;
+  note?: string;
+  by: PersonId | null;
+  at: number;
+}
+
 /* ---------- Vie à plusieurs : courses, envies, petits mots ---------- */
 
 export type Aisle = 'frais' | 'fruits' | 'epicerie' | 'boissons' | 'surgeles' | 'hygiene' | 'maison' | 'animaux' | 'autre';
@@ -296,6 +324,7 @@ export interface AppState {
   wishes: Wish[];
   notes: Note[];
   expenses: Expense[];
+  health: HealthEntry[];
   tags: Tag[];
   finance: FinanceSettings;
 }

@@ -52,6 +52,7 @@ export const normalize = (s: AppState): AppState => ({
   finance: s.finance ?? { currency: 'EUR' },
   wishes: s.wishes ?? [],
   notes: s.notes ?? [],
+  health: s.health ?? [],
 });
 
 const isState = (s: unknown): s is AppState => {

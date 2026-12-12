@@ -1,4 +1,4 @@
-import type { Absence, Animal, CatItem, CatSection, Expense, FinanceSettings, Tag, Note, ShopItem, ShopPrefs, Wish, AppState, Caps, Chrono, Home, LogEntry, Person, Room, Rules, Swap, Task } from '../engine/types';
+import type { Absence, Animal, HealthEntry, CatItem, CatSection, Expense, FinanceSettings, Tag, Note, ShopItem, ShopPrefs, Wish, AppState, Caps, Chrono, Home, LogEntry, Person, Room, Rules, Swap, Task } from '../engine/types';
 
 /**
  * Pour la synchronisation, l'état de l'app est découpé en petites entités indépendantes
@@ -39,6 +39,7 @@ export function toEntities(s: AppState): EntityMap {
   m.set('finance', s.finance ?? { currency: 'EUR' });
   for (const x of s.wishes ?? []) m.set('wish:' + x.id, x);
   for (const x of s.notes ?? []) m.set('note:' + x.id, x);
+  for (const x of s.health ?? []) m.set('health:' + x.id, x);
   return m;
 }
 
@@ -60,6 +61,7 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
   const tags: Tag[] = [];
   const wishes: Wish[] = [];
   const notes: Note[] = [];
+  const health: HealthEntry[] = [];
   for (const [key, data] of m) {
     if (key.startsWith('absence:')) absences.push(data as Absence);
     else if (key.startsWith('swap:')) swaps.push(data as Swap);
@@ -71,6 +73,7 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
     else if (key.startsWith('tag:')) tags.push(data as Tag);
     else if (key.startsWith('wish:')) wishes.push(data as Wish);
     else if (key.startsWith('note:')) notes.push(data as Note);
+    else if (key.startsWith('health:')) health.push(data as HealthEntry);
     else if (key.startsWith('person:')) people.push(data as Person);
     else if (key.startsWith('room:')) rooms.push(data as Room);
     else if (key.startsWith('task:')) tasks.push(data as Task);
@@ -108,6 +111,7 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
     finance: (m.get('finance') as FinanceSettings | undefined) ?? base.finance ?? { currency: 'EUR' },
     wishes: wishes.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
     notes: notes.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
+    health: health.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.at - b.at)),
   };
 }
 
