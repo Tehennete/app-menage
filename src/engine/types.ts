@@ -194,6 +194,8 @@ export interface Expense {
 export interface FinanceSettings {
   /** Devise du foyer, dans laquelle les comptes sont faits. */
   currency: string;
+  /** Version des étiquettes de départ (pour ajouter les nouvelles une seule fois). */
+  tagsVersion?: number;
 }
 
 export interface Room {

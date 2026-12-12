@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Expense, ISODate, PersonId, SplitMode, Tag } from '../engine/types';
 import {
-  CURRENCIES, balances, pairDebts, personTotals, decimalsOf, deleteExpense, deleteTag, ensureTags, evenValues, formatMoney, homeAmount, moneyInput, monthByTag,
+  CURRENCIES, TAGS_VERSION, fastFoodCandidates, moveToFastFood, upgradeTags, balances, pairDebts, personTotals, decimalsOf, deleteExpense, deleteTag, ensureTags, evenValues, formatMoney, homeAmount, moneyInput, monthByTag,
   myShare, parseMoney, recordTransfer, redistribute, saveExpense, saveTag, setHomeCurrency, settle, splitGap,
 } from '../engine/finance';
 import { formatShort } from '../engine/dates';
@@ -33,7 +33,8 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
   const [part, setPart] = useState<'depenses' | 'soldes'>('depenses');
   useEffect(() => {
     if (!state.tags.length) update(ensureTags);
-  }, [state.tags.length]);
+    else if ((state.finance.tagsVersion ?? 1) < TAGS_VERSION) update(upgradeTags);
+  }, [state.tags.length, state.finance.tagsVersion]);
   const home = state.finance.currency;
   const people = peopleOf(state);
   const bal = useMemo(() => balances(state), [state]);
@@ -500,9 +501,27 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
 
 export function TagSheet({ state, close }: { state: AppState; close: () => void }) {
   const [editing, setEditing] = useState<string | 'new' | null>(null);
+  const fast = state.tags.some((t) => t.id === 'tag-fastfood') ? fastFoodCandidates(state) : [];
+  const [showFast, setShowFast] = useState(false);
+  const [moved, setMoved] = useState(0);
   return (
     <Sheet title="Étiquettes" onClose={close}>
       <span className="hint">Chaque étiquette a une image : une icône en pixels de la couleur choisie, ou une petite photo.</span>
+      {fast.length ? (
+        <section className="card col tight">
+          <span className="px">{fast.length} dépense{fast.length > 1 ? 's' : ''} de Restaurants ressemble{fast.length > 1 ? 'nt' : ''} à du fast-food</span>
+          <span className="sub">
+            {(showFast ? fast : fast.slice(0, 5)).map((e) => e.name).join(', ')}
+            {!showFast && fast.length > 5 ? '…' : ''}{' '}
+            {fast.length > 5 ? <button type="button" className="linkbtn" onClick={() => setShowFast(!showFast)}>{showFast ? 'Moins' : 'Tout voir'}</button> : null}
+          </span>
+          <button type="button" className="btn small primary" onClick={() => { setMoved(fast.length); update((s) => moveToFastFood(s, fastFoodCandidates(s).map((e) => e.id))); }}>
+            Les passer en Fast-food
+          </button>
+        </section>
+      ) : moved ? (
+        <span className="note" role="status">{moved} dépense{moved > 1 ? 's' : ''} passée{moved > 1 ? 's' : ''} en Fast-food.</span>
+      ) : null}
       {editing === 'new' ? <TagEditor done={() => setEditing(null)} /> : <button type="button" className="btn primary" onClick={() => setEditing('new')}>+ Nouvelle étiquette</button>}
       <div className="col tight">
         {state.tags.map((t) =>

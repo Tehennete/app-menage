@@ -30,6 +30,7 @@ export const TAG_ICONS: Record<string, string[]> = {
   syringe: ['.....LL.....', '....LLLL....', '.....LL.....', '....LLLL....', '....L..L....', '....LLLL....', '....L..L....', '....LLLL....', '....L..L....', '....LLLL....', '.....LL.....', '.....L......'],
   pill: ['............', '.......LLL..', '......LLLLL.', '.....LLLLLL.', '....L.LLLLL.', '...L...LLL..', '..L...L.....', '.L...L......', '.L..L.......', '..LL........', '............', '............'],
   tree: ['.....LL.....', '....LLLL....', '...LLLLLL...', '..LLLLLLLL..', '...LLLLLL...', '..LLLLLLLL..', '.LLLLLLLLLL.', '..LLLLLLLL..', '.....LL.....', '.....LL.....', '.....LL.....', '...LLLLLL...'],
+  burger: ['............', '...LLLLLL...', '..LLLLLLLL..', '.LL.LL.LLLL.', '.LLLLLLLLLL.', '............', '.LLLLLLLLLL.', '............', '.LLLLLLLLLL.', '.LLLLLLLLLL.', '..LLLLLLLL..', '............'],
 };
 
 /** Les icônes qu'on peut choisir pour une étiquette (sans celles de la navigation). */

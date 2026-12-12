@@ -231,7 +231,8 @@ export const DEFAULT_TAGS: Tag[] = [
   { id: 'tag-courses', name: 'Courses', icon: 'cart', color: '#7fd38a' },
   { id: 'tag-logement', name: 'Logement', icon: 'house', color: '#9db5e0' },
   { id: 'tag-factures', name: 'Factures', icon: 'bolt', color: '#ffd34d' },
-  { id: 'tag-resto', name: 'Restos et cafés', icon: 'fork', color: '#f2994a' },
+  { id: 'tag-resto', name: 'Restaurants', icon: 'fork', color: '#f2994a' },
+  { id: 'tag-fastfood', name: 'Fast-food', icon: 'burger', color: '#ff6b6b' },
   { id: 'tag-sorties', name: 'Sorties', icon: 'ticket', color: '#e3a3ff' },
   { id: 'tag-transport', name: 'Transport', icon: 'car', color: '#8cc8ff' },
   { id: 'tag-sante', name: 'Santé', icon: 'cross', color: '#ff8fab' },
@@ -242,8 +243,40 @@ export const DEFAULT_TAGS: Tag[] = [
   { id: 'tag-abonnements', name: 'Abonnements', icon: 'loop', color: '#b9b2d6' },
 ];
 
+export const TAGS_VERSION = 2;
+
 /** Crée les étiquettes de départ (identifiants fixes, pour que deux appareils tombent d'accord). */
-export const ensureTags = (state: AppState): AppState => (state.tags.length ? state : { ...state, tags: DEFAULT_TAGS });
+export const ensureTags = (state: AppState): AppState =>
+  state.tags.length ? state : { ...state, tags: DEFAULT_TAGS, finance: { ...state.finance, tagsVersion: TAGS_VERSION } };
+
+/**
+ * Met à jour les étiquettes d'un foyer qui existait déjà, une seule fois :
+ * « Restos et cafés » devient « Restaurants » (si on ne l'avait pas renommée), et « Fast-food » arrive.
+ */
+export function upgradeTags(state: AppState): AppState {
+  if (!state.tags.length || (state.finance.tagsVersion ?? 1) >= TAGS_VERSION) return state;
+  let tags = state.tags.map((t) => (t.id === 'tag-resto' && t.name === 'Restos et cafés' ? { ...t, name: 'Restaurants' } : t));
+  if (!tags.some((t) => t.id === 'tag-fastfood')) {
+    const ff = DEFAULT_TAGS.find((t) => t.id === 'tag-fastfood')!;
+    const i = tags.findIndex((t) => t.id === 'tag-resto');
+    tags = i >= 0 ? [...tags.slice(0, i + 1), ff, ...tags.slice(i + 1)] : [...tags, ff];
+  }
+  return { ...state, tags, finance: { ...state.finance, tagsVersion: TAGS_VERSION } };
+}
+
+const FAST_FOOD = /\b(mcdo|mc ?do|macdo|mac ?do|mcdonald|domac|do ?mac|deumac|burger ?king|bk|kfc|quick|subway|kebab|keb|o ?tacos|tacos|five ?guys|burgers?|crousty|chikin|chicken|shawarmax?|frites|hot ?dog|panini|sandwichs?|pizza ?hut|dominos?|glam)\b/;
+const plain = (s: string) => s.replace(/œ/gi, 'oe').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Le nom fait penser à du fast-food (McDo, kebab, burger, tacos...). */
+export const isFastFood = (name: string): boolean => FAST_FOOD.test(plain(name));
+
+/** Les dépenses de « Restaurants » qui ressemblent à du fast-food, à ranger d'un geste. */
+export const fastFoodCandidates = (state: AppState): Expense[] => state.expenses.filter((e) => e.kind === 'depense' && e.tag === 'tag-resto' && isFastFood(e.name));
+
+export const moveToFastFood = (state: AppState, ids: string[]): AppState => {
+  const set = new Set(ids);
+  return { ...upgradeTags(state), expenses: state.expenses.map((e) => (set.has(e.id) ? { ...e, tag: 'tag-fastfood' } : e)) };
+};
 
 export function saveTag(state: AppState, tag: Omit<Tag, 'id'> & { id?: string }): AppState {
   const t: Tag = { ...tag, id: tag.id ?? 'tag-' + uid(), name: tag.name.trim() || 'Étiquette' };

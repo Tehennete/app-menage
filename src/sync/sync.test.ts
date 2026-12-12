@@ -137,7 +137,7 @@ describe('synchronisation', () => {
     expect(a.state.shop.map((x) => x.name)).toContain('Bananes');
     expect(a.state.catItems.length).toBeGreaterThan(100);
     expect(a.state.expenses.map((x) => x.name)).toEqual(['Resto']);
-    expect(a.state.tags.length).toBe(12);
+    expect(a.state.tags.length).toBe(13);
     expect(a.state.tasks.find((t) => t.id === 't-litiere')?.animals).toEqual(['mimi']);
   });
 

@@ -9,7 +9,7 @@
  * Chaque ligne garde exactement les parts du fichier, pour que les soldes tombent au centime près.
  */
 import type { AppState, Expense, PersonId, Split, Tag } from './types';
-import { apportion, ensureTags } from './finance';
+import { apportion, ensureTags, isFastFood } from './finance';
 
 export interface ImportRow {
   line: number;
@@ -189,7 +189,8 @@ const KEYWORDS: [string, RegExp][] = [
 /** Catégories du fichier → étiquettes du foyer. Les vagues (« sans catégorie », « voyage » pour un loyer…) passent par les mots. */
 const CATEGORIES: [RegExp, string][] = [
   [/^groceries|courses|alimentation/, 'tag-courses'],
-  [/^food_and_drink|junkfood|uber|deliveroo|resto/, 'tag-resto'],
+  [/^junkfood|fast/, 'tag-fastfood'],
+  [/^food_and_drink|uber|deliveroo|resto/, 'tag-resto'],
   [/^encas|snack|cafe/, 'tag-encas'],
   [/^animaux|animals|pets/, 'tag-animaux'],
   [/^transport/, 'tag-transport'],
@@ -208,7 +209,10 @@ const CATEGORIES: [RegExp, string][] = [
 export function guessTag(name: string, category: string): string | null {
   const cat = norm(category);
   const vague = !cat || /^(uncategorized|sans categorie|travel|argent|other|autre)/.test(cat);
-  if (!vague) for (const [re, id] of CATEGORIES) if (re.test(cat)) return id;
+  if (!vague)
+    for (const [re, id] of CATEGORIES)
+      if (re.test(cat)) return id === 'tag-resto' && isFastFood(name) ? 'tag-fastfood' : id;
+  if (isFastFood(name)) return 'tag-fastfood';
   const n = norm(name);
   for (const [id, re] of KEYWORDS) if (re.test(n)) return id;
   if (/^(travel|voyage)/.test(cat)) return 'tag-voyages';

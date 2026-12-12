@@ -73,3 +73,28 @@ describe('finances', () => {
     expect(s.expenses[0].name).toBe('Dépense');
   });
 });
+
+describe('étiquettes Restaurants et Fast-food', () => {
+  it('un foyer existant : renommée une fois, Fast-food ajoutée juste après', async () => {
+    const { upgradeTags, fastFoodCandidates, moveToFastFood, isFastFood } = await import('./finance');
+    const old = [{ id: 'tag-courses', name: 'Courses', icon: 'cart', color: '#7fd38a' }, { id: 'tag-resto', name: 'Restos et cafés', icon: 'fork', color: '#f2994a' }, { id: 'tag-sorties', name: 'Sorties', icon: 'ticket', color: '#e3a3ff' }];
+    const base = {
+      people: [{ id: 'h', name: 'Hugo' }],
+      tags: old,
+      finance: { currency: 'EUR' },
+      expenses: ['Mcdo Jen', 'Kebab', 'Sushi', 'Burger King', 'Restaurant italien'].map((name, i) => ({ id: 'e' + i, kind: 'depense', name, date: '2026-12-01', amount: 1000, currency: 'EUR', rate: 1, paidBy: 'h', tag: 'tag-resto', split: { mode: 'egal', people: ['h'] }, by: 'h', at: i })),
+    } as never;
+    const s = upgradeTags(base);
+    expect(s.tags.map((t) => t.name)).toEqual(['Courses', 'Restaurants', 'Fast-food', 'Sorties']);
+    expect(s.finance.tagsVersion).toBe(2);
+    // Supprimée ensuite par le foyer : elle ne revient pas
+    const without = upgradeTags({ ...s, tags: s.tags.filter((t) => t.id !== 'tag-fastfood') });
+    expect(without.tags.some((t) => t.id === 'tag-fastfood')).toBe(false);
+    expect(isFastFood('Mc Do + glaces')).toBe(true);
+    expect(isFastFood('Sushi')).toBe(false);
+    expect(fastFoodCandidates(s).map((e) => e.name)).toEqual(['Mcdo Jen', 'Kebab', 'Burger King']);
+    const moved = moveToFastFood(s, fastFoodCandidates(s).map((e) => e.id));
+    expect(moved.expenses.filter((e) => e.tag === 'tag-fastfood')).toHaveLength(3);
+    expect(fastFoodCandidates(moved)).toHaveLength(0);
+  });
+});

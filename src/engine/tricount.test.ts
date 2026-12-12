@@ -68,7 +68,9 @@ describe('import Tricount', () => {
   });
 
   it('devine les étiquettes', () => {
-    expect(guessTag('Glam rock', 'UNCATEGORIZED')).toBe('tag-resto');
+    expect(guessTag('Glam rock', 'UNCATEGORIZED')).toBe('tag-fastfood');
+    expect(guessTag('Mcdo Jen', 'FOOD_AND_DRINK')).toBe('tag-fastfood');
+    expect(guessTag('Sushi', 'FOOD_AND_DRINK')).toBe('tag-resto');
     expect(guessTag('Soirée rock RC', 'UNCATEGORIZED')).toBe('tag-danse');
     expect(guessTag('Loyer + autre', 'TRAVEL')).toBe('tag-logement');
     expect(guessTag('Essence', 'UNCATEGORIZED')).toBe('tag-transport');
