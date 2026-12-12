@@ -554,3 +554,10 @@ span.thanks { cursor: default; }
 .weekdots { display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; gap: 6px; height: 54px; }
 .weekdot { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; height: 100%; }
 .weekdot-bar { width: 70%; background: #ffd34d; display: block; }
+
+/* Résumé du mois */
+.grid5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.grid5 .pill.tab.small { padding-left: 2px; padding-right: 2px; font-size: 11px; }
+.monthnav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.monthname { text-align: center; }
+.flipx .px-art, .flipx svg { transform: scaleX(-1); }

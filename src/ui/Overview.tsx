@@ -3,11 +3,14 @@ import type { AppState, ISODate } from '../engine/types';
 import { formatShort } from '../engine/dates';
 import { formatMoney } from '../engine/finance';
 import { courseStats, moneyStats, periodStart, usStats } from '../engine/overview';
-import { Avatar, peopleOf } from './common';
+import { monthName, monthSummary, shiftMonth, summaryText } from '../engine/summary';
+import { formatWeight, minutesText } from '../engine/health';
+import { durationLabel } from '../engine/statistics';
+import { AnimalAvatar, Avatar, peopleOf, personOf } from './common';
 import { Bilan } from './Bilan';
-import { BlinkCat, TagIcon } from './sprites';
+import { BlinkCat, Icon, TagIcon } from './sprites';
 
-type Part = 'menage' | 'courses' | 'finances' | 'nous';
+type Part = 'mois' | 'menage' | 'courses' | 'finances' | 'nous';
 type Range = 1 | 3 | 12;
 const RANGES: { id: Range; label: string }[] = [
   { id: 1, label: 'Ce mois' },
@@ -20,10 +23,11 @@ const monthLong = (m: string) => new Date(m + '-15T12:00:00').toLocaleDateString
 
 /** L'onglet Bilan : ménage, courses, finances et vie à plusieurs, au même endroit. */
 export function Overview({ state, today, usLabel }: { state: AppState; today: ISODate; usLabel: string }) {
-  const [part, setPart] = useState<Part>('menage');
+  const [part, setPart] = useState<Part>('mois');
   const [range, setRange] = useState<Range>(1);
   const from = periodStart(today, range);
   const parts: { id: Part; label: string }[] = [
+    { id: 'mois', label: 'Le mois' },
     { id: 'menage', label: 'Ménage' },
     { id: 'courses', label: 'Courses' },
     { id: 'finances', label: 'Finances' },
@@ -38,12 +42,14 @@ export function Overview({ state, today, usLabel }: { state: AppState; today: IS
         </div>
         <BlinkCat fur="blanc" mood="ok" size={40} />
       </header>
-      <div className="grid4" role="tablist" aria-label="Rubriques du bilan">
+      <div className="grid5" role="tablist" aria-label="Rubriques du bilan">
         {parts.map((p) => (
           <button type="button" role="tab" key={p.id} className={'pill tab small' + (p.id === part ? ' on' : '')} aria-selected={p.id === part} onClick={() => setPart(p.id)}>{p.label}</button>
         ))}
       </div>
-      {part === 'menage' ? (
+      {part === 'mois' ? (
+        <MonthView state={state} today={today} />
+      ) : part === 'menage' ? (
         <Bilan state={state} today={today} />
       ) : (
         <>
@@ -243,5 +249,119 @@ function Empty({ text }: { text: string }) {
       <BlinkCat fur="gris" mood="sleep" size={56} />
       <span className="sub">{text}</span>
     </div>
+  );
+}
+
+/* ---------- Le résumé du mois ---------- */
+
+function MonthView({ state, today }: { state: AppState; today: ISODate }) {
+  const current = today.slice(0, 7);
+  const [month, setMonth] = useState(current);
+  const [shared, setShared] = useState('');
+  const s = useMemo(() => monthSummary(state, month), [state, month]);
+  const home = state.finance.currency;
+  const people = peopleOf(state);
+  const several = people.length > 1;
+  const first = (state.createdOn < (state.expenses[0]?.date ?? state.createdOn) ? state.createdOn : state.expenses[0]?.date ?? state.createdOn).slice(0, 7);
+  const text = summaryText(state, s);
+  const shareIt = async () => {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: `${state.home.name} · ${monthName(month)}`, text });
+        return;
+      }
+      await navigator.clipboard.writeText(text);
+      setShared('Résumé copié : collez-le dans une conversation.');
+    } catch {
+      setShared('');
+    }
+  };
+  return (
+    <>
+      <div className="monthnav">
+        <button type="button" className="sq" aria-label="Mois précédent" disabled={month <= first} onClick={() => { setMonth(shiftMonth(month, -1)); setShared(''); }}><Icon name="back" size={12} /></button>
+        <span className="px monthname">{monthName(month).replace(/^./, (c) => c.toUpperCase())}{month === current ? ' (en cours)' : ''}</span>
+        <button type="button" className="sq flipx" aria-label="Mois suivant" disabled={month >= current} onClick={() => { setMonth(shiftMonth(month, 1)); setShared(''); }}><Icon name="back" size={12} /></button>
+      </div>
+
+      {s.empty ? <Empty text="Rien de noté ce mois-ci." /> : null}
+
+      {s.chores.tasks ? (
+        <section className="card col">
+          <h2 className="light">Ménage</h2>
+          <div className="grid3">
+            <Tile value={s.chores.tasks} label={s.chores.tasks > 1 ? 'tâches faites' : 'tâche faite'} />
+            <Tile value={s.chores.minutes ? durationLabel(s.chores.minutes) : '–'} label="de ménage" />
+            <Tile value={s.chores.points} label="points" />
+          </div>
+          {several ? <HBars rows={people.map((p) => ({ key: p.id, label: <><Avatar person={p} size={18} /> {p.name}</>, value: s.chores.byPerson[p.id] ?? 0, shown: `${s.chores.byPerson[p.id] ?? 0} pts` }))} /> : null}
+          {s.chores.top.length ? <span className="sub">Le plus fait : {s.chores.top.map((x) => `${x.name} (${x.count})`).join(', ')}</span> : null}
+          {s.chores.room ? <span className="sub">La pièce la plus soignée : {s.chores.room}</span> : null}
+        </section>
+      ) : null}
+
+      {s.money.total ? (
+        <section className="card col">
+          <h2 className="light">Finances</h2>
+          <Tile value={formatMoney(s.money.total, home)} label="dépensés" />
+          <HBars rows={s.money.topTags.map((x) => ({ key: x.name, label: x.name, value: x.total, shown: formatMoney(x.total, home) }))} />
+          {several ? (
+            <span className="sub">
+              À la fin du mois : {s.money.owed.length ? s.money.owed.map((t) => `${personOf(state, t.from).name} doit ${formatMoney(t.amount, home)} à ${personOf(state, t.to).name}`).join(', ') : 'les comptes sont à zéro'}.
+            </span>
+          ) : null}
+        </section>
+      ) : null}
+
+      {s.shopping.bought ? (
+        <section className="card col">
+          <h2 className="light">Courses</h2>
+          <div className="grid2">
+            <Tile value={s.shopping.bought} label="articles achetés" />
+            <Tile value={s.shopping.checkouts} label={s.shopping.checkouts > 1 ? 'passages en caisse' : 'passage en caisse'} />
+          </div>
+          {s.shopping.top.length ? <span className="sub">Le plus acheté : {s.shopping.top.join(', ')}</span> : null}
+        </section>
+      ) : null}
+
+      {s.animals.some((a) => a.weight || a.vaccins.length || a.soins.length || a.vetVisits || a.outings) ? (
+        <section className="card col">
+          <h2 className="light">Les animaux</h2>
+          {s.animals.map((a) => {
+            const animal = state.animals.find((x) => x.id === a.id)!;
+            const bits = [
+              a.weight ? `${formatWeight(a.weight.grams)}${a.weight.delta ? ` (${a.weight.delta > 0 ? '+' : '−'}${formatWeight(Math.abs(a.weight.delta))})` : ''}` : '',
+              a.vaccins.length ? `Vaccin : ${a.vaccins.join(', ')}` : '',
+              a.soins.length ? a.soins.join(', ') : '',
+              a.vetVisits ? `${a.vetVisits} visite${a.vetVisits > 1 ? 's' : ''} chez le véto` : '',
+              a.outings ? `${a.outings} sortie${a.outings > 1 ? 's' : ''} (${minutesText(a.outingMinutes)})` : '',
+            ].filter(Boolean);
+            if (!bits.length) return null;
+            return (
+              <div key={a.id} className="row">
+                <AnimalAvatar animal={animal} size={32} />
+                <span className="row-main">
+                  <span className="px">{a.name}</span>
+                  <span className="sub">{bits.join(' · ')}</span>
+                </span>
+              </div>
+            );
+          })}
+        </section>
+      ) : null}
+
+      {s.us.notes || s.us.wishesDone.length ? (
+        <section className="card col">
+          <h2 className="light">À plusieurs</h2>
+          {s.us.wishesDone.length ? <span>Envies réalisées : {s.us.wishesDone.join(', ')}</span> : null}
+          {s.us.notes ? <span className="sub">{s.us.notes} petit{s.us.notes > 1 ? 's' : ''} mot{s.us.notes > 1 ? 's' : ''}{s.us.hearts ? `, ${s.us.hearts} cœur${s.us.hearts > 1 ? 's' : ''}` : ''}</span> : null}
+        </section>
+      ) : null}
+
+      {!s.empty ? (
+        <button type="button" className="btn primary" onClick={() => void shareIt()}>Partager le résumé</button>
+      ) : null}
+      {shared ? <span className="note" role="status">{shared}</span> : null}
+    </>
   );
 }
