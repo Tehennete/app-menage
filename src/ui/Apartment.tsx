@@ -1,11 +1,12 @@
-import { type CSSProperties, useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import type { Animal, AppState, ISODate, Level } from '../engine/types';
 import type { RoomState } from '../engine/engine';
 import { type RoomKind, kindOf } from './roomKinds';
 import { LEVEL_COLOR } from './common';
-import { PET_W, behaviors, nextBehavior, petArtHD } from './catMotion';
+import { Brain, type World } from './petBrain';
+import { ANCHOR_X, ANCHOR_Y, SW, smallPetArt } from './petSmall';
 import { type WordStyle, glyphArt, glyphWidth } from './pixelWords';
-import { HD_H, HD_W, roomArtHD } from './roomHD';
+import { FLOOR_WALK, HD_H, HD_W, perchesOf, roomArtHD } from './roomHD';
 import { Pixels } from './sprites';
 
 /** Petit hachage stable, pour placer les animaux toujours de la même façon un jour donné. */
@@ -52,24 +53,24 @@ function roomImage(kind: RoomKind, level: Level | null, seed: string): string | 
   return url;
 }
 
-export function RoomHD({ kind, level, seed }: { kind: RoomKind; level: Level | null; seed: string }) {
+export function RoomHD({ kind, level, seed, alt }: { kind: RoomKind; level: Level | null; seed: string; alt?: string }) {
   const url = roomImage(kind, level, seed);
-  return url ? <img className="px-art room-img" src={url} alt="" width={HD_W * 6} height={HD_H * 6} draggable={false} /> : null;
+  return url ? <img className="px-art room-img" src={url} alt={alt ?? ''} width={HD_W * 6} height={HD_H * 6} draggable={false} /> : null;
 }
 
 /** La scène d'une pièce : son décor, ses étincelles si elle est propre, ses animaux. En grand, le décor détaillé. */
 export function RoomScene({ room, kind, pets, label, big = false }: { room: RoomState; kind: RoomKind; pets: Animal[]; today?: ISODate; label?: string; big?: boolean }) {
   const key = roomKey(room);
   return (
-    <span className={'aptile-art' + (big ? ' big' : '')} role={label ? 'img' : undefined} aria-label={label}>
-      <RoomHD kind={kind} level={room.level} seed={key} />
+    <span className={'aptile-art' + (big ? ' big' : '')} role={label && !big ? 'img' : undefined} aria-label={big ? undefined : label}>
+      <RoomHD kind={kind} level={room.level} seed={key} alt={big ? label : undefined} />
       {room.level === 'ok' ? (
         <>
           <span className="sparkle" style={{ left: `${18 + (hash(key) % 50)}%`, top: '48%' }} />
           <span className="sparkle" style={{ left: `${60 + (hash(key + 'b') % 30)}%`, top: '70%', animationDelay: '0.9s' }} />
         </>
       ) : null}
-      {big ? pets.map((a, i) => <AnimatedPet key={a.id} animal={a} level={room.level} index={i} />) : null}
+      {big && pets.length ? <RoomPets pets={pets} level={room.level} kind={kind} /> : null}
     </span>
   );
 }
@@ -111,16 +112,11 @@ export function Apartment({ state, rooms, onOpen }: Props) {
 /**
  * Le bruit d'un animal, écrit en pixels au-dessus de sa tête, sans bulle : chaque lettre apparaît
  * l'une après l'autre puis bouge à sa façon (vague pour un miaou, tremblement pour la colère,
- * envol pour les z du dodo).
+ * envol pour les z du dodo). Un pixel de lettre = un pixel de la pièce.
  */
-function PetWord({ text, style, at, px }: { text: string; style: WordStyle; at: { left: number; bottom: number }; px: number }) {
-  // Un pixel de police = un pixel de l'animal : la taille suit celle de la pièce (unités cqw en CSS)
+function PetWord({ text, style, left, top }: { text: string; style: WordStyle; left: number; top: number }) {
   return (
-    <span
-      className={`petword ${style}`}
-      aria-hidden="true"
-      style={{ left: `${(at.left / HD_W) * 100}%`, bottom: `${(at.bottom / HD_H) * 100}%`, ['--px' as string]: `${(px / HD_W) * 100}cqw` } as CSSProperties}
-    >
+    <span className={`petword ${style}`} aria-hidden="true" style={{ left: `${(left / HD_W) * 100}%`, top: `${(top / HD_H) * 100}%`, ['--px' as string]: `${100 / HD_W}cqw` } as CSSProperties}>
       {[...text].map((ch, i) => (
         <span key={i} className="petword-l" style={{ ['--i' as string]: i, ['--w' as string]: glyphWidth(ch) + 2 } as CSSProperties}>
           <Pixels id={`word-${style}-${ch}`} make={() => glyphArt(ch, style)} width={(glyphWidth(ch) + 2) * 3} />
@@ -130,79 +126,122 @@ function PetWord({ text, style, at, px }: { text: string; style: WordStyle; at: 
   );
 }
 
-/** La largeur d'un mot en pixels de police (lettres collées par leur contour). */
+/** La largeur d'un mot en pixels (lettres collées par leur contour). */
 const wordWidth = (text: string) => [...text].reduce((a, ch) => a + glyphWidth(ch) + 1, 1);
 
-/** Taille des animaux par rapport aux pixels de la pièce (un chat fait à peu près la moitié d'une baignoire). */
-const LIVE_SCALE = 0.62;
+const DUST = { rows: ['.ab.', 'abba', '.bb.'], pal: { a: '#9d96ad', b: '#6f6982' } };
+const isNight = () => {
+  const h = new Date().getHours();
+  return h >= 23 || h < 7;
+};
 
-/** Un animal vivant dans la pièce : il enchaîne des comportements selon la propreté (et dort la nuit). */
-function AnimatedPet({ animal, level, index }: { animal: Animal; level: Level | null; index: number }) {
-  const list = useMemo(() => behaviors(animal.species), [animal.species]);
-  const rand = useMemo(() => {
-    let h = hash(animal.id) ^ Date.now();
-    return () => {
-      h = Math.imul(h ^ (h >>> 15), 2246822507);
-      h = Math.imul(h ^ (h >>> 13), 3266489909);
-      return ((h ^= h >>> 16) >>> 0) / 4294967296;
-    };
-  }, [animal.id]);
-  const night = () => {
-    const hr = new Date().getHours();
-    return hr >= 23 || hr < 7;
-  };
-  const still = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  // Plus loin dans la pièce (plus haut sur le sol), un peu plus petit
-  const sc = LIVE_SCALE * (1 - index * 0.1);
-  const ground = 2 + index * 8;
-  const maxX = HD_W - (PET_W + 2) * sc;
-  const [st, setSt] = useState(() => ({ n: 0, beh: nextBehavior(level, rand, night()), i: 0, x: Math.round(((index * 0.38 + 0.1 + (hash(animal.id) % 10) / 100) % 1) * maxX), dir: hash(animal.id) % 2 ? 1 : -1 }));
+/**
+ * Les animaux vivants d'une pièce, à l'échelle du décor. Chacun a son « cerveau » (petBrain) ;
+ * une seule horloge les fait tous avancer, et on ne redessine que si quelque chose a bougé.
+ */
+function RoomPets({ pets, level, kind }: { pets: Animal[]; level: Level | null; kind: RoomKind }) {
+  const still = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const brains = useRef(new Map<string, Brain>());
+  const [, setTick] = useState(0);
+  const perches = useMemo(() => perchesOf(kind), [kind]);
+  const world = (id: string): World => ({
+    perches,
+    level,
+    night: isNight(),
+    others: () => [...brains.current.entries()].filter(([k]) => k !== id).map(([, b]) => ({ x: b.x, y: b.y })),
+  });
+  // Un cerveau par animal, gardé tant que la pièce est ouverte
+  pets.forEach((a, i) => {
+    if (!brains.current.has(a.id)) {
+      let h = hash(a.id) ^ Date.now();
+      const rand = () => {
+        h = Math.imul(h ^ (h >>> 15), 2246822507);
+        h = Math.imul(h ^ (h >>> 13), 3266489909);
+        return ((h ^= h >>> 16) >>> 0) / 4294967296;
+      };
+      brains.current.set(a.id, new Brain(a.species, world(a.id), rand, { x: 14 + ((i * 23 + (hash(a.id) % 9)) % 38), y: FLOOR_WALK.y0 + 2 + ((i * 3) % 5) }));
+    }
+  });
+  useEffect(() => {
+    for (const [id, b] of brains.current) b.setWorld(world(id));
+  }, [level, perches]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (still) return;
-    const b = list[st.beh];
-    const t = window.setTimeout(() => {
-      setSt((cur) => {
-        const beh = list[cur.beh];
-        let { x, dir } = cur;
-        if (beh.move) {
-          x += beh.move * dir * sc;
-          if (x < 0 || x > maxX) {
-            if (beh.move > 0) dir = -dir as 1 | -1;
-            x = Math.max(0, Math.min(maxX, x));
-          }
-        }
-        if (cur.i + 1 < beh.frames.length) return { ...cur, i: cur.i + 1, x, dir };
-        const next = nextBehavior(level, rand, night());
-        return { n: cur.n + 1, beh: next, i: 0, x, dir: next === 'marche' && rand() < 0.4 ? (-dir as 1 | -1) : dir };
-      });
-    }, b.ms);
-    return () => window.clearTimeout(t);
-  }, [st, list, level, rand, still, maxX, sc]);
+    let last = performance.now();
+    let prev = '';
+    let nightCheck = 0;
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      const dt = now - last;
+      last = now;
+      if (document.hidden) return;
+      nightCheck += dt;
+      if (nightCheck > 30_000) {
+        nightCheck = 0;
+        for (const [id, b] of brains.current) b.setWorld(world(id));
+      }
+      let sig = '';
+      for (const b of brains.current.values()) {
+        b.tick(dt);
+        const v = b.view();
+        sig += `${v.x},${v.y},${v.dir},${v.name},${v.k},${v.soundKey},${v.sound ? 1 : 0},${v.prop ? v.prop.x + ':' + v.prop.k : ''};`;
+      }
+      if (sig !== prev) {
+        prev = sig;
+        setTick((t) => t + 1);
+      }
+    }, 50);
+    return () => window.clearInterval(timer);
+  }, [still]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const b = list[st.beh];
-  const frame = still ? (level === 'ok' || level === null ? 'dodo:0' : 'assis:0:ouvert') : b.frames[st.i];
-  const style = {
-    left: `${(st.x / HD_W) * 100}%`,
-    bottom: `${(ground / HD_H) * 100}%`,
-    width: `${(((PET_W + 2) * sc) / HD_W) * 100}%`,
-    zIndex: 10 - index,
-  } as CSSProperties;
-  // Le mot s'écrit au-dessus de la tête, sans sortir de la pièce
-  const sound = !still && b.sound && st.i > 0 && st.i < (b.sound.until ?? Infinity) ? b.sound : null;
-  let at = { left: 0, bottom: 0 };
-  if (sound) {
-    const w = wordWidth(sound.text) * sc;
-    const head = st.x + (st.dir > 0 ? 18 : 12) * sc;
-    at = { left: Math.max(1, Math.min(HD_W - 1 - w, head - w / 2)), bottom: ground + (sound.style === 'dodo' ? 9 : 15) * sc };
-  }
+  const list = pets
+    .map((a) => ({ a, b: brains.current.get(a.id)! }))
+    .filter((x) => x.b)
+    .map(({ a, b }) => ({ a, b, v: b.view() }))
+    .sort((p, q) => (p.v.up ? 100 : 0) + p.v.y - ((q.v.up ? 100 : 0) + q.v.y));
   return (
     <>
-      <span className="livepet" style={style} title={animal.name}>
-        <span className="livepet-sprite" style={{ transform: st.dir < 0 ? 'scaleX(-1)' : undefined }}>
-          <Pixels id={`live-${animal.species}-${animal.fur}-${frame}`} make={() => petArtHD(animal.fur, frame, animal.species)} width={(PET_W + 2) * 4} label={animal.name} />
-        </span>
-      </span>
-      {sound ? <PetWord key={`${st.beh}-${st.n}`} text={sound.text} style={sound.style} at={at} px={sc} /> : null}
+      {list.map(({ a, v }) =>
+        v.prop ? (
+          <span key={a.id + '-mouton'} className="livepet dust" style={{ left: `${((v.prop.x - 2) / HD_W) * 100}%`, top: `${((v.prop.y - 3) / HD_H) * 100}%`, width: `${(4 / HD_W) * 100}%` }}>
+            <span className="livepet-sprite" style={{ transform: `rotate(${v.prop.k * 90}deg)` }}>
+              <Pixels id="dust-bunny" make={() => DUST} width={16} />
+            </span>
+          </span>
+        ) : null,
+      )}
+      {list.map(({ a, b, v }) => {
+        const name = still ? (level === 'ok' || level === null ? 'pain' : 'assis') : v.name;
+        const k = still ? 0 : v.k;
+        return (
+          <button
+            key={a.id}
+            type="button"
+            className="livepet"
+            aria-label={`Caresser ${a.name}`}
+            title={a.name}
+            onClick={(e) => {
+              e.stopPropagation();
+              b.touch();
+              setTick((t) => t + 1);
+            }}
+            style={{ left: `${((v.x - ANCHOR_X) / HD_W) * 100}%`, top: `${((v.y - ANCHOR_Y) / HD_H) * 100}%`, width: `${(SW / HD_W) * 100}%`, zIndex: (v.up ? 100 : 0) + v.y } as CSSProperties}
+          >
+            <span className="livepet-sprite" style={{ transform: v.dir < 0 ? 'scaleX(-1)' : undefined }}>
+              <Pixels id={`small-${a.species}-${a.fur}-${name}-${k}`} make={() => smallPetArt(a.fur, name, k, a.species)} width={SW * 4} label={a.name} />
+            </span>
+          </button>
+        );
+      })}
+      {list.map(({ a, v }) => {
+        if (still || !v.sound) return null;
+        const w = wordWidth(v.sound.text);
+        const head = v.x + v.dir * 4;
+        const low = v.name === 'dodo' || v.name === 'pain' || v.name === 'dos' || v.name === 'petrit';
+        const left = Math.max(1, Math.min(HD_W - 1 - w, Math.round(head - w / 2)));
+        const top = Math.max(1, v.y - (low ? 11 : 16) - 10);
+        return <PetWord key={`${a.id}-${v.soundKey}`} text={v.sound.text} style={v.sound.style} left={left} top={top} />;
+      })}
     </>
   );
 }

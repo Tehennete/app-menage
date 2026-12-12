@@ -996,6 +996,52 @@ function selout(cv: Canvas) {
     }
 }
 
+/* ---------- Où les animaux peuvent aller ---------- */
+
+/** Une surface où un animal peut sauter : de x0 à x1, les pattes sur la ligne y. */
+export interface Perch {
+  x0: number;
+  x1: number;
+  y: number;
+  /** Un chien peut y monter aussi (canapé, lit) ; sinon, réservé aux chats. */
+  dog: boolean;
+  /** Un coin douillet pour dormir. */
+  cozy: boolean;
+}
+
+/** Le sol où l'on se promène : devant les meubles. */
+export const FLOOR_WALK = { x0: 4, x1: 60, y0: 41, y1: 47 };
+
+/** Les surfaces de chaque pièce (mêmes coordonnées que le dessin ci-dessus). */
+export function perchesOf(kind: RoomKind): Perch[] {
+  const p = (x0: number, x1: number, y: number, dog = false, cozy = false): Perch => ({ x0, x1, y, dog, cozy });
+  switch (kind) {
+    case 'chambre':
+      return [p(39, 58, 31, true, true), p(10, 20, 15)];
+    case 'salon':
+      return [p(20, 42, 28, true, true), p(24, 37, 37), p(8, 9, 25, false, true), p(45, 55, 15)];
+    case 'cuisine':
+      return [p(6, 42, 13), p(11, 25, 37)];
+    case 'bain':
+      return [p(6, 29, 22)];
+    case 'wc':
+      return [p(29, 39, 22), p(45, 52, 9)];
+    case 'bureau':
+      return [p(8, 34, 19), p(48, 56, 15)];
+    case 'cabinet':
+      return [p(27, 34, 32), p(46, 54, 14)];
+    case 'entree':
+    case 'logement':
+      return [p(27, 35, 25), p(44, 52, 16)];
+    case 'rangement':
+      return [p(35, 45, 11)];
+    case 'terrasse':
+      return [];
+    default:
+      return [p(25, 39, 32), p(10, 20, 15)];
+  }
+}
+
 export interface RoomStyle {
   /** Murs de côté et sol en perspective. */
   depth: boolean;

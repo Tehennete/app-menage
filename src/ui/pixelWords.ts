@@ -22,9 +22,10 @@ const G: Record<string, string[]> = {
   '!': ['#', '#', '#', '#', '.', '#', '.', '.'],
   '?': ['.##.', '#..#', '..#.', '.#..', '....', '.#..', '....', '....'],
   ' ': ['..', '..', '..', '..', '..', '..', '..', '..'],
+  '♥': ['.....', '.....', '.#.#.', '#####', '#####', '.###.', '..#..', '.....'],
 };
 
-export type WordStyle = 'miaou' | 'ronron' | 'dodo' | 'colere' | 'surprise' | 'ouaf';
+export type WordStyle = 'miaou' | 'ronron' | 'dodo' | 'colere' | 'surprise' | 'ouaf' | 'tendresse';
 
 const STYLES: Record<WordStyle, { fill: string; shade: string; light: string; ink: string }> = {
   miaou: { fill: '#ffffff', shade: '#ffc2d6', light: '#ffffff', ink: '#2a2236' },
@@ -33,6 +34,7 @@ const STYLES: Record<WordStyle, { fill: string; shade: string; light: string; in
   colere: { fill: '#ff6b6b', shade: '#c93c3c', light: '#ffb3b3', ink: '#2a1020' },
   surprise: { fill: '#ffd76a', shade: '#e0a531', light: '#fff3c4', ink: '#2a2236' },
   ouaf: { fill: '#ffd76a', shade: '#e0a531', light: '#fff3c4', ink: '#2a2236' },
+  tendresse: { fill: '#ff8fb0', shade: '#e0507a', light: '#ffd0e0', ink: '#2a1020' },
 };
 
 /** Une lettre seule, avec son contour (une case autour, diagonales comprises) : pour l'animer lettre par lettre. */

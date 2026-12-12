@@ -510,7 +510,10 @@ span.thanks { cursor: default; }
 .toast { position: fixed; left: 50%; bottom: 84px; z-index: 40; transform: translateX(-50%); padding: 8px 14px; background: var(--card); border: 2px solid var(--line); box-shadow: 3px 3px 0 var(--line); font-size: 14px; white-space: nowrap; animation: card-in 0.2s ease-out both; }
 
 /* ---------- Animaux vivants (page d'une pièce) ---------- */
-.livepet { position: absolute; line-height: 0; pointer-events: none; }
+.livepet { position: absolute; line-height: 0; padding: 0; margin: 0; border: 0; background: none; pointer-events: none; }
+button.livepet { pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset: 1px; }
+.livepet.dust { z-index: 1; }
 .livepet-sprite { display: block; }
 .livepet .px-art { width: 100%; height: auto; display: block; }
 @keyframes bubble-in { from { transform: translateY(4px) scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
