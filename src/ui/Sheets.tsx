@@ -1,3 +1,4 @@
+import { type HeadBadge, saveHeadBadge, useHeadBadge } from './headBadge';
 import { useRef, useState } from 'react';
 import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task } from '../engine/types';
 import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, cycleLabel, dayPlan, everyWords, gauge, isAbsent, lastEntry, monthsLabel, neverOf, swapFor, weight } from '../engine/engine';
@@ -576,6 +577,22 @@ export function PhotoPicker({ photo, onChange, what = 'le chat' }: { photo: stri
   );
 }
 
+/** Le signe posé sur le chat en haut de chaque page (le bouton des réglages). */
+function HeadBadgePanel() {
+  const badge = useHeadBadge();
+  return (
+    <div className="card col tight">
+      <Choice<HeadBadge>
+        label="Bouton des réglages sur cet appareil"
+        value={badge}
+        onChange={saveHeadBadge}
+        options={[{ value: 'bulle', label: 'Bulle' }, { value: 'engrenage', label: 'Engrenage' }]}
+      />
+      <span className="hint">Le signe posé sur le chat en haut de chaque page : une bulle de pensée ou un petit engrenage doré.</span>
+    </div>
+  );
+}
+
 function SoundPrefsPanel() {
   const [prefs, setPrefs] = useState<SoundPrefs>(loadPrefs);
   const set = (p: SoundPrefs) => {
@@ -855,6 +872,7 @@ export function SettingsSheet({ state, today, open, close }: { state: AppState; 
       </form>
       {online ? <span className="hint">Une personne ajoutée ici peut ensuite rejoindre le foyer avec le code, ou rester sans compte.</span> : null}
       <SoundPrefsPanel />
+      <HeadBadgePanel />
 
       <h3>Rappels sur cet appareil</h3>
       <RemindersPanel />

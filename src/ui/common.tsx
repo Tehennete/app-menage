@@ -1,3 +1,4 @@
+import { HeadBadgeArt, useHeadBadge } from './headBadge';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Animal, AppState, Coat, Level, Person, PersonId } from '../engine/types';
 import { HARDNESS_NAMES } from '../engine/engine';
@@ -59,10 +60,13 @@ export function Avatar({ person, size = 24, mood, label }: { person: Person; siz
  */
 export function HeadCat({ state, fur = 'gris', open, index = 0 }: { state?: AppState; fur?: Coat; open: (m: Modal) => void; index?: number }) {
   const pet = state?.animals.length ? state.animals[index % state.animals.length] : null;
+  const badge = useHeadBadge();
   return (
-    <button type="button" className="headcat" aria-label="Réglages" title="Réglages" onClick={() => open({ kind: 'settings' })}>
-      {pet ? <AnimalAvatar animal={pet} size={40} blink /> : <BlinkCat fur={fur} mood="ok" size={40} />}
-      <span className="headcat-gear" aria-hidden="true"><Icon name="gear" size={12} /></span>
+    <button type="button" className={'headcat ' + badge} aria-label="Réglages" title="Réglages" onClick={() => open({ kind: 'settings' })}>
+      <span className="headcat-art">
+        {pet ? <AnimalAvatar animal={pet} size={40} blink /> : <BlinkCat fur={fur} mood="ok" size={40} />}
+        <HeadBadgeArt badge={badge} size={40} />
+      </span>
     </button>
   );
 }

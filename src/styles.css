@@ -606,3 +606,7 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .chrono-banner.oneoff { align-items: stretch; }
 .chrono-banner.oneoff > * { width: 100%; }
 .chrono-banner.oneoff .spread { gap: 10px; }
+
+.headcat-art { position: relative; display: inline-block; line-height: 0; }
+.headbadge { position: absolute; overflow: visible; pointer-events: none; }
+.headcat.bulle { margin-top: 14px; }
