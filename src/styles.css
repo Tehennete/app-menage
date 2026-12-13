@@ -593,3 +593,10 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .movebtns { display: inline-flex; flex-direction: column; gap: 1px; }
 .movebtns .iconbtn.small { padding: 0 4px; font-size: 9px; line-height: 1.1; min-height: 0; }
 .movebtns .iconbtn:disabled { opacity: 0.3; }
+
+.catmove { display: inline-flex; align-items: stretch; gap: 0; }
+.catmove .catchip { border-radius: 0; }
+.catarrow { font: inherit; font-size: 9px; padding: 0 6px; background: var(--panel-2, rgba(255,255,255,0.06)); color: inherit; border: 2px dashed rgba(255,255,255,0.25); cursor: pointer; }
+.catarrow:first-child { border-right: 0; }
+.catarrow:last-child { border-left: 0; }
+.catarrow:disabled { opacity: 0.3; cursor: default; }

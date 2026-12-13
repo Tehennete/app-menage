@@ -230,6 +230,31 @@ export function moveSection(state: AppState, id: string, delta: -1 | 1): AppStat
   return { ...state, catSections: state.catSections.map((s) => (order.has(s.id) && s.order !== order.get(s.id) ? { ...s, order: order.get(s.id)! } : s)) };
 }
 
+export const itemSortOf = (state: AppState): 'alpha' | 'custom' => state.shopPrefs.itemSort ?? 'alpha';
+export const setItemSort = (state: AppState, itemSort: 'alpha' | 'custom'): AppState => ({ ...state, shopPrefs: { ...state.shopPrefs, itemSort } });
+
+const alpha = (a: CatItem, b: CatItem) => a.name.localeCompare(b.name, 'fr');
+/** L'ordre personnalisé : les articles placés d'abord, puis les autres par ordre alphabétique. */
+const custom = (a: CatItem, b: CatItem) => (a.order ?? Infinity) - (b.order ?? Infinity) || alpha(a, b);
+
+/** Trie les articles d'un rayon selon le choix du foyer. */
+export function sortCatItems(state: AppState, list: CatItem[]): CatItem[] {
+  return [...list].sort(itemSortOf(state) === 'custom' ? custom : alpha);
+}
+
+/** Avancer (-1) ou reculer (+1) un article dans son rayon (ordre personnalisé). */
+export function moveCatItem(state: AppState, id: string, delta: -1 | 1): AppState {
+  const item = state.catItems.find((i) => i.id === id);
+  if (!item) return state;
+  const sibs = state.catItems.filter((i) => i.section === item.section).sort(custom);
+  const i = sibs.findIndex((x) => x.id === id);
+  const j = i + delta;
+  if (j < 0 || j >= sibs.length) return state;
+  [sibs[i], sibs[j]] = [sibs[j], sibs[i]];
+  const order = new Map(sibs.map((x, k) => [x.id, k]));
+  return { ...state, catItems: state.catItems.map((x) => (order.has(x.id) && x.order !== order.get(x.id) ? { ...x, order: order.get(x.id)! } : x)) };
+}
+
 export function renameSection(state: AppState, id: string, name: string): AppState {
   const n = name.trim();
   return n ? { ...state, catSections: state.catSections.map((s) => (s.id === id ? { ...s, name: n } : s)) } : state;
@@ -258,7 +283,8 @@ export function updateCatalogItem(state: AppState, id: string, patch: Partial<Pi
   const name = patch.name?.trim();
   return {
     ...state,
-    catItems: state.catItems.map((i) => (i.id === id ? { ...i, ...patch, name: name || i.name } : i)),
+    // Changé de rayon : il arrive à la fin du nouveau
+    catItems: state.catItems.map((i) => (i.id === id ? { ...i, ...patch, name: name || i.name, ...(patch.section && patch.section !== i.section ? { order: undefined } : {}) } : i)),
     // La liste suit le nouveau nom
     shop: name ? state.shop.map((x) => (x.cat === id ? { ...x, name } : x)) : state.shop,
   };

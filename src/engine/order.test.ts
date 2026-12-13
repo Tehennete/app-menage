@@ -30,3 +30,25 @@ describe('chrono des tâches ponctuelles', () => {
     expect(e).toMatchObject({ oneOff: true, minutes: 47, by: [p], date: '2026-12-13' });
   });
 });
+
+describe("ordre des articles", () => {
+  it('alphabétique par défaut, personnalisé avec les flèches', async () => {
+    const { ensureCatalog, moveCatItem, setItemSort, sortCatItems, updateCatalogItem } = await import('./catalog');
+    const { seedState } = await import('./actions');
+    let s = ensureCatalog(seedState('2026-12-13'));
+    const sec = s.catItems[0].section;
+    const names = (x: typeof s) => sortCatItems(x, x.catItems.filter((i) => i.section === sec)).map((i) => i.name);
+    const az = names(s);
+    expect(az).toEqual([...az].sort((a, b) => a.localeCompare(b, 'fr')));
+    s = setItemSort(s, 'custom');
+    expect(names(s)).toEqual(az);
+    const last = s.catItems.find((i) => i.name === az[az.length - 1])!;
+    for (let k = 0; k < az.length; k++) s = moveCatItem(s, last.id, -1);
+    expect(names(s)[0]).toBe(last.name);
+    expect(names(setItemSort(s, 'alpha'))).toEqual(az);
+    // Changé de rayon puis revenu : il repart à la fin
+    const other = s.catItems.find((i) => i.section !== sec)!.section;
+    s = updateCatalogItem(updateCatalogItem(s, last.id, { section: other }), last.id, { section: sec });
+    expect(names(s)[az.length - 1]).toBe(last.name);
+  });
+});

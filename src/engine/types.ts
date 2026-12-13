@@ -127,6 +127,8 @@ export interface CatItem {
   /** Combien de fois il a été mis sur la liste : sert pour les favoris. */
   uses: number;
   lastAt?: number;
+  /** Place dans son rayon quand l'ordre est personnalisé (sans place : à la fin, par ordre alphabétique). */
+  order?: number;
   /** Les derniers prix notés (prix d'une unité, dans la devise du foyer). */
   prices?: PricePoint[];
 }
@@ -144,6 +146,8 @@ export interface ShopPrefs {
   favCount: number;
   /** Noter le prix des articles et estimer la liste (désactivé au départ). */
   prices?: boolean;
+  /** Ordre des articles dans chaque rayon : alphabétique (par défaut) ou personnalisé. */
+  itemSort?: 'alpha' | 'custom';
 }
 
 export type WishKind = 'sortie' | 'resto' | 'film' | 'voyage' | 'maison' | 'autre';

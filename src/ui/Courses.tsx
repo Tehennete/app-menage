@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, CatItem, CatSection, PersonId, ShopItem } from '../engine/types';
 import {
   OTHER_SECTION, addCatalogItem, guessSection, addFromCatalog, addSection, addTyped, deleteCatalogItem, deleteSection, ensureCatalog, favorites,
-  isOnList, moveSection, normName, removeFromList, renameSection, setFavCount, suggest, updateCatalogItem,
+  isOnList, itemSortOf, moveCatItem, moveSection, setItemSort, sortCatItems, normName, removeFromList, renameSection, setFavCount, suggest, updateCatalogItem,
 } from '../engine/catalog';
 import { clearBought, inCart, lastCheckout, removeShopItem, toggleBought, updateShopItem } from '../engine/together';
 import { formatMoney, homeAmount, moneyInput, parseMoney } from '../engine/finance';
@@ -11,7 +11,7 @@ import { formatShort } from '../engine/dates';
 import { update } from '../store';
 import { uid } from '../engine/actions';
 import { useMe } from '../sync/manager';
-import { Avatar, HeadCat, type Modal, peopleOf, personOf } from './common';
+import { Avatar, Choice, HeadCat, type Modal, peopleOf, personOf } from './common';
 import { BlinkCat, Icon } from './sprites';
 import { playSound } from './sounds';
 
@@ -73,11 +73,15 @@ function ListView({ state, me, goCatalog, openModal }: { state: AppState; me: Pe
   // Rangement : section, puis sous-section, dans l'ordre du catalogue
   const groups = useMemo(() => {
     const sectionOf = (x: ShopItem) => items.get(x.cat ?? '')?.section ?? OTHER_SECTION;
+    // En ordre personnalisé, la liste suit l'ordre des articles dans le catalogue (sinon, l'ordre d'ajout)
+    const custom = itemSortOf(state) === 'custom';
+    const rank = (x: ShopItem) => items.get(x.cat ?? '')?.order ?? Infinity;
+    const inOrder = (l: ShopItem[]) => (custom ? [...l].sort((a, b) => rank(a) - rank(b)) : l);
     const out: { top: CatSection; subs: { sub: CatSection | null; list: ShopItem[] }[] }[] = [];
     for (const top of tops(state)) {
       const subs = [
-        ...subsOf(state, top.id).map((sub) => ({ sub, list: open.filter((x) => sectionOf(x) === sub.id) })),
-        { sub: null, list: open.filter((x) => sectionOf(x) === top.id) },
+        ...subsOf(state, top.id).map((sub) => ({ sub, list: inOrder(open.filter((x) => sectionOf(x) === sub.id)) })),
+        { sub: null, list: inOrder(open.filter((x) => sectionOf(x) === top.id)) },
       ].filter((g) => g.list.length);
       if (subs.length) out.push({ top, subs });
     }
@@ -238,11 +242,12 @@ function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
     }
   };
   const itemsIn = (sectionId: string) =>
-    state.catItems.filter((i) => i.section === sectionId && (!query || normName(i.name).includes(query))).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  const chip = (i: CatItem) => {
+    sortCatItems(state, state.catItems.filter((i) => i.section === sectionId && (!query || normName(i.name).includes(query))));
+  const customOrder = itemSortOf(state) === 'custom';
+  const chip = (i: CatItem, k: number, all: CatItem[]) => {
     const on = isOnList(state, i.id);
     return edit ? (
-      <CatItemChip key={i.id} state={state} item={i} />
+      <CatItemChip key={i.id} state={state} item={i} move={customOrder && !query ? { first: k === 0, last: k === all.length - 1 } : null} />
     ) : (
       <button key={i.id} type="button" className={'catchip' + (on ? ' on' : '')} aria-pressed={on} onClick={() => toggle(i)}>
         {on ? <Icon name="check" size={10} /> : null}
@@ -257,6 +262,21 @@ function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
         <input className="input grow" type="search" aria-label="Chercher dans le catalogue" placeholder="Chercher un article" value={q} onChange={(e) => setQ(e.target.value)} />
         <button type="button" className={'btn small' + (edit ? ' primary' : '')} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? 'Terminé' : 'Modifier'}</button>
       </div>
+      {edit && !query ? (
+        <section className="card col tight">
+          <Choice<'alpha' | 'custom'>
+            label="Ordre des articles dans les rayons"
+            value={itemSortOf(state)}
+            onChange={(v) => update((s) => setItemSort(s, v))}
+            options={[{ value: 'alpha', label: 'Alphabétique' }, { value: 'custom', label: 'Personnalisé' }]}
+          />
+          <span className="hint">
+            {customOrder
+              ? 'Les flèches ◀ ▶ de chaque article le déplacent dans son rayon. La liste de courses suit le même ordre.'
+              : 'Les articles sont rangés de A à Z. Passez en « Personnalisé » pour choisir leur ordre.'}
+          </span>
+        </section>
+      ) : null}
       {!edit ? <span className="hint">Touchez un article pour l'ajouter à la liste, touchez-le encore pour l'enlever. « + » ajoute un article au rayon ; tapez un nom introuvable pour le créer.</span> : null}
 
       {!edit && !query ? (
@@ -396,11 +416,21 @@ function AddItem({ section, fresh = false }: { section: string; fresh?: boolean 
 }
 
 /** En mode modification, un article se renomme, change de rayon ou se supprime. */
-function CatItemChip({ state, item }: { state: AppState; item: CatItem }) {
+function CatItemChip({ state, item, move }: { state: AppState; item: CatItem; move: { first: boolean; last: boolean } | null }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(item.name);
   const [section, setSection] = useState(item.section);
-  if (!open) return <button type="button" className="catchip editing" onClick={() => setOpen(true)}>{item.name} ✎</button>;
+  if (!open) {
+    const btn = <button type="button" className="catchip editing" onClick={() => setOpen(true)}>{item.name} ✎</button>;
+    if (!move) return btn;
+    return (
+      <span className="catmove">
+        <button type="button" className="catarrow" aria-label={'Avancer ' + item.name} disabled={move.first} onClick={() => update((s) => moveCatItem(s, item.id, -1))}>◀</button>
+        {btn}
+        <button type="button" className="catarrow" aria-label={'Reculer ' + item.name} disabled={move.last} onClick={() => update((s) => moveCatItem(s, item.id, 1))}>▶</button>
+      </span>
+    );
+  }
   return (
     <div className="card col wide">
       <input className="input small" aria-label="Nom de l'article" value={name} onChange={(e) => setName(e.target.value)} />
