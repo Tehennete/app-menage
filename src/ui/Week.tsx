@@ -72,13 +72,14 @@ export function Week({ state, today, idx, open }: Props) {
               key={i}
               className={'daycell' + (i === day ? ' sel' : '')}
               aria-pressed={i === day}
-              aria-label={`${DAY_NAMES[i]} : besoin ${Math.round(need.perDay[i])}, ` + people.map((p) => `${p.name} ${cap(p.id, i)}`).join(', ')}
               onClick={() => setDay(i)}
             >
-              <span className="px day-letter">{letter}</span>
-              <span className="day-need">{Math.round(need.perDay[i])}</span>
+              {/* Lu par un lecteur d'écran à la place des chiffres seuls */}
+              <span className="sr-only">{`${DAY_NAMES[i]} : besoin ${Math.round(need.perDay[i])}, ` + people.map((p) => `${p.name} ${cap(p.id, i)}`).join(', ')}</span>
+              <span className="px day-letter" aria-hidden="true">{letter}</span>
+              <span className="day-need" aria-hidden="true">{Math.round(need.perDay[i])}</span>
               {people.map((p) => (
-                <span key={p.id} className="px" style={{ color: furColor(p.fur) }}>{isAbsent(state, p.id, addDays(ws, i)) ? 'abs' : cap(p.id, i)}</span>
+                <span key={p.id} className="px" aria-hidden="true" style={{ color: furColor(p.fur) }}>{isAbsent(state, p.id, addDays(ws, i)) ? 'abs' : cap(p.id, i)}</span>
               ))}
             </button>
           ))}

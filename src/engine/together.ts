@@ -81,12 +81,12 @@ export function clearBought(state: AppState): AppState {
 }
 
 /** Passer en caisse : ce qu'on retient du panier pour la dépense (nom et quantité), et qui a le plus acheté. */
-export function cartSummary(state: AppState, now: number): { items: string[]; buyer: PersonId | null } {
+export function cartSummary(state: AppState, now: number): { items: string[]; lines: string[]; buyer: PersonId | null } {
   const cart = inCart(state, now);
   const count = new Map<PersonId, number>();
   for (const x of cart) if (x.doneBy) count.set(x.doneBy, (count.get(x.doneBy) ?? 0) + 1);
   const buyer = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-  return { items: cart.map((x) => (x.qty ? `${x.name} ${x.qty}` : x.name)), buyer };
+  return { items: cart.map((x) => (x.qty ? `${x.name} ${x.qty}` : x.name)), lines: cart.map((x) => x.id), buyer };
 }
 
 /** La dernière dépense faite depuis le panier. */

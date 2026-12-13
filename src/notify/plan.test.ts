@@ -38,12 +38,22 @@ describe('rappels', () => {
     expect(notesFor(s, who, { ...prefs, fixed: false }, MON, '19:10', new Set())).toEqual([]);
   });
 
-  it('le rappel du soir ne part que s’il reste quelque chose', () => {
+  it('le résumé du soir : ce qui reste, demain, les mots non lus', () => {
     let s = seedState(MON);
     const prefs = { ...DEFAULT_PREFS, morning: false, fixed: false, evening: true };
-    expect(notesFor(s, 'p2', prefs, MON, '20:31', new Set())[0].title).toMatch(/^Il reste/);
+    const [n] = notesFor(s, 'p2', prefs, MON, '20:31', new Set());
+    expect(n.tag).toBe('soir');
+    expect(n.body).toMatch(/^Il reste aujourd'hui : /);
+    expect(n.body).toMatch(/Demain, \d+ tâche/);
+    // Tout fait aujourd'hui : il reste le programme de demain
     for (const r of dayPlan(s, MON).rows.filter((x) => x.assigned === 'p2')) s = checkTask(s, r.task.id, ['p2'], MON, 2);
-    expect(notesFor(s, 'p2', prefs, MON, '20:31', new Set())).toEqual([]);
+    const [m] = notesFor(s, 'p2', prefs, MON, '20:31', new Set());
+    expect(m.title).toBe('Jennifer, demain');
+    expect(m.body).not.toMatch(/Il reste/);
+    // Un mot non lu
+    s = { ...s, notes: [{ id: 'n1', from: 'p1', to: 'p2', text: 'Merci !', at: 1, readBy: [] }] } as typeof s;
+    expect(notesFor(s, 'p2', prefs, MON, '20:31', new Set())[0].body).toContain('1 mot non lu de Hugo');
+    expect(notesFor(s, 'p2', prefs, MON, '20:31', new Set(['soir']))).toEqual([]);
     expect(notesFor(s, 'inconnu', prefs, MON, '20:31', new Set())).toEqual([]);
   });
 });

@@ -11,7 +11,8 @@ import { formatShort } from '../engine/dates';
 import { update } from '../store';
 import { uid } from '../engine/actions';
 import { useMe } from '../sync/manager';
-import { Avatar, Choice, HeadCat, type Modal, peopleOf, personOf } from './common';
+import { PriceChart } from './PriceChart';
+import { Avatar, Choice, HeadCat, useWide, type Modal, peopleOf, personOf } from './common';
 import { BlinkCat, Icon } from './sprites';
 import { playSound } from './sounds';
 
@@ -23,6 +24,7 @@ const subsOf = (state: AppState, id: string) => state.catSections.filter((s) => 
 export function Courses({ state, open: openModal }: { state: AppState; open: (m: Modal) => void }) {
   const me = useMe();
   const [part, setPart] = useState<Part>('liste');
+  const wide = useWide();
   // Le catalogue de départ, et la reprise de l'ancienne liste, la première fois
   useEffect(() => {
     if (!state.catSections.length || state.shop.some((x) => !x.cat)) update(ensureCatalog);
@@ -38,60 +40,44 @@ export function Courses({ state, open: openModal }: { state: AppState; open: (m:
         </div>
         <HeadCat state={state} fur="roux" open={openModal} index={3} tab="courses" />
       </header>
-      <div className="grid2" role="tablist" aria-label="Courses">
-        <button type="button" role="tab" className={'pill tab' + (part === 'liste' ? ' on' : '')} aria-selected={part === 'liste'} onClick={() => setPart('liste')}>La liste</button>
-        <button type="button" role="tab" className={'pill tab' + (part === 'catalogue' ? ' on' : '')} aria-selected={part === 'catalogue'} onClick={() => setPart('catalogue')}>Catalogue</button>
-      </div>
-      {part === 'liste' ? <ListView state={state} me={me} goCatalog={() => setPart('catalogue')} openModal={openModal} /> : <CatalogView state={state} me={me} />}
+      {wide ? (
+        // Grand écran : la liste et le catalogue côte à côte
+        <div className="wide2">
+          <section className="col" aria-label="La liste">
+            <h2 className="paw-title">La liste</h2>
+            <ListView state={state} me={me} goCatalog={() => {}} openModal={openModal} />
+          </section>
+          <section className="col" aria-label="Catalogue">
+            <h2 className="paw-title">Catalogue</h2>
+            <CatalogView state={state} me={me} />
+          </section>
+        </div>
+      ) : (
+        <>
+          <div className="grid2" role="tablist" aria-label="Courses">
+            <button type="button" role="tab" className={'pill tab' + (part === 'liste' ? ' on' : '')} aria-selected={part === 'liste'} onClick={() => setPart('liste')}>La liste</button>
+            <button type="button" role="tab" className={'pill tab' + (part === 'catalogue' ? ' on' : '')} aria-selected={part === 'catalogue'} onClick={() => setPart('catalogue')}>Catalogue</button>
+          </div>
+          {part === 'liste' ? <ListView state={state} me={me} goCatalog={() => setPart('catalogue')} openModal={openModal} /> : <CatalogView state={state} me={me} />}
+        </>
+      )}
     </div>
   );
 }
 
 /* ---------- La liste ---------- */
 
-function ListView({ state, me, goCatalog, openModal }: { state: AppState; me: PersonId | null; goCatalog: () => void; openModal: (m: Modal) => void }) {
+/** La barre de saisie et ses suggestions : à part, pour qu'une touche ne redessine pas toute la liste. */
+function AddBar({ state, me }: { state: AppState; me: PersonId | null }) {
   const [text, setText] = useState('');
-  const [editing, setEditing] = useState<string | null>(null);
-  const items = useMemo(() => new Map(state.catItems.map((i) => [i.id, i])), [state.catItems]);
-  const open = state.shop.filter((x) => !x.doneAt);
-  const cart = inCart(state, Date.now());
-  const last = lastCheckout(state);
-  const several = peopleOf(state).length > 1;
-  const hints = suggest(state, text);
-  const withPrices = pricesOn(state);
-  const home = state.finance.currency;
-  const listEst = withPrices ? estimate(state, open) : null;
-  const cartEst = withPrices ? estimate(state, cart) : null;
+  const hints = useMemo(() => suggest(state, text), [state, text]);
   const add = (e?: FormEvent) => {
     e?.preventDefault();
     if (!text.trim()) return;
     update((s) => addTyped(s, text, me, Date.now()));
     setText('');
   };
-
-  // Rangement : section, puis sous-section, dans l'ordre du catalogue
-  const groups = useMemo(() => {
-    const sectionOf = (x: ShopItem) => items.get(x.cat ?? '')?.section ?? OTHER_SECTION;
-    // En ordre personnalisé, la liste suit l'ordre des articles dans le catalogue (sinon, l'ordre d'ajout)
-    const custom = itemSortOf(state) === 'custom';
-    const rank = (x: ShopItem) => items.get(x.cat ?? '')?.order ?? Infinity;
-    const inOrder = (l: ShopItem[]) => (custom ? [...l].sort((a, b) => rank(a) - rank(b)) : l);
-    const out: { top: CatSection; subs: { sub: CatSection | null; list: ShopItem[] }[] }[] = [];
-    for (const top of tops(state)) {
-      const subs = [
-        ...subsOf(state, top.id).map((sub) => ({ sub, list: inOrder(open.filter((x) => sectionOf(x) === sub.id)) })),
-        { sub: null, list: inOrder(open.filter((x) => sectionOf(x) === top.id)) },
-      ].filter((g) => g.list.length);
-      if (subs.length) out.push({ top, subs });
-    }
-    const known = new Set(state.catSections.map((s) => s.id));
-    const lost = open.filter((x) => !known.has(sectionOf(x)));
-    if (lost.length) out.push({ top: { id: 'perdu', name: 'Autre', parent: null, order: 99 }, subs: [{ sub: null, list: lost }] });
-    return out;
-  }, [state, items, open]);
-
   return (
-    <>
       <form className="col tight" onSubmit={add}>
         <div className="addbar">
           <input className="input grow" aria-label="Ajouter des articles" placeholder="Lait, 2 baguettes, croquettes..." value={text} onChange={(e) => setText(e.target.value)} enterKeyHint="done" autoComplete="off" />
@@ -121,6 +107,44 @@ function ListView({ state, me, goCatalog, openModal }: { state: AppState; me: Pe
           </div>
         ) : null}
       </form>
+  );
+}
+
+function ListView({ state, me, goCatalog, openModal }: { state: AppState; me: PersonId | null; goCatalog: () => void; openModal: (m: Modal) => void }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const items = useMemo(() => new Map(state.catItems.map((i) => [i.id, i])), [state.catItems]);
+  const open = state.shop.filter((x) => !x.doneAt);
+  const cart = inCart(state, Date.now());
+  const last = lastCheckout(state);
+  const several = peopleOf(state).length > 1;
+  const withPrices = pricesOn(state);
+  const home = state.finance.currency;
+  const listEst = withPrices ? estimate(state, open) : null;
+  const cartEst = withPrices ? estimate(state, cart) : null;
+  // Rangement : section, puis sous-section, dans l'ordre du catalogue
+  const groups = useMemo(() => {
+    const sectionOf = (x: ShopItem) => items.get(x.cat ?? '')?.section ?? OTHER_SECTION;
+    // En ordre personnalisé, la liste suit l'ordre des articles dans le catalogue (sinon, l'ordre d'ajout)
+    const custom = itemSortOf(state) === 'custom';
+    const rank = (x: ShopItem) => items.get(x.cat ?? '')?.order ?? Infinity;
+    const inOrder = (l: ShopItem[]) => (custom ? [...l].sort((a, b) => rank(a) - rank(b)) : l);
+    const out: { top: CatSection; subs: { sub: CatSection | null; list: ShopItem[] }[] }[] = [];
+    for (const top of tops(state)) {
+      const subs = [
+        ...subsOf(state, top.id).map((sub) => ({ sub, list: inOrder(open.filter((x) => sectionOf(x) === sub.id)) })),
+        { sub: null, list: inOrder(open.filter((x) => sectionOf(x) === top.id)) },
+      ].filter((g) => g.list.length);
+      if (subs.length) out.push({ top, subs });
+    }
+    const known = new Set(state.catSections.map((s) => s.id));
+    const lost = open.filter((x) => !known.has(sectionOf(x)));
+    if (lost.length) out.push({ top: { id: 'perdu', name: 'Autre', parent: null, order: 99 }, subs: [{ sub: null, list: lost }] });
+    return out;
+  }, [state, items, open]);
+
+  return (
+    <>
+      <AddBar state={state} me={me} />
 
       {listEst && open.length ? (
         <div className="estimate" role="status">
@@ -502,6 +526,7 @@ function PriceInput({ state, item }: { state: AppState; item: ShopItem }) {
 /** Dans le catalogue : le prix habituel d'un article, ses derniers prix, en ajouter ou en retirer. */
 function PriceHistory({ state, item }: { state: AppState; item: CatItem }) {
   const home = state.finance.currency;
+  const [allPrices, setAllPrices] = useState(false);
   const [text, setText] = useState('');
   const usual = usualPrice(item);
   const b = basisOf(item);
@@ -517,15 +542,19 @@ function PriceHistory({ state, item }: { state: AppState; item: CatItem }) {
   return (
     <div className="col tight pricehistory">
       <span className="sub">
-        {usual ? <>Prix habituel : <b>{formatMoney(usual, home)}</b>{unit} (médiane de {list.length} prix)</> : 'Pas encore de prix.'}
+        {usual ? <>Prix habituel : <b>{formatMoney(usual, home)}</b>{unit} (médiane des {Math.min(list.length, 12)} derniers prix)</> : 'Pas encore de prix.'}
       </span>
+      <PriceChart state={state} item={item} />
       {list.length ? (
         <div className="chips">
-          {list.map((p) => (
+          {(allPrices ? list : list.slice(0, 5)).map((p) => (
             <button key={p.at} type="button" className="chip" aria-label={`Retirer le prix ${formatMoney(p.v, home)} du ${formatShort(new Date(p.at).toISOString().slice(0, 10))}`} onClick={() => update((s) => removeCatPrice(s, item.id, p.at))}>
               {formatMoney(p.v, home)} · {formatShort(new Date(p.at).toISOString().slice(0, 10))} ×
             </button>
           ))}
+          {list.length > 5 ? (
+            <button type="button" className="linkbtn" onClick={() => setAllPrices(!allPrices)}>{allPrices ? 'Moins' : `Voir les ${list.length} prix`}</button>
+          ) : null}
         </div>
       ) : null}
       <div className="addbar">

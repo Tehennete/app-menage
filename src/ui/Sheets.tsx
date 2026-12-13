@@ -1,3 +1,4 @@
+import { exportBackup } from './Backup';
 import { type HeadBadge, saveHeadBadge, useHeadBadge } from './headBadge';
 import { useRef, useState } from 'react';
 import { itemSortOf, setFavCount, setItemSort } from '../engine/catalog';
@@ -10,7 +11,7 @@ import {
   addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, setSpread, uid, setPerson, startChrono, stopChrono, updateTask,
 } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, diffDays, formatRelative, formatShort } from '../engine/dates';
-import { getState, isStorageOk, parseBackup, replaceState, setDeviceMe, update, useNow, useStoreInfo } from '../store';
+import { isStorageOk, parseBackup, replaceState, setDeviceMe, update, useNow, useStoreInfo } from '../store';
 import {
   AnimalAvatar, Avatar, Bar, Choice, Field, HardnessPicker, PickOrAdd, peopleOf, namesOf, LEVEL_COLOR, LEVEL_LABEL, type Modal, type SettingsTab, Sheet, useLeave, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
 } from './common';
@@ -821,22 +822,8 @@ export function SettingsSheet({ state, today, tab: initialTab, open, close }: { 
   const [confirm, setConfirm] = useState<'' | 'empty' | 'seed'>('');
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const exportData = () => {
-    try {
-      const blob = new Blob([JSON.stringify(getState(), null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `menage-sauvegarde-${today}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
-      setMessage('Sauvegarde exportée.');
-    } catch {
-      setMessage("L'export n'est pas possible dans ce contexte.");
-    }
-  };
+  const exportData = () => setMessage(exportBackup(today) ? 'Sauvegarde exportée.' : "L'export n'est pas possible dans ce contexte.");
+
   const importData = async (file: File | undefined) => {
     if (!file) return;
     const text = await file.text();

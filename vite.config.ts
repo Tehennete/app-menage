@@ -1,10 +1,16 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+// Empreinte du dessin des pièces : les images gardées sur l'appareil sont refaites quand le dessin change
+const ROOM_ART = createHash('sha1').update(readFileSync(new URL('./src/ui/roomHD.ts', import.meta.url))).digest('hex').slice(0, 10);
 
 // Chemins relatifs : l'app fonctionne quel que soit le dossier où elle est hébergée.
 export default defineConfig({
   base: './',
+  define: { __ROOM_ART__: JSON.stringify(ROOM_ART) },
   plugins: [
     react(),
     VitePWA({

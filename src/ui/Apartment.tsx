@@ -31,7 +31,32 @@ export function placePets(rooms: RoomState[], animals: Animal[], today: ISODate)
   return out;
 }
 
+/*
+ * Les dessins des pièces : rendus une fois, gardés en mémoire et sur l'appareil (le dessin d'une pièce
+ * prend quelques dizaines de millisecondes sur un téléphone). Le cache est refait quand le dessin change.
+ */
+const CACHE_KEY = 'menage.roomart';
+const CACHE_MAX = 120;
 const hdCache = new Map<string, string>();
+try {
+  const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CACHE_KEY) : null;
+  const saved = raw ? (JSON.parse(raw) as { v: string; images: [string, string][] }) : null;
+  if (saved?.v === __ROOM_ART__) for (const [k, url] of saved.images) hdCache.set(k, url);
+} catch {
+  /* cache illisible : on redessinera */
+}
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+function persistCache() {
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify({ v: __ROOM_ART__, images: [...hdCache].slice(-CACHE_MAX) }));
+    } catch {
+      /* plus de place : tant pis, la mémoire suffit */
+    }
+  }, 2000);
+}
 
 /** La pièce dessinée en détail (64 × 48), rendue une fois en image et gardée en mémoire. */
 function roomImage(kind: RoomKind, level: Level | null, seed: string): string | null {
@@ -50,7 +75,21 @@ function roomImage(kind: RoomKind, level: Level | null, seed: string): string | 
   }
   url = canvas.toDataURL('image/png');
   hdCache.set(id, url);
+  persistCache();
   return url;
+}
+
+/** Prépare, pendant que l'app est au repos, les dessins des pièces qu'on risque d'ouvrir. */
+export function warmRooms(state: AppState, rooms: RoomState[]) {
+  const todo = rooms.map((r) => [sceneKind(state, r), r.level, roomKey(r)] as const).filter(([k, l, s]) => !hdCache.has(`${k}-${l ?? 'none'}-${s}`));
+  const idle = (cb: () => void) => ('requestIdleCallback' in window ? window.requestIdleCallback(cb, { timeout: 3000 }) : setTimeout(cb, 200));
+  const step = () => {
+    const next = todo.shift();
+    if (!next) return;
+    roomImage(next[0], next[1], next[2]);
+    idle(step);
+  };
+  if (todo.length) idle(step);
 }
 
 export function RoomHD({ kind, level, seed, alt }: { kind: RoomKind; level: Level | null; seed: string; alt?: string }) {

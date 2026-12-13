@@ -5,6 +5,8 @@
 import type { AppState, ISODate, PersonId } from '../engine/types';
 import { type PlanRow, dayPlan } from '../engine/engine';
 import { reminderLabel, reminders } from '../engine/health';
+import { unreadNotes } from '../engine/together';
+import { addDays } from '../engine/dates';
 
 export interface NotifyPrefs {
   /** Résumé du jour, le matin. */
@@ -12,7 +14,7 @@ export interface NotifyPrefs {
   morningAt: string;
   /** Tâches à heure fixe (repas des animaux...), à l'heure dite. */
   fixed: boolean;
-  /** Ce qui reste, le soir. */
+  /** Résumé du soir : ce qui reste aujourd'hui, ce qui attend demain, les mots non lus. */
   evening: boolean;
   eveningAt: string;
 }
@@ -93,8 +95,40 @@ export function notesFor(state: AppState, person: PersonId, prefs: NotifyPrefs, 
       add({ tag: `sante:${r.entry.id}:${step}`, title: `${pet.name} : ${reminderLabel(r.entry)}`, body: `Rappel ${when}.` });
     }
   }
-  if (prefs.evening && inWindow(clock, prefs.eveningAt, SUMMARY_WINDOW) && open.length) {
-    add({ tag: 'soir', title: `Il reste ${plural(open.length, 'tâche')} pour aujourd'hui`, body: listText(open) });
+  if (prefs.evening && inWindow(clock, prefs.eveningAt, SUMMARY_WINDOW)) {
+    const n = eveningSummary(state, person, today, open);
+    if (n) add(n);
   }
   return notes;
+}
+
+/**
+ * Le résumé du soir : ce qui reste aujourd'hui, ce qui attend demain (tâches et soins des animaux)
+ * et les mots non lus. Rien à dire : pas de notification.
+ */
+export function eveningSummary(state: AppState, person: PersonId, today: ISODate, open: PlanRow[]): Note | null {
+  const me = state.people.find((p) => p.id === person);
+  if (!me) return null;
+  const tomorrow = addDays(today, 1);
+  // Demain : ce qui est prévu pour soi (les tâches de chaque jour reviennent, c'est normal)
+  const next = dayPlan(state, tomorrow).rows.filter((r) => r.assigned === person && !r.done);
+  const care = reminders(state, tomorrow).filter((r) => r.days === 0);
+  const unread = unreadNotes(state, person);
+  const lines: string[] = [];
+  if (open.length) lines.push(`Il reste aujourd'hui : ${listText(open)}.`);
+  if (next.length) {
+    const pts = Math.round(next.reduce((a, r) => a + r.points, 0));
+    lines.push(`Demain, ${plural(next.length, 'tâche')} (${pts} pts) : ${listText(next)}.`);
+  }
+  for (const r of care.slice(0, 2)) {
+    const pet = state.animals.find((a) => a.id === r.entry.animal);
+    if (pet) lines.push(`Demain pour ${pet.name} : ${reminderLabel(r.entry)}.`);
+  }
+  if (unread.length) {
+    const from = [...new Set(unread.map((n) => state.people.find((p) => p.id === n.from)?.name).filter(Boolean))];
+    lines.push(`${plural(unread.length, 'mot')} non lu${unread.length > 1 ? 's' : ''}${from.length ? ' de ' + from.join(' et ') : ''}.`);
+  }
+  if (!lines.length) return null;
+  const title = !open.length && !unread.length && next.length ? `${me.name}, demain` : `${me.name}, le résumé du soir`;
+  return { tag: 'soir', title, body: lines.join('\n') };
 }

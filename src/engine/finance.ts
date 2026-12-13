@@ -183,6 +183,7 @@ export interface ExpenseInput {
   tag: string | null;
   split: Split;
   items?: string[];
+  lines?: string[];
 }
 
 /** Une division bien formée : les personnes cochées, des valeurs complètes en pourcentage ou en montants. */

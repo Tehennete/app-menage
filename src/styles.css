@@ -623,3 +623,46 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .updatebar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(72px + env(safe-area-inset-bottom)); width: calc(100% - 24px); max-width: 456px; z-index: 40; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--card); border: 2px solid var(--accent); box-shadow: 3px 3px 0 var(--line); font-size: 13px; }
 
 .undobar { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 5; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--card); border: 2px solid var(--accent); box-shadow: 3px 3px 0 var(--line); font-size: 13px; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.kindtoggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+
+/* Courbe des prix */
+.pricechart { display: flex; flex-direction: column; gap: 4px; }
+.pricechart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.pc-grid { stroke: var(--dash); stroke-width: 1; opacity: 0.5; }
+.pc-axis { fill: var(--muted); font-size: 9px; font-family: var(--body); }
+.pc-line { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; opacity: 0.55; }
+.pc-usual { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.pc-usual-label { fill: var(--accent); font-size: 9px; font-family: var(--body); }
+.pc-dot { cursor: pointer; }
+.pc-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.pc-key { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text); }
+.pc-swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.pc-swatch.dashed { width: 14px; height: 0; border-radius: 0; border-top: 2px dashed var(--accent); }
+
+/* ---------- Grand écran (ordinateur) : menu à gauche, colonnes côte à côte ---------- */
+.wide2, .wide3 { display: grid; gap: 24px; align-items: start; }
+.wide2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.wide3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.wide1 { display: block; }
+@media (min-width: 1100px) {
+  .app { max-width: none; margin: 0; padding-left: 210px; }
+  main { max-width: 1280px; margin: 0 auto; }
+  .screen { padding: 24px 28px 40px; }
+  .nav { left: 0; top: 0; bottom: 0; transform: none; width: 210px; max-width: none; height: auto; display: flex; flex-direction: column; gap: 6px; padding: 24px 12px; border-top: 0; border-right: 2px solid var(--line); }
+  .navbtn { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 12px 14px; font-size: 16px; border: 2px solid transparent; }
+  .navbtn.on { background: var(--bg); border-color: var(--line); }
+  .navbtn.on::before { display: none; }
+  .subnav { padding: 10px 28px; grid-template-columns: repeat(3, minmax(0, 220px)); }
+  .subnav.two { grid-template-columns: repeat(2, minmax(0, 260px)); }
+  .menage-split { padding: 0 28px; gap: 28px; }
+  .menage-split > .screen { padding: 20px 0 40px; }
+  .wide2 > .col, .wide3 > .col { gap: 14px; }
+  .overlay { align-items: center; }
+  .sheet { max-width: 600px; max-height: 88dvh; border-bottom: 2px solid var(--line); }
+  .updatebar { left: calc(50% + 105px); bottom: 24px; }
+  .undobar { bottom: 16px; }
+}
+@media (min-width: 1100px) { .navdot { position: static; margin-left: auto; } }
+@media (min-width: 1100px) { .menage-split > .screen + .screen .head .headcat { visibility: hidden; } }

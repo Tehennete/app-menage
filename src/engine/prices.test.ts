@@ -107,3 +107,33 @@ describe('prix au kilo et au litre', () => {
     expect(estimate(s, s.shop).paidTotal).toBe(450);
   });
 });
+
+describe('courbe des prix', () => {
+  it('retrouve le magasin de chaque prix', async () => {
+    const { priceStore, priceSeries } = await import('./prices');
+    const s = {
+      catItems: [{ id: 'ban', name: 'Bananes', section: 's', uses: 1, prices: [
+        { v: 180, at: 1000, shop: 'l1' },
+        { v: 199, at: 5_000_000, shop: 'l2' },
+        { v: 210, at: 9_000_000 },
+      ] }],
+      expenses: [
+        { id: 'e1', name: 'Carrefour', items: ['Bananes x3'], lines: ['l1'], at: 2000 },
+        { id: 'e2', name: 'Froumal', items: ['Bananes', 'Lait'], at: 5_100_000 },
+      ],
+      shop: [], shopPrefs: { favCount: 10 },
+    } as unknown as AppState;
+    const item = s.catItems[0];
+    expect(priceStore(s, item, item.prices![0])).toBe('Carrefour');
+    expect(priceStore(s, item, item.prices![1])).toBe('Froumal');
+    expect(priceStore(s, item, item.prices![2])).toBeNull();
+    expect(priceSeries(s, item).map((p) => p.store)).toEqual(['Carrefour', 'Froumal', null]);
+  });
+
+  it('garde 40 prix mais le prix habituel ne regarde que les 12 derniers', () => {
+    let s = base();
+    for (let i = 0; i < 30; i++) s = addCatPrice(s, 'lait', i < 18 ? 100 : 200, i + 1);
+    expect(s.catItems[0].prices!.length).toBe(30);
+    expect(usualPrice(s.catItems[0])).toBe(200);
+  });
+});

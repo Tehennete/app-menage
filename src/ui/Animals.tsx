@@ -63,7 +63,7 @@ export function AnimalsStrip({ state, today, idx, open }: { state: AppState; tod
           const rows = careOf(state, a.id, today, idx);
           const level = careLevel(rows);
           return (
-            <button key={a.id} type="button" className="animalcard" aria-label={'Fiche de ' + a.name} onClick={() => open({ kind: 'animal', id: a.id })}>
+            <button key={a.id} type="button" className="animalcard" onClick={() => open({ kind: 'animal', id: a.id })}>
               <AnimalAvatar animal={a} size={44} mood={moodOf(level)} blink />
               <span className="col tight grow">
                 <span className="px animal-name">{a.name}</span>

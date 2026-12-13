@@ -1,3 +1,4 @@
+import { BackupReminder } from './Backup';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Chrono, ISODate, LogEntry, PersonId, Task } from '../engine/types';
 import { type LogIndex, type PlanRow, absenceOn, dayPlan, lastEntry, sinceLabel, taskCycleShort } from '../engine/engine';
@@ -171,6 +172,8 @@ export function Today({ state, today, idx, open }: Props) {
         </div>
         <HeadCat state={state} fur="gris" open={open} index={0} tab="menage" />
       </header>
+
+      <BackupReminder state={state} today={today} />
 
       <section className="card sumgrid">
         {people.map((p) => {

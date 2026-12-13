@@ -561,6 +561,9 @@ function reminders(state, today, animal) {
 const reminderLabel = (h) => h.kind === "activite" ? h.name ?? "Activité" : h.kind === "vaccin" ? `Vaccin ${h.name ?? ""}`.trim() : h.kind === "veto" ? "Contrôle chez le véto" : h.name ?? "Traitement";
 /** La dernière fois qu'une activité a été faite. */
 const lastActivity = (state, animal, activity) => healthOf(state, animal, "activite").find((h) => h.activity === activity);
+// src/engine/together.ts
+/** Les mots pour cette personne qu'elle n'a pas encore lus. */
+const unreadNotes = (state, me) => state.notes.filter((n) => n.from !== me && (n.to === null || n.to === me) && !n.readBy.includes(me));
 // src/notify/plan.ts
 const DEFAULT_PREFS = {
 	morning: true,
@@ -645,12 +648,43 @@ function notesFor(state, person, prefs, today, clock, sent) {
 			body: `Rappel ${when}.`
 		});
 	}
-	if (prefs.evening && inWindow(clock, prefs.eveningAt, SUMMARY_WINDOW) && open.length) add({
-		tag: "soir",
-		title: `Il reste ${plural(open.length, "tâche")} pour aujourd'hui`,
-		body: listText(open)
-	});
+	if (prefs.evening && inWindow(clock, prefs.eveningAt, SUMMARY_WINDOW)) {
+		const n = eveningSummary(state, person, today, open);
+		if (n) add(n);
+	}
 	return notes;
+}
+/**
+* Le résumé du soir : ce qui reste aujourd'hui, ce qui attend demain (tâches et soins des animaux)
+* et les mots non lus. Rien à dire : pas de notification.
+*/
+function eveningSummary(state, person, today, open) {
+	const me = state.people.find((p) => p.id === person);
+	if (!me) return null;
+	const tomorrow = addDays(today, 1);
+	const next = dayPlan(state, tomorrow).rows.filter((r) => r.assigned === person && !r.done);
+	const care = reminders(state, tomorrow).filter((r) => r.days === 0);
+	const unread = unreadNotes(state, person);
+	const lines = [];
+	if (open.length) lines.push(`Il reste aujourd'hui : ${listText(open)}.`);
+	if (next.length) {
+		const pts = Math.round(next.reduce((a, r) => a + r.points, 0));
+		lines.push(`Demain, ${plural(next.length, "tâche")} (${pts} pts) : ${listText(next)}.`);
+	}
+	for (const r of care.slice(0, 2)) {
+		const pet = state.animals.find((a) => a.id === r.entry.animal);
+		if (pet) lines.push(`Demain pour ${pet.name} : ${reminderLabel(r.entry)}.`);
+	}
+	if (unread.length) {
+		const from = [...new Set(unread.map((n) => state.people.find((p) => p.id === n.from)?.name).filter(Boolean))];
+		lines.push(`${plural(unread.length, "mot")} non lu${unread.length > 1 ? "s" : ""}${from.length ? " de " + from.join(" et ") : ""}.`);
+	}
+	if (!lines.length) return null;
+	return {
+		tag: "soir",
+		title: !open.length && !unread.length && next.length ? `${me.name}, demain` : `${me.name}, le résumé du soir`,
+		body: lines.join("\n")
+	};
 }
 // supabase/functions-src/notify.ts
 const CORS = {

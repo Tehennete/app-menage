@@ -224,6 +224,8 @@ export interface Expense {
   source?: 'tricount';
   /** Ce qu'il y avait dans le panier, quand la dépense vient de la liste de courses. */
   items?: string[];
+  /** Les lignes de la liste achetées dans ce passage en caisse (pour savoir où un prix a été payé). */
+  lines?: string[];
 }
 
 export interface FinanceSettings {

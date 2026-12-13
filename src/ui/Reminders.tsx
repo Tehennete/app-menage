@@ -79,8 +79,8 @@ export function RemindersPanel() {
           </label>
           <label className="checkline">
             <input type="checkbox" checked={prefs.evening} onChange={(e) => change({ evening: e.target.checked })} />
-            <span className="grow">Le soir, s'il me reste des tâches</span>
-            <input className="input small time" type="time" aria-label="Heure du rappel du soir" value={prefs.eveningAt} disabled={!prefs.evening} onChange={(e) => e.target.value && change({ eveningAt: e.target.value })} />
+            <span className="grow">Le résumé du soir : ce qui reste, ce qui m'attend demain, les mots non lus</span>
+            <input className="input small time" type="time" aria-label="Heure du résumé du soir" value={prefs.eveningAt} disabled={!prefs.evening} onChange={(e) => e.target.value && change({ eveningAt: e.target.value })} />
           </label>
           <div className="grid2">
             <button type="button" className="btn small" disabled={busy} onClick={() => void run(sendTest, 'Essai envoyé : la notification devrait arriver dans quelques secondes.')}>
@@ -93,7 +93,7 @@ export function RemindersPanel() {
         </>
       ) : (
         <>
-          <span className="sub">Une notification le matin avec vos tâches, à l'heure des repas des animaux, et le soir s'il reste quelque chose. Chaque appareil se règle à part.</span>
+          <span className="sub">Une notification le matin avec vos tâches, à l'heure des repas des animaux, et un résumé le soir (ce qui reste, demain, les mots non lus). Chaque appareil se règle à part.</span>
           <button type="button" className="btn primary" disabled={busy || on === null} onClick={() => void run(async () => { await enableReminders(household, me, prefs); setOn(true); }, 'Rappels activés sur cet appareil.')}>
             Activer les rappels
           </button>

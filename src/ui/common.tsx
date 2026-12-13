@@ -1,5 +1,5 @@
 import { HeadBadgeArt, useHeadBadge } from './headBadge';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Animal, AppState, Coat, Level, Person, PersonId } from '../engine/types';
 import { HARDNESS_NAMES } from '../engine/engine';
 import { BlinkCat, Cat, Icon, type Mood, furColor } from './sprites';
@@ -370,3 +370,17 @@ export function PickOrAdd({ value, options, onChange, onAdd, addLabel, placehold
     </select>
   );
 }
+
+/* ---------- Grand écran ---------- */
+
+/** Largeur à partir de laquelle l'app passe en mise en page « ordinateur » (deux colonnes). */
+export const WIDE_QUERY = '(min-width: 1100px)';
+const wideSubscribe = (cb: () => void) => {
+  if (typeof window === 'undefined' || !window.matchMedia) return () => {};
+  const m = window.matchMedia(WIDE_QUERY);
+  m.addEventListener('change', cb);
+  return () => m.removeEventListener('change', cb);
+};
+const wideNow = () => (typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia(WIDE_QUERY).matches);
+/** Vrai sur un grand écran (ordinateur, tablette à l'horizontale). */
+export const useWide = (): boolean => useSyncExternalStore(wideSubscribe, wideNow, () => false);

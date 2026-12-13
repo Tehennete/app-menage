@@ -6,7 +6,9 @@
 import type { AppState, CatItem, PricePoint, ShopItem } from './types';
 
 /** On garde les 12 derniers prix de chaque article. */
-const KEEP = 12;
+/** Prix gardés par article (pour la courbe) ; le prix habituel se calcule sur les 12 derniers. */
+const KEEP = 40;
+const RECENT = 12;
 
 export function median(values: number[]): number | null {
   if (!values.length) return null;
@@ -23,7 +25,7 @@ const pointBasis = (p: PricePoint): PriceBasis => p.per ?? 'piece';
 /** Le prix habituel d'un article (une pièce, un kilo ou un litre) : la médiane de ses derniers prix. */
 export function usualPrice(item: CatItem | undefined): number | null {
   const b = basisOf(item);
-  const list = (item?.prices ?? []).filter((p) => pointBasis(p) === b);
+  const list = (item?.prices ?? []).filter((p) => pointBasis(p) === b).slice(-RECENT);
   return list.length ? median(list.map((p) => p.v)) : null;
 }
 
@@ -156,7 +158,7 @@ export const removeCatPrice = (state: AppState, itemId: string, at: number): App
 /** Ce qu'on achète d'habitude (en kilos, litres ou pièces) : pour estimer quand la liste ne le dit pas. */
 function usualAmount(item: CatItem): number | null {
   const b = basisOf(item);
-  return median((item.prices ?? []).filter((p) => pointBasis(p) === b && p.amt).map((p) => Math.round(p.amt! * 1000))) ?? null;
+  return median((item.prices ?? []).filter((p) => pointBasis(p) === b && p.amt).slice(-RECENT).map((p) => Math.round(p.amt! * 1000))) ?? null;
 }
 
 /**
@@ -207,4 +209,26 @@ export function estimate(state: AppState, items: ShopItem[]): Estimate {
     }
   }
   return out;
+}
+
+/**
+ * Où un prix a été payé : le nom de la dépense du passage en caisse (« Courses Carrefour », « Froumal »…).
+ * Les anciens prix se retrouvent par le nom de l'article et l'heure d'achat ; un prix ajouté à la main
+ * n'a pas de magasin.
+ */
+export function priceStore(state: AppState, item: CatItem, p: PricePoint): string | null {
+  if (!p.shop) return null;
+  const exact = state.expenses.find((e) => e.lines?.includes(p.shop!));
+  if (exact) return exact.name;
+  const name = item.name.toLowerCase();
+  const near = state.expenses
+    .filter((e) => e.items?.some((x) => x.toLowerCase().startsWith(name)) && e.at >= p.at - 60_000 && e.at - p.at < 12 * 3_600_000)
+    .sort((a, b) => a.at - b.at)[0];
+  return near?.name ?? null;
+}
+
+/** Les points de la courbe d'un article, dans sa base actuelle, du plus ancien au plus récent. */
+export function priceSeries(state: AppState, item: CatItem): { v: number; at: number; store: string | null }[] {
+  const b = basisOf(item);
+  return (item.prices ?? []).filter((p) => pointBasis(p) === b).map((p) => ({ v: p.v, at: p.at, store: priceStore(state, item, p) }));
 }

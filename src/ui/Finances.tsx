@@ -12,7 +12,7 @@ import { uid } from '../engine/actions';
 import { fetchRate } from '../notify/rates';
 import { update } from '../store';
 import { useMe } from '../sync/manager';
-import { Avatar, Field, type Modal, Sheet, peopleOf, personOf, HeadCat, useLeave } from './common';
+import { Avatar, Field, type Modal, Sheet, peopleOf, personOf, HeadCat, useLeave, useWide } from './common';
 import { BlinkCat, Icon, TagIcon } from './sprites';
 import { TAG_COLORS, TAG_ICON_IDS } from './tagIcons';
 import { PhotoPicker } from './Sheets';
@@ -46,30 +46,10 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
   const tagMax = Math.max(1, ...byTag.map((t) => t.total));
   const solo = people.length === 1;
 
-  return (
-    <div className="screen">
-      <header className="head">
-        <div className="head-text">
-          <span className="sub">{state.home.name}</span>
-          <h1>Finances</h1>
-        </div>
-        <HeadCat state={state} fur="noir" open={open} index={4} tab="finances" />
-      </header>
-
-      {!solo ? (
-        <div className="grid2" role="tablist" aria-label="Finances">
-          <button type="button" role="tab" className={'pill tab' + (part === 'depenses' ? ' on' : '')} aria-selected={part === 'depenses'} onClick={() => setPart('depenses')}>Dépenses</button>
-          <button type="button" role="tab" className={'pill tab' + (part === 'soldes' ? ' on' : '')} aria-selected={part === 'soldes'} onClick={() => setPart('soldes')}>
-            Soldes{plan.length ? ` (${plan.length})` : ''}
-          </button>
-        </div>
-      ) : null}
-
-      {part === 'soldes' && !solo ? (
-        <Balances state={state} today={today} me={me} open={open} />
-      ) : (
-      <>
-      {!solo && plan.length ? (
+  const wide = useWide();
+  const expensesView = (
+    <>
+      {!solo && !wide && plan.length ? (
         <button type="button" className="card owe-banner" onClick={() => setPart('soldes')}>
           {plan.slice(0, 2).map((t) => (
             <span key={t.from + t.to}>{personOf(state, t.from).name} doit <b>{formatMoney(t.amount, home)}</b> à {personOf(state, t.to).name}</span>
@@ -142,7 +122,38 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
         </div>
       )}
 
-      </>
+    </>
+  );
+
+  return (
+    <div className="screen">
+      <header className="head">
+        <div className="head-text">
+          <span className="sub">{state.home.name}</span>
+          <h1>Finances</h1>
+        </div>
+        <HeadCat state={state} fur="noir" open={open} index={4} tab="finances" />
+      </header>
+
+      {!solo && !wide ? (
+        <div className="grid2" role="tablist" aria-label="Finances">
+          <button type="button" role="tab" className={'pill tab' + (part === 'depenses' ? ' on' : '')} aria-selected={part === 'depenses'} onClick={() => setPart('depenses')}>Dépenses</button>
+          <button type="button" role="tab" className={'pill tab' + (part === 'soldes' ? ' on' : '')} aria-selected={part === 'soldes'} onClick={() => setPart('soldes')}>
+            Soldes{plan.length ? ` (${plan.length})` : ''}
+          </button>
+        </div>
+      ) : null}
+
+      {wide && !solo ? (
+        // Grand écran : les dépenses et les soldes côte à côte
+        <div className="wide2">
+          <section className="col">{expensesView}</section>
+          <section className="col"><Balances state={state} today={today} me={me} open={open} /></section>
+        </div>
+      ) : part === 'soldes' && !solo ? (
+        <Balances state={state} today={today} me={me} open={open} />
+      ) : (
+        expensesView
       )}
     </div>
   );
@@ -366,6 +377,7 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
           kind, name, date, amount, currency, rate, paidBy, tag: kind === 'depense' ? tag : null,
           split: kind === 'remboursement' ? { mode: 'egal', people: [to!] } : { mode, people: who, values: mode === 'egal' ? undefined : values },
           ...(kind === 'depense' && items?.length ? { items } : {}),
+          ...(kind === 'depense' && (existing?.lines ?? cart?.lines)?.length ? { lines: existing?.lines ?? cart?.lines } : {}),
         },
         me,
         Date.now(),

@@ -80,6 +80,31 @@ function load(scope: Scope): AppState | null {
 
 const save = (scope: Scope, s: AppState) => write(stateKey(scope), JSON.stringify(s));
 
+/*
+ * Écriture groupée : tout le foyer est réécrit d'un coup (plusieurs centaines de Ko avec un gros historique).
+ * Plutôt qu'à chaque toucher, on écrit au plus toutes les 300 ms, et tout de suite quand l'app passe
+ * en arrière-plan ou se ferme.
+ */
+const SAVE_DELAY = 300;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let pending: { scope: Scope; state: AppState } | null = null;
+/** Écrit maintenant ce qui attend. */
+export function flushSave() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
+  if (pending) save(pending.scope, pending.state);
+  pending = null;
+}
+function scheduleSave(sc: Scope, s: AppState) {
+  if (pending && pending.scope !== sc) flushSave();
+  pending = { scope: sc, state: s };
+  if (!saveTimer) saveTimer = setTimeout(flushSave, SAVE_DELAY);
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushSave);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flushSave());
+}
+
 let scope: Scope = read(SCOPE_KEY) ?? LOCAL;
 let loaded = load(scope);
 if (!loaded && scope !== LOCAL) {
@@ -116,7 +141,7 @@ export function update(fn: (s: AppState) => AppState) {
   if (next === prev) return;
   state = next;
   ready = true;
-  save(scope, state);
+  scheduleSave(scope, state);
   changeListener?.(prev, next, scope);
   emit();
 }
@@ -129,7 +154,7 @@ export function applyExternal(next: AppState, forScope: Scope = scope) {
   }
   state = ensureWeek(normalize(next), todayISO());
   ready = true;
-  save(scope, state);
+  scheduleSave(scope, state);
   emit();
 }
 
@@ -140,6 +165,7 @@ export function replaceState(s: AppState) {
 /** Passe à un autre foyer. `initial` sert si l'appareil n'a encore rien pour ce foyer. */
 export function setScope(next: Scope, initial: AppState | null = null) {
   if (next === scope && (ready || !initial)) return;
+  flushSave();
   scope = next;
   write(SCOPE_KEY, next);
   const s = load(next) ?? (initial ? ensureWeek(normalize(initial), todayISO()) : null);
@@ -150,10 +176,14 @@ export function setScope(next: Scope, initial: AppState | null = null) {
 }
 
 /** Données d'un foyer enregistrées sur l'appareil (sans changer de foyer). */
-export const peekScope = (s: Scope): AppState | null => load(s);
+export const peekScope = (s: Scope): AppState | null => {
+  flushSave();
+  return load(s);
+};
 
 /** Copie les données d'un foyer vers un autre espace (rattachement d'un foyer local à un compte). */
 export function copyScope(from: Scope, to: Scope) {
+  flushSave();
   const raw = read(stateKey(from));
   if (raw) write(stateKey(to), raw);
 }

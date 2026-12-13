@@ -6,7 +6,7 @@ import {
 } from '../engine/together';
 import { update } from '../store';
 import { useMe } from '../sync/manager';
-import { AnimalAvatar, Avatar, Cats, HeadCat, type Modal, namesOf, peopleOf, personOf } from './common';
+import { AnimalAvatar, Avatar, Cats, HeadCat, type Modal, namesOf, peopleOf, personOf, useWide } from './common';
 import { activityStatus, dueText, formatWeight, reminderLabel, reminders, weightTrend } from '../engine/health';
 import { ageLabel } from '../engine/engine';
 import { BlinkCat, Icon } from './sprites';
@@ -43,6 +43,7 @@ export function Together({ state, today, open }: { state: AppState; today: ISODa
     update((s) => pruneTogether(s, Date.now()));
   }, []);
 
+  const wide = useWide();
   const parts: { id: Part; label: string }[] = [
     { id: 'animaux', label: 'Animaux' },
     { id: 'envies', label: 'Envies' },
@@ -58,7 +59,20 @@ export function Together({ state, today, open }: { state: AppState; today: ISODa
         </div>
         <HeadCat state={state} fur="calico" open={open} index={0} tab="foyer" />
       </header>
-      {parts.length > 1 ? (
+      {wide ? (
+        // Grand écran : toutes les rubriques côte à côte
+        <div className={'wide' + parts.length}>
+          {parts.map((p) => (
+            <section key={p.id} className="col" aria-label={p.label}>
+              <h2 className="paw-title">{p.label}</h2>
+              {p.id === 'animaux' ? <AnimalsPart state={state} today={today} open={open} /> : null}
+              {p.id === 'envies' ? <Wishes state={state} me={me} /> : null}
+              {p.id === 'mots' ? <Notes state={state} me={me} /> : null}
+            </section>
+          ))}
+        </div>
+      ) : null}
+      {!wide && parts.length > 1 ? (
       <div className={parts.length === 3 ? 'grid3' : 'grid2'} role="tablist" aria-label="Rubriques">
         {parts.map((p) => (
           <button type="button" role="tab" key={p.id} className={'pill tab' + (p.id === part ? ' on' : '')} aria-selected={p.id === part} onClick={() => setPart(p.id)}>
@@ -67,9 +81,9 @@ export function Together({ state, today, open }: { state: AppState; today: ISODa
         ))}
       </div>
       ) : null}
-      {part === 'animaux' ? <AnimalsPart state={state} today={today} open={open} /> : null}
-      {part === 'envies' ? <Wishes state={state} me={me} /> : null}
-      {part === 'mots' ? <Notes state={state} me={me} /> : null}
+      {!wide && part === 'animaux' ? <AnimalsPart state={state} today={today} open={open} /> : null}
+      {!wide && part === 'envies' ? <Wishes state={state} me={me} /> : null}
+      {!wide && part === 'mots' ? <Notes state={state} me={me} /> : null}
     </div>
   );
 }

@@ -147,6 +147,7 @@ function RoomPage({ state, today, idx, open, rs, room, back }: {
   const stored = room.id ? state.rooms.find((r) => r.id === room.id) : undefined;
   const color = room.level ? LEVEL_COLOR[room.level] : 'var(--muted)';
   const [confirm, setConfirm] = useState(false);
+  const [kindsOpen, setKindsOpen] = useState(false);
   const used = !!room.id && state.tasks.some((t) => t.roomId === room.id);
 
   return (
@@ -196,7 +197,12 @@ function RoomPage({ state, today, idx, open, rs, room, back }: {
             <span className="field-label">Nom</span>
             <input className="input" aria-label="Nom de la pièce" value={stored.name} onChange={(e) => update((s) => renameRoom(s, stored.id, e.target.value))} />
           </label>
-          <span className="field-label">Type de pièce</span>
+          <button type="button" className="kindtoggle" aria-expanded={kindsOpen} onClick={() => setKindsOpen(!kindsOpen)}>
+            <span className="field-label grow">Type de pièce : {ROOM_KINDS.find((k) => k.id === kind)?.label ?? '?'}</span>
+            <span className="muted">{kindsOpen ? 'Fermer ▾' : 'Changer ▸'}</span>
+          </button>
+          {kindsOpen ? (
+          <>
           <div className="kindgrid" role="group" aria-label="Type de pièce">
             {ROOM_KINDS.map((k) => {
               const on = kind === k.id;
@@ -215,6 +221,8 @@ function RoomPage({ state, today, idx, open, rs, room, back }: {
             })}
           </div>
           <span className="hint">{stored.kind ? 'Choisi à la main.' : "Deviné d'après le nom : choisissez-en un autre si besoin."} Le type donne les meubles du dessin.</span>
+          </>
+          ) : null}
           {confirm ? (
             <div className="confirm-row">
               <span className="sub grow">Supprimer la pièce {stored.name} ?</span>
