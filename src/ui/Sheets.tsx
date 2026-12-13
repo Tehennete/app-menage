@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task } from '../engine/types';
 import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, cycleLabel, dayPlan, everyWords, gauge, isAbsent, lastEntry, monthsLabel, neverOf, swapFor, weight } from '../engine/engine';
 import {
-  HOME_KINDS, type TaskInput, addOneOffDone, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
+  HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
   addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, setSpread, uid, setPerson, startChrono, stopChrono, updateTask,
 } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, diffDays, formatRelative, formatShort } from '../engine/dates';
@@ -449,7 +449,7 @@ export function OneOffSheet({ state, today, close }: { state: AppState; today: I
   const [room, setRoom] = useState<string | null>(null);
   const [minutes, setMinutes] = useState(30);
   const [hardness, setHardness] = useState(3);
-  const [mode, setMode] = useState<'done' | 'plan'>('done');
+  const [mode, setMode] = useState<'done' | 'chrono' | 'plan'>('done');
   const [date, setDate] = useState<ISODate>(today);
 
   const done = (by: PersonId[]) => {
@@ -488,18 +488,27 @@ export function OneOffSheet({ state, today, close }: { state: AppState; today: I
           }}
         />
       </Field>
-      <Field label="Durée"><Minutes value={minutes} onChange={setMinutes} /></Field>
+      <Choice<'done' | 'chrono' | 'plan'>
+        label="Déjà faite, à chronométrer ou à prévoir"
+        value={mode}
+        onChange={setMode}
+        options={[{ value: 'done', label: 'Déjà faite' }, { value: 'chrono', label: 'Chrono' }, { value: 'plan', label: 'À prévoir' }]}
+      />
+      {mode !== 'chrono' ? <Field label="Durée"><Minutes value={minutes} onChange={setMinutes} /></Field> : null}
       <Field label="Pénibilité" hint={HARDNESS_NAMES[hardness - 1]}>
         <HardnessPicker value={hardness} onChange={setHardness} />
       </Field>
-      <WeightCard minutes={minutes} hardness={hardness} />
-      <Choice<'done' | 'plan'>
-        label="Déjà faite ou à prévoir"
-        value={mode}
-        onChange={setMode}
-        options={[{ value: 'done', label: 'Déjà faite' }, { value: 'plan', label: 'À prévoir' }]}
-      />
-      {mode === 'done' ? (
+      {mode !== 'chrono' ? <WeightCard minutes={minutes} hardness={hardness} /> : null}
+      {mode === 'chrono' ? (
+        state.chrono ? (
+          <span className="note warn">Un chrono tourne déjà{state.chrono.oneOff ? ` (${state.chrono.oneOff.name})` : ''} : arrêtez-le d'abord sur Aujourd'hui.</span>
+        ) : (
+          <>
+            <span className="hint">Lancez le chrono, faites la tâche, puis « Terminé » sur Aujourd'hui : la durée mesurée est enregistrée.</span>
+            <button type="button" className="btn ok" onClick={() => { update((s) => startOneOffChrono(s, { name, roomId: room, hardness }, Date.now())); close(); }}>Lancer le chrono</button>
+          </>
+        )
+      ) : mode === 'done' ? (
         <Field label="Faite par" hint="Les points sont crédités tout de suite, et la répartition des jours suivants en tient compte.">
           <WhoButtons state={state} onPick={done} />
         </Field>

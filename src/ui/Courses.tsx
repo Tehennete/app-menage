@@ -1,14 +1,15 @@
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, CatItem, CatSection, PersonId, ShopItem } from '../engine/types';
 import {
   OTHER_SECTION, addCatalogItem, guessSection, addFromCatalog, addSection, addTyped, deleteCatalogItem, deleteSection, ensureCatalog, favorites,
-  isOnList, normName, removeFromList, renameSection, setFavCount, suggest, updateCatalogItem,
+  isOnList, moveSection, normName, removeFromList, renameSection, setFavCount, suggest, updateCatalogItem,
 } from '../engine/catalog';
 import { clearBought, inCart, lastCheckout, removeShopItem, toggleBought, updateShopItem } from '../engine/together';
 import { formatMoney, homeAmount, moneyInput, parseMoney } from '../engine/finance';
 import { addCatPrice, estimate, linePrice, pricesOn, removeCatPrice, setLinePrice, setPricesOn, usualPrice } from '../engine/prices';
 import { formatShort } from '../engine/dates';
 import { update } from '../store';
+import { uid } from '../engine/actions';
 import { useMe } from '../sync/manager';
 import { Avatar, HeadCat, type Modal, peopleOf, personOf } from './common';
 import { BlinkCat, Icon } from './sprites';
@@ -225,6 +226,8 @@ function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState(false);
   const [closed, setClosed] = useState<Set<string>>(new Set());
+  // Une sous-section qui vient d'être créée : on peut y ajouter des articles tout de suite
+  const [fresh, setFresh] = useState<string | null>(null);
   const favs = favorites(state);
   const query = normName(q);
   const toggle = (i: CatItem) => {
@@ -306,7 +309,7 @@ function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
                 {itemsIn(top.id).length || (!subs.length && !query) ? (
                   <div className="catchips">
                     {itemsIn(top.id).map(chip)}
-                    {!query && !subs.length ? <AddItem section={top.id} /> : null}
+                    {!query && !subs.length ? <AddItem key={top.id + (fresh === top.id ? '-new' : '')} section={top.id} fresh={fresh === top.id} /> : null}
                   </div>
                 ) : null}
                 {subs.map((sub) => {
@@ -317,18 +320,18 @@ function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
                       {edit ? <SectionTitle state={state} section={sub} small /> : <span className="subsection-title">{sub.name}</span>}
                       <div className="catchips">
                         {list.map(chip)}
-                        {!query ? <AddItem section={sub.id} /> : null}
+                        {!query ? <AddItem key={sub.id + (fresh === sub.id ? '-new' : '')} section={sub.id} fresh={fresh === sub.id} /> : null}
                       </div>
                     </div>
                   );
                 })}
-                {edit ? <AddSection parent={top.id} label="+ Sous-section" /> : null}
+                {edit ? <AddSection parent={top.id} label="+ Sous-section" created={setFresh} /> : null}
               </>
             ) : null}
           </section>
         );
       })}
-      {edit ? <AddSection parent={null} label="+ Nouvelle section" /> : null}
+      {edit ? <AddSection parent={null} label="+ Nouvelle section" created={setFresh} /> : null}
       {query && !state.catItems.some((i) => normName(i.name) === query) ? (
         <NewCatItem state={state} me={me} name={q} done={() => setQ('')} />
       ) : null}
@@ -340,8 +343,14 @@ function SectionTitle({ state, section, small = false }: { state: AppState; sect
   const [name, setName] = useState(section.name);
   const [confirm, setConfirm] = useState(false);
   const fixed = section.id === OTHER_SECTION || section.id === 'cs-divers';
+  const sibs = state.catSections.filter((s) => s.parent === section.parent).sort((a, b) => a.order - b.order);
+  const pos = sibs.findIndex((s) => s.id === section.id);
   return (
     <div className={'section-edit' + (small ? ' small' : '')}>
+      <span className="movebtns">
+        <button type="button" className="iconbtn small" aria-label={'Monter ' + section.name} disabled={pos <= 0} onClick={() => update((s) => moveSection(s, section.id, -1))}>▲</button>
+        <button type="button" className="iconbtn small" aria-label={'Descendre ' + section.name} disabled={pos >= sibs.length - 1} onClick={() => update((s) => moveSection(s, section.id, 1))}>▼</button>
+      </span>
       <input className="input small grow" aria-label={small ? 'Nom de la sous-section' : 'Nom de la section'} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() !== section.name && update((s) => renameSection(s, section.id, name))} />
       {!fixed ? (
         confirm ? (
@@ -358,24 +367,28 @@ function SectionTitle({ state, section, small = false }: { state: AppState; sect
   );
 }
 
-function AddSection({ parent, label }: { parent: string | null; label: string }) {
+function AddSection({ parent, label, created }: { parent: string | null; label: string; created?: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   if (!open) return <button type="button" className="linkbtn" onClick={() => setOpen(true)}>{label}</button>;
   return (
-    <form className="addbar" onSubmit={(e) => { e.preventDefault(); update((s) => addSection(s, name, parent)); setName(''); setOpen(false); }}>
+    <form className="addbar" onSubmit={(e) => { e.preventDefault(); const id = 'cs-' + uid(); update((s) => addSection(s, name, parent, id)); setName(''); setOpen(false); created?.(id); }}>
       <input className="input small grow" autoFocus aria-label={parent ? 'Nouvelle sous-section' : 'Nouvelle section'} placeholder={parent ? 'Par exemple : Apéro' : 'Par exemple : Bébé'} value={name} onChange={(e) => setName(e.target.value)} />
       <button type="submit" className="btn small primary" disabled={!name.trim()}>OK</button>
     </form>
   );
 }
 
-function AddItem({ section }: { section: string }) {
-  const [open, setOpen] = useState(false);
+function AddItem({ section, fresh = false }: { section: string; fresh?: boolean }) {
+  const [open, setOpen] = useState(fresh);
   const [name, setName] = useState('');
+  const ref = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (fresh) ref.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [fresh]);
   if (!open) return <button type="button" className="catchip add" onClick={() => setOpen(true)}>+ article</button>;
   return (
-    <form className="addbar wide" onSubmit={(e) => { e.preventDefault(); update((s) => addCatalogItem(s, name, section)); setName(''); }}>
+    <form ref={ref} className="addbar wide" onSubmit={(e) => { e.preventDefault(); update((s) => addCatalogItem(s, name, section)); setName(''); }}>
       <input className="input small grow" autoFocus aria-label="Nouvel article" placeholder="Nom de l'article" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => !name.trim() && setOpen(false)} />
       <button type="submit" className="btn small primary" disabled={!name.trim()}>OK</button>
     </form>

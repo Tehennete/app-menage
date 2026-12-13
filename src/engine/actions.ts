@@ -181,6 +181,19 @@ export function stopChrono(state: AppState): AppState {
   return { ...state, chrono: null };
 }
 
+/** Lance le chrono d'une tâche ponctuelle (pas encore dans la liste des tâches). */
+export function startOneOffChrono(state: AppState, input: { name: string; roomId: string | null; hardness: number }, now: number): AppState {
+  return { ...state, chrono: { taskId: null, startedAt: now, oneOff: { name: input.name.trim() || 'Tâche ponctuelle', roomId: input.roomId, hardness: input.hardness } } };
+}
+
+/** Arrête le chrono de la tâche ponctuelle et l'enregistre comme faite, avec la durée mesurée. */
+export function finishOneOffChrono(state: AppState, by: PersonId[], today: ISODate, now: number): AppState {
+  const c = state.chrono;
+  if (!c?.oneOff) return state;
+  const minutes = Math.max(1, Math.round((now - c.startedAt) / 60000));
+  return { ...addOneOffDone(state, { name: c.oneOff.name, minutes, hardness: c.oneOff.hardness, roomId: c.oneOff.roomId }, by, today, now), chrono: null };
+}
+
 /* ---------- Merci ---------- */
 
 /** Dire merci pour une tâche faite (ou retirer son merci). */

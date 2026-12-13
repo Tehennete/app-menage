@@ -589,3 +589,7 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .card.petcard { display: flex; flex-direction: row; align-items: center; gap: 12px; text-align: left; width: 100%; }
 .petcard .due { color: var(--urgent); }
 .petcard .soon { color: var(--todo); }
+
+.movebtns { display: inline-flex; flex-direction: column; gap: 1px; }
+.movebtns .iconbtn.small { padding: 0 4px; font-size: 9px; line-height: 1.1; min-height: 0; }
+.movebtns .iconbtn:disabled { opacity: 0.3; }

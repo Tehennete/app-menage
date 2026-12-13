@@ -217,6 +217,19 @@ export function addSection(state: AppState, name: string, parent: string | null,
   return { ...state, catSections: [...state.catSections, { id, name: capital(n), parent, order }] };
 }
 
+/** Monter (-1) ou descendre (+1) une section parmi ses voisines ; l'ordre sert aussi pour la liste de courses. */
+export function moveSection(state: AppState, id: string, delta: -1 | 1): AppState {
+  const sec = state.catSections.find((s) => s.id === id);
+  if (!sec) return state;
+  const sibs = state.catSections.filter((s) => s.parent === sec.parent).sort((a, b) => a.order - b.order);
+  const i = sibs.findIndex((s) => s.id === id);
+  const j = i + delta;
+  if (j < 0 || j >= sibs.length) return state;
+  [sibs[i], sibs[j]] = [sibs[j], sibs[i]];
+  const order = new Map(sibs.map((s, k) => [s.id, k]));
+  return { ...state, catSections: state.catSections.map((s) => (order.has(s.id) && s.order !== order.get(s.id) ? { ...s, order: order.get(s.id)! } : s)) };
+}
+
 export function renameSection(state: AppState, id: string, name: string): AppState {
   const n = name.trim();
   return n ? { ...state, catSections: state.catSections.map((s) => (s.id === id ? { ...s, name: n } : s)) } : state;

@@ -321,8 +321,10 @@ export interface Swap {
 export type Caps = Record<PersonId, number[]>;
 
 export interface Chrono {
-  taskId: string;
+  /** La tâche chronométrée ; vide pour une tâche ponctuelle, décrite dans `oneOff`. */
+  taskId: string | null;
   startedAt: number;
+  oneOff?: { name: string; roomId: string | null; hardness: number };
 }
 
 export interface AppState {

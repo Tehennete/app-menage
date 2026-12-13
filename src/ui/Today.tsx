@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, ISODate, LogEntry, PersonId, Task } from '../engine/types';
 import { type LogIndex, type PlanRow, absenceOn, dayPlan, lastEntry, sinceLabel, taskCycleShort } from '../engine/engine';
-import { answerSwap, cancelSwap, checkTask, removeEntry, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
+import { answerSwap, cancelSwap, checkTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
-import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar, HeadCat } from './common';
+import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar, HeadCat, WhoButtons } from './common';
 import { Cat, Icon, TagIcon, furColor } from './sprites';
 import { useMe } from '../sync/manager';
 import { unreadNotes } from '../engine/together';
@@ -276,6 +276,7 @@ export function Today({ state, today, idx, open }: Props) {
           <button type="button" className="btn small" onClick={() => update(stopChrono)}>Annuler</button>
         </section>
       ) : null}
+      {chrono?.oneOff ? <OneOffChrono state={state} today={today} now={now} /> : null}
 
       <section className="col">
         <div className="spread">
@@ -462,5 +463,34 @@ function ExtraRow({ state, entry, me, today }: { state: AppState; entry: LogEntr
         <span className="px row-pts">+{pts(entry.points)}</span>
       </div>
     </div>
+  );
+}
+
+/** Le chrono d'une tâche ponctuelle : on l'arrête en disant qui l'a faite. */
+function OneOffChrono({ state, today, now }: { state: AppState; today: ISODate; now: number }) {
+  const [finishing, setFinishing] = useState(false);
+  const c = state.chrono!;
+  return (
+    <section className="card col chrono-banner oneoff">
+      <div className="spread">
+        <div className="col tight grow">
+          <span className="sub">Chrono en cours · tâche ponctuelle</span>
+          <span className="px">{c.oneOff!.name}</span>
+        </div>
+        <span className="px chrono-time">{formatClock(now - c.startedAt)}</span>
+      </div>
+      {finishing ? (
+        <>
+          <span className="sub">Qui l'a faite ? Elle sera enregistrée avec {chronoMinutes(c.startedAt, now)} min.</span>
+          <WhoButtons state={state} onPick={(by) => { update((s) => finishOneOffChrono(s, by, today, Date.now())); playSound(personOf(state, by[0]).sound ?? 'grelot'); }} />
+          <button type="button" className="btn small" onClick={() => setFinishing(false)}>Continuer le chrono</button>
+        </>
+      ) : (
+        <div className="grid2">
+          <button type="button" className="btn small ok" onClick={() => setFinishing(true)}>Terminé</button>
+          <button type="button" className="btn small" onClick={() => update(stopChrono)}>Annuler</button>
+        </div>
+      )}
+    </section>
   );
 }
