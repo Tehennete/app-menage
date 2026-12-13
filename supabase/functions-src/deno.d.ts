@@ -13,6 +13,6 @@ declare module 'npm:web-push@3.6.7' {
   export default webpush;
 }
 
-declare module 'npm:@supabase/supabase-js@2.49.4' {
-  export { createClient } from '@supabase/supabase-js';
+declare module 'npm:@supabase/supabase-js@2' {
+  export { createClient, type SupabaseClient } from '@supabase/supabase-js';
 }

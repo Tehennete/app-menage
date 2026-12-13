@@ -735,7 +735,7 @@ function RulesPanel({ state }: { state: AppState }) {
 
 /* ---------- Réglages ---------- */
 
-/** Carte d'une personne : son prénom, son chat ou sa photo, son son. */
+/** Carte d'une personne : son pseudo, son chat ou sa photo, son son. */
 function PersonCard({ p, editable, removable, nameEditable = editable }: { p: Person; editable: boolean; removable: boolean; nameEditable?: boolean }) {
   const [confirm, setConfirm] = useState(false);
   const removeRow = removable ? (
@@ -755,7 +755,7 @@ function PersonCard({ p, editable, removable, nameEditable = editable }: { p: Pe
         <div className="personrow">
           <Avatar person={p} size={48} label={'Avatar de ' + p.name} />
           {nameEditable ? (
-            <input className="input" aria-label={'Prénom de ' + p.name} value={p.name} onChange={(e) => update((s) => setPerson(s, p.id, { name: e.target.value }))} />
+            <input className="input" aria-label={'Pseudo de ' + p.name} value={p.name} onChange={(e) => update((s) => setPerson(s, p.id, { name: e.target.value }))} />
           ) : (
             <span className="px">{p.name}</span>
           )}
@@ -769,7 +769,7 @@ function PersonCard({ p, editable, removable, nameEditable = editable }: { p: Pe
     <div className="card col">
       <div className="personrow">
         <Avatar person={p} size={48} label={'Avatar de ' + p.name} />
-        <input className="input" aria-label={'Prénom de ' + p.name} value={p.name} onChange={(e) => update((s) => setPerson(s, p.id, { name: e.target.value }))} />
+        <input className="input" aria-label={'Pseudo de ' + p.name} value={p.name} onChange={(e) => update((s) => setPerson(s, p.id, { name: e.target.value }))} />
       </div>
       <span className="field-label">Pelage</span>
       <div className="avatar-grid" role="group" aria-label={'Pelage du chat de ' + p.name}>
@@ -929,7 +929,7 @@ export function SettingsSheet({ state, today, tab: initialTab, open, close }: { 
             );
           })}
           <form className="roomedit" onSubmit={(e) => { e.preventDefault(); update((s) => addPerson(s, newPerson, uid(), today)); setNewPerson(''); }}>
-            <input className="input" aria-label="Nouvelle personne" placeholder="Ajouter une personne" value={newPerson} onChange={(e) => setNewPerson(e.target.value)} />
+            <input className="input" aria-label="Nouvelle personne" placeholder="Pseudo d’une nouvelle personne" value={newPerson} onChange={(e) => setNewPerson(e.target.value)} />
             <button type="submit" className="sq" aria-label="Ajouter la personne">+</button>
           </form>
           {online ? <span className="hint">Une personne ajoutée ici peut ensuite rejoindre le foyer avec le code, ou rester sans compte.</span> : null}

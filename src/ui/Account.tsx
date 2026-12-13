@@ -85,23 +85,38 @@ export function JoinForm({ onDone }: { onDone?: () => void }) {
     );
   }
   const free = peek.people.filter((p) => !p.taken);
+  // Un pseudo qui correspond à une personne déjà prévue dans le foyer : c'est elle
+  const norm = (t: string) => t.trim().toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const joinAs = () => {
+    const name = newName.trim();
+    if (!name) return;
+    const same = free.find((p) => norm(p.name) === norm(name));
+    if (same) void join(same.id);
+    else void join(uid().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32), name);
+  };
   return (
     <div className="col">
       <span className="px">{peek.name}</span>
-      <span className="sub">{kindLabel(peek.kind)} · {peek.people.length} personne{peek.people.length > 1 ? 's' : ''}. Qui êtes-vous ?</span>
-      {free.map((p) => (
-        <button key={p.id} type="button" className="btn" disabled={busy} onClick={() => void join(p.id)}>
-          <Cat fur={(p.fur as Fur) || 'gris'} size={24} />
-          <span>Je suis {p.name}</span>
-        </button>
-      ))}
+      <span className="sub">{kindLabel(peek.kind)} · {peek.people.length} personne{peek.people.length > 1 ? 's' : ''}.</span>
+      <form className="roomedit" onSubmit={(e) => { e.preventDefault(); joinAs(); }}>
+        <input className="input" aria-label="Votre pseudo" placeholder="Votre pseudo" autoComplete="nickname" value={newName} onChange={(e) => setNewName(e.target.value)} />
+        <button type="submit" className="btn primary" disabled={busy || !newName.trim()}>Rejoindre</button>
+      </form>
+      <span className="hint">Votre nom dans l'app : prénom, surnom, ce que vous voulez.</span>
+      {free.length ? (
+        <>
+          <span className="sub">Déjà prévu dans ce foyer ? Choisissez-vous :</span>
+          {free.map((p) => (
+            <button key={p.id} type="button" className="btn" disabled={busy} onClick={() => void join(p.id)}>
+              <Cat fur={(p.fur as Fur) || 'gris'} size={24} />
+              <span>Je suis {p.name}</span>
+            </button>
+          ))}
+        </>
+      ) : null}
       {peek.people.filter((p) => p.taken).length ? (
         <span className="hint">Déjà un compte : {peek.people.filter((p) => p.taken).map((p) => p.name).join(', ')}.</span>
       ) : null}
-      <form className="roomedit" onSubmit={(e) => { e.preventDefault(); if (newName.trim()) void join(uid().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32), newName.trim()); }}>
-        <input className="input" aria-label="Mon prénom" placeholder={free.length ? 'Ou votre prénom' : 'Votre prénom'} value={newName} onChange={(e) => setNewName(e.target.value)} />
-        <button type="submit" className="btn" disabled={busy || !newName.trim()}>Rejoindre</button>
-      </form>
       <button type="button" className="linkbtn" onClick={() => { setPeek(null); setMessage(''); }}>Autre code</button>
       {message ? <p className="note" role="status">{message}</p> : null}
     </div>

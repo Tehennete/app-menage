@@ -14,8 +14,8 @@ const KIND_CATS: Record<HomeKind, ('roux' | 'blanc' | 'noir' | 'calico' | 'siamo
 };
 
 /**
- * Écran d'accueil : type de foyer, personnes, animaux, puis qui utilise cet appareil.
- * `onDone` reçoit le foyer préparé et la personne de l'appareil.
+ * Écran d'accueil : type de foyer, son pseudo puis ceux des autres, animaux.
+ * La personne qui remplit est celle de l'appareil (la première) ; `onDone` reçoit le foyer et son identifiant.
  */
 export function Onboarding({ onDone, onJoin, onCancel }: {
   onDone: (state: AppState, me: PersonId) => void;
@@ -30,7 +30,7 @@ export function Onboarding({ onDone, onJoin, onCancel }: {
   const [pets, setPets] = useState<Pet[]>([]);
   const [examples, setExamples] = useState(true);
   const [petNames, setPetNames] = useState<Record<Pet, string>>({ chat: '', chien: '' });
-  const [me, setMe] = useState(0);
+  const mine = names[0]?.trim() ?? '';
   const filled = names.map((n) => n.trim()).filter(Boolean);
 
   const pickKind = (k: HomeKind) => {
@@ -43,15 +43,16 @@ export function Onboarding({ onDone, onJoin, onCancel }: {
   const finish = () => {
     const animals = pets.flatMap((sp) => petNames[sp].split(/[,;]| et /).map((n) => n.trim()).filter(Boolean).map((name) => ({ name, species: sp })));
     const state = setupState(todayISO(), { kind, name: home, people: filled, pets, animals, examples });
-    onDone(state, state.people[Math.min(me, state.people.length - 1)].id);
+    // Son pseudo est le premier : c'est la personne de cet appareil
+    onDone(state, state.people[0].id);
   };
 
   return (
     <div className="screen onboarding">
       <header className="head">
         <div className="head-text">
-          <span className="sub">{step === 0 ? 'Bienvenue' : `Étape ${step} sur 3`}</span>
-          <h1>{['Votre foyer', 'Qui vit ici ?', 'Les animaux', "Et vous ?"][step]}</h1>
+          <span className="sub">{step === 0 ? 'Bienvenue' : `Étape ${step} sur 2`}</span>
+          <h1>{['Votre foyer', 'Qui vit ici ?', 'Les animaux'][step]}</h1>
         </div>
         {onCancel ? (
           <button type="button" className="iconbtn" aria-label="Annuler" onClick={onCancel}><Icon name="close" size={16} /></button>
@@ -83,18 +84,21 @@ export function Onboarding({ onDone, onJoin, onCancel }: {
           <Field label="Nom du foyer">
             <input className="input" aria-label="Nom du foyer" value={home} onChange={(e) => setHome(e.target.value)} />
           </Field>
-          <span className="field-label">{kind === 'seul' ? 'Votre prénom' : 'Les personnes'}</span>
+          <Field label="Votre pseudo" hint="Votre nom dans l'app : prénom, surnom, ce que vous voulez. C'est vous sur cet appareil.">
+            <input className="input" aria-label="Votre pseudo" placeholder="Votre pseudo" value={names[0] ?? ''} autoComplete="nickname" onChange={(e) => setNames(names.map((x, j) => (j === 0 ? e.target.value : x)))} />
+          </Field>
+          {kind !== 'seul' ? <span className="field-label">{names.length > 2 ? 'Les autres personnes' : "L'autre personne"}</span> : null}
           <div className="col">
-            {names.map((n, i) => (
+            {names.map((n, i) => i === 0 ? null : (
               <div className="roomedit" key={i}>
                 <input
                   className="input"
-                  aria-label={'Prénom ' + (i + 1)}
-                  placeholder={kind === 'famille' && i >= 2 ? 'Prénom (un enfant, par exemple)' : 'Prénom'}
+                  aria-label={'Pseudo ' + (i + 1)}
+                  placeholder={kind === 'famille' && i >= 2 ? 'Son pseudo (un enfant, par exemple)' : 'Son pseudo'}
                   value={n}
                   onChange={(e) => setNames(names.map((x, j) => (j === i ? e.target.value : x)))}
                 />
-                {names.length > 1 ? (
+                {names.length > 2 ? (
                   <button type="button" className="sq" aria-label={'Retirer la personne ' + (i + 1)} onClick={() => setNames(names.filter((_, j) => j !== i))}>
                     <Icon name="close" size={12} />
                   </button>
@@ -110,7 +114,7 @@ export function Onboarding({ onDone, onJoin, onCancel }: {
           ) : null}
           <div className="grid2">
             <button type="button" className="btn" onClick={() => setStep(0)}>Retour</button>
-            <button type="button" className="btn primary" disabled={!filled.length} onClick={() => setStep(2)}>Suivant</button>
+            <button type="button" className="btn primary" disabled={!mine} onClick={() => setStep(2)}>Suivant</button>
           </div>
         </>
       ) : null}
@@ -137,29 +141,11 @@ export function Onboarding({ onDone, onJoin, onCancel }: {
           </label>
           <div className="grid2">
             <button type="button" className="btn" onClick={() => setStep(1)}>Retour</button>
-            <button type="button" className="btn primary" onClick={() => (filled.length === 1 ? finish() : setStep(3))}>
-              {filled.length === 1 ? 'Commencer' : 'Suivant'}
-            </button>
-          </div>
-        </>
-      ) : null}
-
-      {step === 3 ? (
-        <>
-          <p className="sub">Qui utilise cet appareil ? Ses tâches cochées seront à son nom.</p>
-          <div className="col">
-            {filled.map((n, i) => (
-              <button key={i} type="button" className={'btn' + (me === i ? ' picked' : '')} aria-pressed={me === i} onClick={() => setMe(i)}>
-                <span>{n}</span>
-              </button>
-            ))}
-          </div>
-          <div className="grid2">
-            <button type="button" className="btn" onClick={() => setStep(2)}>Retour</button>
             <button type="button" className="btn primary" onClick={finish}>Commencer</button>
           </div>
         </>
       ) : null}
+
     </div>
   );
 }
