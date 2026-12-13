@@ -82,8 +82,6 @@ function RoomList({ state, today, idx, open, rs, all, openRoom }: {
         </div>
       </section>
 
-      <AnimalsStrip state={state} today={today} idx={idx} open={open} />
-
       <div className="grid2" role="group" aria-label="Affichage">
         <button type="button" className={'pill tab' + (view === 'plan' ? ' on' : '')} aria-pressed={view === 'plan'} onClick={() => changeView('plan')}>Plan</button>
         <button type="button" className={'pill tab' + (view === 'liste' ? ' on' : '')} aria-pressed={view === 'liste'} onClick={() => changeView('liste')}>Liste</button>
@@ -131,6 +129,9 @@ function RoomList({ state, today, idx, open, rs, all, openRoom }: {
       ) : (
         <button type="button" className="btn" onClick={() => setAdding(true)}>+ Nouvelle pièce</button>
       )}
+
+      {/* Les animaux, après les pièces */}
+      <AnimalsStrip state={state} today={today} idx={idx} open={open} />
     </div>
   );
 }
