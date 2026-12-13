@@ -325,6 +325,7 @@ export interface Swap {
 export type Caps = Record<PersonId, number[]>;
 
 export interface Chrono {
+  id: string;
   /** La tâche chronométrée ; vide pour une tâche ponctuelle, décrite dans `oneOff`. */
   taskId: string | null;
   startedAt: number;
@@ -343,7 +344,8 @@ export interface AppState {
   caps: Caps;
   /** Capacités figées par semaine (clé = lundi), pour le calcul des médailles. */
   weekCaps: Record<ISODate, Caps>;
-  chrono: Chrono | null;
+  /** Les chronos en cours (plusieurs à la fois possible). */
+  chronos: Chrono[];
   absences: Absence[];
   swaps: Swap[];
   /** Groupes créés (en plus de ceux déjà utilisés par les tâches). */

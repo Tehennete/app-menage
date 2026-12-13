@@ -1,4 +1,4 @@
-import type { Animal, Accessory, AppState, Assign, Caps, Coat, Cycle, Home, HomeKind, ISODate, LogEntry, PersonId, Room, SoundId, Species, Task } from './types';
+import type { Chrono, Animal, Accessory, AppState, Assign, Caps, Coat, Cycle, Home, HomeKind, ISODate, LogEntry, PersonId, Room, SoundId, Species, Task } from './types';
 import { addDays, monday } from './dates';
 import { taskWeight, weight } from './engine';
 
@@ -67,8 +67,7 @@ export function checkTask(
     const avg = Math.max(1, Math.round(pool.reduce((a, b) => a + b, 0) / pool.length));
     tasks = tasks.map((t) => (t.id === taskId ? { ...t, measures, minutes: avg, updatedAt: now } : t));
   }
-  const chrono = state.chrono && state.chrono.taskId === taskId ? null : state.chrono;
-  return { ...state, tasks, log: [...state.log, ...added], chrono };
+  return { ...state, tasks, log: [...state.log, ...added], chronos: state.chronos.filter((c) => c.taskId !== taskId) };
 }
 
 /** Retire une entrée du journal, et celles qu'elle avait entraînées. */
@@ -145,7 +144,7 @@ export function deleteTask(state: AppState, id: string): AppState {
     tasks: state.tasks
       .filter((t) => t.id !== id)
       .map((t) => (t.covers.includes(id) || t.after === id ? { ...t, covers: t.covers.filter((c) => c !== id), after: t.after === id ? null : t.after } : t)),
-    chrono: state.chrono && state.chrono.taskId === id ? null : state.chrono,
+    chronos: state.chronos.filter((c) => c.taskId !== id),
   };
 }
 
@@ -173,25 +172,31 @@ export function setPerson(state: AppState, id: PersonId, patch: { name?: string;
   return { ...state, people: state.people.map((p) => (p.id === id ? { ...p, ...patch } : p)) };
 }
 
-export function startChrono(state: AppState, taskId: string, now: number): AppState {
-  return { ...state, chrono: { taskId, startedAt: now } };
+/** Le chrono en cours d'une tâche, s'il y en a un. */
+export const chronoOf = (state: AppState, taskId: string): Chrono | null => state.chronos.find((c) => c.taskId === taskId) ?? null;
+
+export function startChrono(state: AppState, taskId: string, now: number, id = 'ch-' + uid()): AppState {
+  if (chronoOf(state, taskId)) return state;
+  return { ...state, chronos: [...state.chronos, { id, taskId, startedAt: now }] };
 }
 
-export function stopChrono(state: AppState): AppState {
-  return { ...state, chrono: null };
+/** Arrête un chrono sans rien enregistrer. */
+export function stopChrono(state: AppState, id: string): AppState {
+  return { ...state, chronos: state.chronos.filter((c) => c.id !== id) };
 }
 
 /** Lance le chrono d'une tâche ponctuelle (pas encore dans la liste des tâches). */
-export function startOneOffChrono(state: AppState, input: { name: string; roomId: string | null; hardness: number }, now: number): AppState {
-  return { ...state, chrono: { taskId: null, startedAt: now, oneOff: { name: input.name.trim() || 'Tâche ponctuelle', roomId: input.roomId, hardness: input.hardness } } };
+export function startOneOffChrono(state: AppState, input: { name: string; roomId: string | null; hardness: number }, now: number, id = 'ch-' + uid()): AppState {
+  const chrono: Chrono = { id, taskId: null, startedAt: now, oneOff: { name: input.name.trim() || 'Tâche ponctuelle', roomId: input.roomId, hardness: input.hardness } };
+  return { ...state, chronos: [...state.chronos, chrono] };
 }
 
 /** Arrête le chrono de la tâche ponctuelle et l'enregistre comme faite, avec la durée mesurée. */
-export function finishOneOffChrono(state: AppState, by: PersonId[], today: ISODate, now: number): AppState {
-  const c = state.chrono;
+export function finishOneOffChrono(state: AppState, chronoId: string, by: PersonId[], today: ISODate, now: number): AppState {
+  const c = state.chronos.find((x) => x.id === chronoId);
   if (!c?.oneOff) return state;
   const minutes = Math.max(1, Math.round((now - c.startedAt) / 60000));
-  return { ...addOneOffDone(state, { name: c.oneOff.name, minutes, hardness: c.oneOff.hardness, roomId: c.oneOff.roomId }, by, today, now), chrono: null };
+  return { ...addOneOffDone(state, { name: c.oneOff.name, minutes, hardness: c.oneOff.hardness, roomId: c.oneOff.roomId }, by, today, now), chronos: state.chronos.filter((x) => x.id !== chronoId) };
 }
 
 /* ---------- Merci ---------- */
@@ -360,7 +365,7 @@ export function mergeImport(state: AppState, file: ImportFile, now: number): App
     groups,
     log: [...state.log.filter((e) => !e.imported), ...imported],
     swaps: [],
-    chrono: null,
+    chronos: [],
   };
   return autoLink(merged, state.animals.map((a) => a.id), now);
 }
@@ -379,7 +384,7 @@ export function emptyState(today: ISODate, people: { id: string; name: string }[
     log: [],
     caps,
     weekCaps: { [monday(today)]: copyCaps(caps) },
-    chrono: null,
+    chronos: [],
     absences: [],
     swaps: [],
     groups: [],

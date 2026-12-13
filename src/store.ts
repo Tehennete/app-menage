@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { AppState, PersonId } from './engine/types';
+import type { AppState, PersonId, Chrono } from './engine/types';
 import { emptyState, ensureWeek } from './engine/actions';
 import { todayISO } from './engine/dates';
 
@@ -53,7 +53,14 @@ export const normalize = (s: AppState): AppState => ({
   wishes: s.wishes ?? [],
   notes: s.notes ?? [],
   health: s.health ?? [],
+  // Avant : un seul chrono
+  chronos: s.chronos ?? legacyChrono(s),
 });
+
+function legacyChrono(s: AppState): Chrono[] {
+  const old = (s as unknown as { chrono?: Omit<Chrono, 'id'> | null }).chrono;
+  return old ? [{ id: 'ch-ancien', ...old }] : [];
+}
 
 const isState = (s: unknown): s is AppState => {
   const x = s as AppState | null;

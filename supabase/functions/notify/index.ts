@@ -343,7 +343,7 @@ function emptyState(today, people = [{
 		log: [],
 		caps,
 		weekCaps: { [monday(today)]: copyCaps(caps) },
-		chrono: null,
+		chronos: [],
 		absences: [],
 		swaps: [],
 		groups: [],
@@ -416,7 +416,7 @@ function fromEntities(m, base) {
 		log,
 		caps: m.get("caps") ?? base.caps,
 		weekCaps,
-		chrono: m.get("chrono") ?? null,
+		chronos: chronosOf(m),
 		absences: absences.sort((a, b) => a.from < b.from ? -1 : a.from > b.from ? 1 : a.id < b.id ? -1 : 1),
 		swaps: swaps.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
 		groups: m.get("groups") ?? base.groups ?? [],
@@ -433,6 +433,17 @@ function fromEntities(m, base) {
 		notes: notes.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
 		health: health.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.at - b.at)
 	};
+}
+/** Les chronos en cours ; l'ancien chrono unique (clé « chrono ») est repris. */
+function chronosOf(m) {
+	const out = [];
+	for (const [k, v] of m) if (k.startsWith("chrono:")) out.push(v);
+	const old = m.get("chrono");
+	if (old && !out.some((c) => c.startedAt === old.startedAt)) out.push({
+		id: "ancien",
+		...old
+	});
+	return out.sort((a, b) => a.startedAt - b.startedAt);
 }
 new RegExp(`\\b(${[
 	"mcdo",

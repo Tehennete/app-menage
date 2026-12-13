@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task } from '../engine/types';
 import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, cycleLabel, dayPlan, everyWords, gauge, isAbsent, lastEntry, monthsLabel, neverOf, swapFor, weight } from '../engine/engine';
 import {
-  HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
+  HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
   addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, setSpread, uid, setPerson, startChrono, stopChrono, updateTask,
 } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, diffDays, formatRelative, formatShort } from '../engine/dates';
@@ -50,7 +50,7 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
   state: AppState; today: ISODate; idx: LogIndex; id: string; open: (m: Modal) => void; close: () => void;
 }) {
   const task = state.tasks.find((t) => t.id === id);
-  const chrono = state.chrono && state.chrono.taskId === id ? state.chrono : null;
+  const chrono = chronoOf(state, id);
   const now = useNow(!!chrono);
   if (!task) return null;
   const todays = state.log.filter((e) => e.taskId === id && e.date === today);
@@ -126,7 +126,7 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
         {chrono ? (
           <>
             <span className="sub">Cochez la tâche ci-dessous pour arrêter le chrono et enregistrer la durée.</span>
-            <button type="button" className="btn" onClick={() => update(stopChrono)}>Annuler le chrono</button>
+            <button type="button" className="btn" onClick={() => update((s) => stopChrono(s, chrono.id))}>Annuler le chrono</button>
           </>
         ) : (
           <button type="button" className="btn ok" onClick={() => update((s) => startChrono(s, id, Date.now()))}>Lancer le chrono</button>
@@ -500,14 +500,13 @@ export function OneOffSheet({ state, today, close }: { state: AppState; today: I
       </Field>
       {mode !== 'chrono' ? <WeightCard minutes={minutes} hardness={hardness} /> : null}
       {mode === 'chrono' ? (
-        state.chrono ? (
-          <span className="note warn">Un chrono tourne déjà{state.chrono.oneOff ? ` (${state.chrono.oneOff.name})` : ''} : arrêtez-le d'abord sur Aujourd'hui.</span>
-        ) : (
-          <>
-            <span className="hint">Lancez le chrono, faites la tâche, puis « Terminé » sur Aujourd'hui : la durée mesurée est enregistrée.</span>
-            <button type="button" className="btn ok" onClick={() => { update((s) => startOneOffChrono(s, { name, roomId: room, hardness }, Date.now())); close(); }}>Lancer le chrono</button>
-          </>
-        )
+        <>
+          <span className="hint">
+            Lancez le chrono, faites la tâche, puis « Terminé » sur Aujourd'hui : la durée mesurée est enregistrée.
+            {state.chronos.length ? ` ${state.chronos.length} autre${state.chronos.length > 1 ? 's' : ''} chrono${state.chronos.length > 1 ? 's' : ''} déjà en cours, ils continuent.` : ''}
+          </span>
+          <button type="button" className="btn ok" onClick={() => { update((s) => startOneOffChrono(s, { name, roomId: room, hardness }, Date.now())); close(); }}>Lancer le chrono</button>
+        </>
       ) : mode === 'done' ? (
         <Field label="Faite par" hint="Les points sont crédités tout de suite, et la répartition des jours suivants en tient compte.">
           <WhoButtons state={state} onPick={done} />
@@ -808,7 +807,7 @@ export function SettingsSheet({ state, today, open, close }: { state: AppState; 
   };
   const reset = (kind: 'empty' | 'seed') => {
     const example = setupState(today, { kind: state.home.kind, name: state.home.name, people: people.map((p) => p.name), pets: [], examples: true });
-    const cleared = { ...state, tasks: kind === 'seed' ? example.tasks : [], rooms: kind === 'seed' ? example.rooms : state.rooms, log: [], swaps: [], absences: [], chrono: null };
+    const cleared = { ...state, tasks: kind === 'seed' ? example.tasks : [], rooms: kind === 'seed' ? example.rooms : state.rooms, log: [], swaps: [], absences: [], chronos: [] };
     replaceState(cleared);
     setConfirm('');
     setMessage(kind === 'seed' ? "L'exemple de départ est rechargé." : 'Tâches et historique effacés.');

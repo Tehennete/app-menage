@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AppState, ISODate, LogEntry, PersonId, Task } from '../engine/types';
+import type { AppState, Chrono, ISODate, LogEntry, PersonId, Task } from '../engine/types';
 import { type LogIndex, type PlanRow, absenceOn, dayPlan, lastEntry, sinceLabel, taskCycleShort } from '../engine/engine';
-import { answerSwap, cancelSwap, checkTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
+import { answerSwap, cancelSwap, checkTask, chronoOf, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
 import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar, HeadCat, WhoButtons } from './common';
@@ -72,11 +72,10 @@ export function Rain() {
 
 export function Today({ state, today, idx, open }: Props) {
   const plan = useMemo(() => dayPlan(state, today, idx), [state, today, idx]);
-  const chrono = state.chrono;
-  const now = useNow(!!chrono);
+  const chronos = state.chronos;
+  const now = useNow(chronos.length > 0);
   const me = useMe();
   const people = peopleOf(state);
-  const chronoTask = chrono ? state.tasks.find((t) => t.id === chrono.taskId) : null;
   const roomName = (id: string | null) => (id ? state.rooms.find((r) => r.id === id)?.name ?? 'Pièce supprimée' : 'Global');
 
   /* Filtres */
@@ -113,7 +112,8 @@ export function Today({ state, today, idx, open }: Props) {
       update((s) => removeEntry(s, id));
       return;
     }
-    const minutes = chrono && chrono.taskId === row.task.id ? chronoMinutes(chrono.startedAt, Date.now()) : null;
+    const running = chronoOf(state, row.task.id);
+    const minutes = running ? chronoMinutes(running.startedAt, Date.now()) : null;
     // Avec un compte, cocher veut dire « je l'ai fait » ; sinon, c'est la personne prévue
     const doer = me ?? row.assigned;
     update((s) => checkTask(s, row.task.id, [doer], today, Date.now(), minutes));
@@ -266,17 +266,21 @@ export function Today({ state, today, idx, open }: Props) {
         );
       })}
 
-      {chrono && chronoTask ? (
-        <section className="card chrono-banner">
-          <div className="col tight grow">
-            <span className="sub">Chrono en cours</span>
-            <span className="px">{chronoTask.name}</span>
-          </div>
-          <span className="px chrono-time">{formatClock(now - chrono.startedAt)}</span>
-          <button type="button" className="btn small" onClick={() => update(stopChrono)}>Annuler</button>
-        </section>
-      ) : null}
-      {chrono?.oneOff ? <OneOffChrono state={state} today={today} now={now} /> : null}
+      {chronos.map((c) => {
+        if (c.oneOff) return <OneOffChrono key={c.id} state={state} chrono={c} today={today} now={now} />;
+        const task = state.tasks.find((t) => t.id === c.taskId);
+        if (!task) return null;
+        return (
+          <section key={c.id} className="card chrono-banner">
+            <button type="button" className="col tight grow plainbtn" onClick={() => open({ kind: 'task', id: task.id })}>
+              <span className="sub">Chrono en cours</span>
+              <span className="px">{task.name}</span>
+            </button>
+            <span className="px chrono-time">{formatClock(now - c.startedAt)}</span>
+            <button type="button" className="btn small" onClick={() => update((s) => stopChrono(s, c.id))}>Annuler</button>
+          </section>
+        );
+      })}
 
       <section className="col">
         <div className="spread">
@@ -467,9 +471,8 @@ function ExtraRow({ state, entry, me, today }: { state: AppState; entry: LogEntr
 }
 
 /** Le chrono d'une tâche ponctuelle : on l'arrête en disant qui l'a faite. */
-function OneOffChrono({ state, today, now }: { state: AppState; today: ISODate; now: number }) {
+function OneOffChrono({ state, chrono: c, today, now }: { state: AppState; chrono: Chrono; today: ISODate; now: number }) {
   const [finishing, setFinishing] = useState(false);
-  const c = state.chrono!;
   return (
     <section className="card col chrono-banner oneoff">
       <div className="spread">
@@ -482,13 +485,13 @@ function OneOffChrono({ state, today, now }: { state: AppState; today: ISODate; 
       {finishing ? (
         <>
           <span className="sub">Qui l'a faite ? Elle sera enregistrée avec {chronoMinutes(c.startedAt, now)} min.</span>
-          <WhoButtons state={state} onPick={(by) => { update((s) => finishOneOffChrono(s, by, today, Date.now())); playSound(personOf(state, by[0]).sound ?? 'grelot'); }} />
+          <WhoButtons state={state} onPick={(by) => { update((s) => finishOneOffChrono(s, c.id, by, today, Date.now())); playSound(personOf(state, by[0]).sound ?? 'grelot'); }} />
           <button type="button" className="btn small" onClick={() => setFinishing(false)}>Continuer le chrono</button>
         </>
       ) : (
         <div className="grid2">
           <button type="button" className="btn small ok" onClick={() => setFinishing(true)}>Terminé</button>
-          <button type="button" className="btn small" onClick={() => update(stopChrono)}>Annuler</button>
+          <button type="button" className="btn small" onClick={() => update((s) => stopChrono(s, c.id))}>Annuler</button>
         </div>
       )}
     </section>

@@ -236,3 +236,20 @@ describe('synchronisation', () => {
     expect(snapshot(c.state)).toBe(snapshot(a.state));
   });
 });
+
+describe('chronos synchronisés', () => {
+  it('reprend l\'ancien chrono unique et garde plusieurs chronos', async () => {
+    const { toEntities, fromEntities } = await import('./entities');
+    const { seedState, startChrono, startOneOffChrono } = await import('../engine/actions');
+    let s = seedState('2026-12-13');
+    s = startOneOffChrono(startChrono(s, s.tasks[0].id, 1000, 'a'), { name: 'Cave', roomId: null, hardness: 3 }, 2000, 'b');
+    const m = toEntities(s);
+    expect([...m.keys()].filter((k) => k.startsWith('chrono'))).toEqual(['chrono:a', 'chrono:b']);
+    const back = fromEntities(m, s);
+    expect(back.chronos.map((c) => c.id)).toEqual(['a', 'b']);
+    const legacy = new Map(m);
+    legacy.delete('chrono:a'); legacy.delete('chrono:b');
+    legacy.set('chrono', { taskId: s.tasks[0].id, startedAt: 500 });
+    expect(fromEntities(legacy, s).chronos).toEqual([{ id: 'ancien', taskId: s.tasks[0].id, startedAt: 500 }]);
+  });
+});

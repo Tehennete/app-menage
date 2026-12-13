@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ensureCatalog, moveSection } from './catalog';
-import { finishOneOffChrono, seedState, startOneOffChrono } from './actions';
+import { checkTask, finishOneOffChrono, seedState, startChrono, startOneOffChrono, stopChrono } from './actions';
 
 describe('ordre du catalogue', () => {
   it('monte et descend une section parmi ses voisines seulement', () => {
@@ -18,16 +18,30 @@ describe('ordre du catalogue', () => {
   });
 });
 
-describe('chrono des tâches ponctuelles', () => {
-  it('enregistre la tâche avec la durée mesurée', () => {
+describe('chronos', () => {
+  it('enregistre la tâche ponctuelle avec la durée mesurée', () => {
     let s = seedState('2026-12-13');
     const p = s.people[0].id;
-    s = startOneOffChrono(s, { name: 'Ranger la cave', roomId: null, hardness: 4 }, 1_000_000);
-    expect(s.chrono).toMatchObject({ taskId: null, oneOff: { name: 'Ranger la cave', hardness: 4 } });
-    s = finishOneOffChrono(s, [p], '2026-12-13', 1_000_000 + 47 * 60_000);
-    expect(s.chrono).toBeNull();
+    s = startOneOffChrono(s, { name: 'Ranger la cave', roomId: null, hardness: 4 }, 1_000_000, 'c1');
+    expect(s.chronos[0]).toMatchObject({ id: 'c1', taskId: null, oneOff: { name: 'Ranger la cave', hardness: 4 } });
+    s = finishOneOffChrono(s, 'c1', [p], '2026-12-13', 1_000_000 + 47 * 60_000);
+    expect(s.chronos).toEqual([]);
     const e = s.log[s.log.length - 1];
     expect(e).toMatchObject({ oneOff: true, minutes: 47, by: [p], date: '2026-12-13' });
+  });
+
+  it('plusieurs chronos tournent en même temps, chacun s\'arrête seul', () => {
+    let s = seedState('2026-12-13');
+    const [t1, t2] = s.tasks;
+    s = startChrono(s, t1.id, 1000, 'a');
+    s = startChrono(s, t1.id, 2000, 'dup'); // une tâche n'a qu'un chrono
+    s = startChrono(s, t2.id, 3000, 'b');
+    s = startOneOffChrono(s, { name: 'Cave', roomId: null, hardness: 3 }, 4000, 'c');
+    expect(s.chronos.map((c) => c.id)).toEqual(['a', 'b', 'c']);
+    s = checkTask(s, t1.id, [s.people[0].id], '2026-12-13', 5000, 10);
+    expect(s.chronos.map((c) => c.id)).toEqual(['b', 'c']);
+    s = stopChrono(s, 'c');
+    expect(s.chronos.map((c) => c.id)).toEqual(['b']);
   });
 });
 

@@ -600,3 +600,9 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .catarrow:first-child { border-right: 0; }
 .catarrow:last-child { border-left: 0; }
 .catarrow:disabled { opacity: 0.3; cursor: default; }
+
+.plainbtn { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+
+.chrono-banner.oneoff { align-items: stretch; }
+.chrono-banner.oneoff > * { width: 100%; }
+.chrono-banner.oneoff .spread { gap: 10px; }

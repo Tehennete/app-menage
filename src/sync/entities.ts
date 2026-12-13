@@ -24,7 +24,7 @@ export function toEntities(s: AppState): EntityMap {
   for (const e of s.log) m.set('log:' + e.id, e);
   m.set('caps', s.caps);
   for (const k in s.weekCaps) m.set('week:' + k, s.weekCaps[k]);
-  if (s.chrono) m.set('chrono', s.chrono);
+  for (const c of s.chronos ?? []) m.set('chrono:' + c.id, c);
   for (const a of s.absences ?? []) m.set('absence:' + a.id, a);
   for (const w of s.swaps ?? []) m.set('swap:' + w.id, w);
   m.set('groups', s.groups ?? []);
@@ -96,7 +96,7 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
     log,
     caps: (m.get('caps') as Caps | undefined) ?? base.caps,
     weekCaps,
-    chrono: (m.get('chrono') as Chrono | undefined) ?? null,
+    chronos: chronosOf(m),
     absences: absences.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.id < b.id ? -1 : 1)),
     swaps: swaps.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
     groups: (m.get('groups') as string[] | undefined) ?? base.groups ?? [],
@@ -125,4 +125,13 @@ export function changedKeys(prev: EntityMap, next: EntityMap): string[] {
   }
   for (const key of prev.keys()) if (!next.has(key)) out.push(key);
   return out;
+}
+
+/** Les chronos en cours ; l'ancien chrono unique (clé « chrono ») est repris. */
+function chronosOf(m: Map<string, unknown>): Chrono[] {
+  const out: Chrono[] = [];
+  for (const [k, v] of m) if (k.startsWith('chrono:')) out.push(v as Chrono);
+  const old = m.get('chrono') as Omit<Chrono, 'id'> | undefined;
+  if (old && !out.some((c) => c.startedAt === old.startedAt)) out.push({ id: 'ancien', ...old });
+  return out.sort((a, b) => a.startedAt - b.startedAt);
 }
