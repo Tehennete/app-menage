@@ -80,6 +80,8 @@ function envelope(c: BaseAudioContext, out: AudioNode, t: number, peak: number, 
 function bell(c: BaseAudioContext, out: AudioNode, t: number, f: number, amp: number, decay: number) {
   const partials: [number, number][] = [[1, 1], [2.76, 0.5], [5.4, 0.25], [8.93, 0.12]];
   for (const [ratio, level] of partials) {
+    // Un partiel au-delà de ce que l'appareil peut jouer serait écrêté (sifflement) : on le laisse de côté
+    if (f * ratio >= c.sampleRate * 0.45) continue;
     const o = c.createOscillator();
     o.type = 'sine';
     o.frequency.value = f * ratio;

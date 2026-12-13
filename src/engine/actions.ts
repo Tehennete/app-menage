@@ -75,6 +75,16 @@ export function removeEntry(state: AppState, entryId: string): AppState {
   return { ...state, log: state.log.filter((e) => e.id !== entryId && e.coveredBy !== entryId) };
 }
 
+/** Ce que `removeEntry` retirerait : l'entrée et celles qu'elle a couvertes. */
+export const entriesOf = (state: AppState, entryId: string): LogEntry[] => state.log.filter((e) => e.id === entryId || e.coveredBy === entryId);
+
+/** Remet des entrées retirées par erreur (l'ordre du journal n'a pas d'importance). */
+export function restoreEntries(state: AppState, entries: LogEntry[]): AppState {
+  const have = new Set(state.log.map((e) => e.id));
+  const back = entries.filter((e) => !have.has(e.id));
+  return back.length ? { ...state, log: [...state.log, ...back] } : state;
+}
+
 export interface OneOffInput {
   name: string;
   minutes: number;

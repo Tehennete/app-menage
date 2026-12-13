@@ -218,6 +218,17 @@ describe('semaine et bilan', () => {
     expect(m.tally).toEqual({ p1: 0, p2: 1 });
   });
 
+  it('médailles récentes seulement : mêmes résultats sur la fenêtre, sans tout recalculer', () => {
+    let s = stateWith([task('a', { minutes: 19 })]);
+    s = { ...s, createdOn: addDays(MON, -400) };
+    for (let w = 0; w < 50; w++) s = checkTask(s, 'a', [w % 3 ? 'p1' : 'p2'], addDays(MON, -7 * w), w + 1);
+    const today = addDays(MON, 7);
+    const all = medals(s, today).past.filter((r) => r.to >= addDays(today, -60));
+    const recent = medals(s, today, 60).past.filter((r) => r.to >= addDays(today, -60));
+    expect(recent.map((r) => r.kind + r.to + r.leaders.join())).toEqual(all.map((r) => r.kind + r.to + r.leaders.join()));
+    expect(medals(s, today, 60).past.length).toBeLessThan(medals(s, today).past.length);
+  });
+
   it('égalité : une médaille chacun, rien de fait : aucune', () => {
     let s = stateWith([task('a'), task('b')]);
     expect(leaders(stats(s, MON, MON, MON))).toEqual([]);

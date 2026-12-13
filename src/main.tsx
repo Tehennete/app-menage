@@ -8,6 +8,7 @@ import '@fontsource/inter/latin-600.css';
 import './styles.css';
 import { App } from './App';
 import { initSync } from './sync/manager';
+import { UPDATE_EVENT } from './ui/UpdateBar';
 
 initSync();
 
@@ -19,8 +20,21 @@ createRoot(document.getElementById('root')!).render(
 
 // Service worker : rend l'app installable et utilisable hors ligne.
 // Ignoré quand l'app est affichée dans un cadre (aperçu) ou si le navigateur le refuse.
+// Une nouvelle version mise en ligne prend la main : l'app propose de recharger (sans couper une saisie).
 if (import.meta.env.PROD && 'serviceWorker' in navigator && window.top === window) {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController) window.dispatchEvent(new Event(UPDATE_EVENT));
+  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker
+      .register('./sw.js')
+      .then((reg) => {
+        // Une app installée reste ouverte longtemps : on regarde s'il y a du nouveau au retour sur l'app et toutes les heures
+        const check = () => void reg.update().catch(() => {});
+        document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && check());
+        setInterval(check, 60 * 60 * 1000);
+      })
+      .catch(() => {});
   });
 }

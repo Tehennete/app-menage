@@ -94,12 +94,12 @@ export function Apartment({ state, rooms, onOpen }: Props) {
             type="button"
             key={key}
             className={'aptile' + (r.pct === null ? ' empty-room' : '')}
-            aria-label={`${r.name} : ${r.pct === null ? 'aucune tâche' : r.pct + ' %'}`}
+            aria-label={`${r.name} ${r.pct === null ? '- (aucune tâche)' : r.pct + ' %'}`}
             onClick={() => onOpen(r.id)}
           >
             <RoomScene room={r} kind={sceneKind(state, r)} pets={[]} />
             <span className="aptile-label">
-              <span className="px aptile-name">{r.name}</span>
+              <span className="px aptile-name">{r.name}</span>{' '}
               <span className="px aptile-pct" style={{ color }}>{r.pct === null ? '-' : r.pct + ' %'}</span>
             </span>
           </button>

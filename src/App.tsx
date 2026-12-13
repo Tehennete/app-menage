@@ -13,6 +13,7 @@ import { Onboarding } from './ui/Onboarding';
 import { AccountForm, JoinForm } from './ui/Account';
 import { AnimalSheet } from './ui/Animals';
 import { MedalCeremony } from './ui/Ceremony';
+import { UpdateBar } from './ui/UpdateBar';
 import { Together, togetherLabel } from './ui/Together';
 import { Courses } from './ui/Courses';
 import { Overview } from './ui/Overview';
@@ -277,6 +278,7 @@ export function App() {
       </main>
 
       {modal ? null : <MedalCeremony state={state} today={today} />}
+      <UpdateBar />
 
       <nav className="nav" aria-label="Navigation">
         {TABS.map((t) => (

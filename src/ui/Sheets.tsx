@@ -341,12 +341,12 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       ) : null}
       {kind === 'once' ? (
         <Field label="Date">
-          <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value || today)} />
+          <input className="input" type="date" aria-label="Date" value={date} onChange={(e) => setDate(e.target.value || today)} />
         </Field>
       ) : null}
       {kind === 'interval' || kind === 'weekdays' ? (
         <Field label="Première fois à partir du" hint="Sert tant que la tâche n'a jamais été cochée.">
-          <input className="input" type="date" value={startOn} onChange={(e) => setStartOn(e.target.value || today)} />
+          <input className="input" type="date" aria-label="Première fois à partir du" value={startOn} onChange={(e) => setStartOn(e.target.value || today)} />
         </Field>
       ) : null}
 
@@ -546,7 +546,7 @@ export function OneOffSheet({ state, today, close }: { state: AppState; today: I
       ) : (
         <>
           <Field label="Pour le" hint="Elle apparaîtra ce jour-là, attribuée automatiquement.">
-            <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value || today)} />
+            <input className="input" type="date" aria-label="Date" value={date} onChange={(e) => setDate(e.target.value || today)} />
           </Field>
           <button type="button" className="btn primary" onClick={plan}>Ajouter au planning</button>
         </>

@@ -630,7 +630,12 @@ export interface PeriodResult {
   leaders: PersonId[];
 }
 
-export function medals(state: AppState, today: ISODate) {
+/**
+ * Les médailles : en cours, passées, et le compte de chacun.
+ * `recentDays` : ne regarder que les périodes finies depuis ce nombre de jours (la remise des médailles
+ * n'a besoin que de celles-là ; le compte `tally` est alors partiel).
+ */
+export function medals(state: AppState, today: ISODate, recentDays?: number) {
   const result = (kind: PeriodKind, from: ISODate, to: ISODate): PeriodResult => {
     const st = stats(state, from, to, today);
     return { kind, from, to, stats: st, leaders: leaders(st) };
@@ -641,7 +646,8 @@ export function medals(state: AppState, today: ISODate) {
   for (const kind of PERIODS) {
     const [cf, ct] = periodRange(kind, today);
     current[kind] = result(kind, cf, ct);
-    let [from, to] = periodRange(kind, state.createdOn);
+    const start = recentDays !== undefined && addDays(today, -recentDays) > state.createdOn ? addDays(today, -recentDays) : state.createdOn;
+    let [from, to] = periodRange(kind, start);
     while (to < today) {
       const r = result(kind, from, to);
       for (const p of r.leaders) tally[p] = (tally[p] ?? 0) + 1;

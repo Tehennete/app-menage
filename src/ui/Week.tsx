@@ -151,8 +151,8 @@ function Absences({ state, today }: { state: AppState; today: ISODate }) {
           ))}
         </div>
         <div className="grid2">
-          <Field label="Du"><input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value || today)} /></Field>
-          <Field label="Au"><input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value || from)} /></Field>
+          <Field label="Du"><input className="input" type="date" aria-label="Absence : du" value={from} onChange={(e) => setFrom(e.target.value || today)} /></Field>
+          <Field label="Au"><input className="input" type="date" aria-label="Absence : au" value={to} onChange={(e) => setTo(e.target.value || from)} /></Field>
         </div>
         <button type="button" className="btn" onClick={() => update((s) => addAbsence(s, who, from, to))}>Ajouter l'absence</button>
       </div>

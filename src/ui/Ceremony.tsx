@@ -17,6 +17,12 @@ const keyOf = (r: PeriodResult) => `${r.kind}:${r.to}`;
 const storeKey = (scope: string) => 'menage.medals-seen.' + scope;
 /** Au-delà, une médaille ancienne n'a plus besoin de cérémonie. */
 const FRESH_DAYS: Record<PeriodResult['kind'], number> = { week: 10, month: 20, year: 40 };
+/** On ne retient les médailles vues que sur cette fenêtre (au-delà, plus de fête de toute façon). */
+const KEEP_DAYS = 60;
+const recentKeys = (past: PeriodResult[], today: ISODate, keys: string[]) => {
+  const fresh = new Set(past.filter((r) => diffDays(today, r.to) <= KEEP_DAYS).map(keyOf));
+  return keys.filter((k) => fresh.has(k));
+};
 
 function loadSeen(scope: string): string[] | null {
   try {
@@ -28,7 +34,8 @@ function loadSeen(scope: string): string[] | null {
 }
 function saveSeen(scope: string, keys: string[]) {
   try {
-    localStorage.setItem(storeKey(scope), JSON.stringify(keys.slice(-120)));
+    // Seules les médailles encore assez récentes pour une fête ont besoin d'être retenues
+    localStorage.setItem(storeKey(scope), JSON.stringify(keys));
   } catch {
     /* rien */
   }
@@ -42,14 +49,15 @@ const periodText = (r: PeriodResult): string => {
 
 export function MedalCeremony({ state, today }: { state: AppState; today: ISODate }) {
   const { scope } = useStoreInfo();
-  const past = useMemo(() => medals(state, today).past, [state, today]);
+  // Seules les périodes finies récemment peuvent avoir une fête (plus léger que tout recalculer)
+  const past = useMemo(() => medals(state, today, KEEP_DAYS).past, [state, today]);
   const [seen, setSeen] = useState<string[] | null>(() => loadSeen(scope));
 
   // Première fois sur cet appareil : seules les médailles toutes récentes ont droit à la fête
   useEffect(() => {
     if (seen !== null) return;
     const old = past.filter((r) => diffDays(today, r.to) > 7).map(keyOf);
-    saveSeen(scope, old);
+    saveSeen(scope, recentKeys(past, today, old));
     setSeen(old);
   }, [seen, past, scope, today]);
 
@@ -69,7 +77,7 @@ export function MedalCeremony({ state, today }: { state: AppState; today: ISODat
     // Les médailles devenues trop anciennes sont rangées sans cérémonie
     const stale = past.filter((r) => diffDays(today, r.to) > FRESH_DAYS[r.kind]).map(keyOf);
     const next = [...new Set([...seen, ...stale, keyOf(current)])];
-    saveSeen(scope, next);
+    saveSeen(scope, recentKeys(past, today, next));
     setSeen(next);
   };
   const solo = state.people.filter((p) => !p.left).length === 1;

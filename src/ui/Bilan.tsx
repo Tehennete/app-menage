@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
-import type { AppState, ISODate } from '../engine/types';
+import { useEffect, useMemo, useState } from 'react';
+import type { AppState, ISODate, LogEntry } from '../engine/types';
 import { type PeriodKind, PERIODS, SOLO_TARGET, keptPct, medals } from '../engine/engine';
-import { removeEntry } from '../engine/actions';
+import { entriesOf, removeEntry, restoreEntries } from '../engine/actions';
 import { formatRelative } from '../engine/dates';
 import { update } from '../store';
 import { Cats, peopleOf, personOf, pts } from './common';
@@ -17,6 +17,13 @@ export function Bilan({ state, today }: { state: AppState; today: ISODate }) {
   const m = useMemo(() => medals(state, today), [state, today]);
   const [period, setPeriod] = useState<PeriodKind>('week');
   const [shown, setShown] = useState(15);
+  // Retrait d'une ligne de l'historique : « Annuler » pendant quelques secondes
+  const [undo, setUndo] = useState<{ name: string; entries: LogEntry[] } | null>(null);
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), 8000);
+    return () => clearTimeout(t);
+  }, [undo]);
   const cur = m.current[period].stats;
   const people = peopleOf(state);
   const solo = people.length === 1;
@@ -124,11 +131,17 @@ export function Bilan({ state, today }: { state: AppState; today: ISODate }) {
             </div>
             <ThanksButton state={state} entry={e} me={me} />
             <span className="px accent">+{pts(e.points)}</span>
-            <button type="button" className="sq small" aria-label={'Retirer de l\'historique : ' + e.name} onClick={() => update((s) => removeEntry(s, e.id))}>
+            <button type="button" className="sq small" aria-label={'Retirer de l\'historique : ' + e.name} onClick={() => { setUndo({ name: e.name, entries: entriesOf(state, e.id) }); update((s) => removeEntry(s, e.id)); }}>
               <Icon name="close" size={12} />
             </button>
           </div>
         ))}
+        {undo ? (
+          <div className="undobar" role="status">
+            <span className="grow">« {undo.name} » retiré de l'historique.</span>
+            <button type="button" className="btn small" onClick={() => { update((s) => restoreEntries(s, undo.entries)); setUndo(null); }}>Annuler</button>
+          </div>
+        ) : null}
         {history.length > shown ? (
           <button type="button" className="btn" onClick={() => setShown(shown + 30)}>Voir plus</button>
         ) : null}

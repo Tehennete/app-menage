@@ -277,9 +277,9 @@ span.thanks { cursor: default; }
 .nowrap { white-space: nowrap; }
 .confirm-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-.row-cycle { font-size: 11px; color: #8d86ab; }
+.row-cycle { font-size: 11px; color: #9891b6; }
 .gauge-name { display: flex; flex-direction: column; }
-.gauge-sub { font-size: 11px; color: #8d86ab; }
+.gauge-sub { font-size: 11px; color: #9891b6; }
 .readonly-note { font-size: 12px; color: var(--muted); }
 .btn.picked { border-color: var(--accent); background: #3a3352; }
 .takes { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; }
@@ -619,3 +619,7 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .unitprice.warn { color: var(--todo); }
 .amountinput { width: 74px; flex: none; }
 .amountinput.bad { border-color: var(--urgent); }
+
+.updatebar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(72px + env(safe-area-inset-bottom)); width: calc(100% - 24px); max-width: 456px; z-index: 40; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--card); border: 2px solid var(--accent); box-shadow: 3px 3px 0 var(--line); font-size: 13px; }
+
+.undobar { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 5; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--card); border: 2px solid var(--accent); box-shadow: 3px 3px 0 var(--line); font-size: 13px; }
