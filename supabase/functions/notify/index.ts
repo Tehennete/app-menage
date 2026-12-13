@@ -2,7 +2,7 @@
 // Fichier assemblé automatiquement depuis supabase/functions-src/notify.ts (npm run build:notify).
 // À coller tel quel dans Supabase : Edge Functions > notify.
 import webpush from "npm:web-push@3.6.7";
-import { createClient } from "npm:@supabase/supabase-js@2.49.4";
+import { createClient } from "npm:@supabase/supabase-js@2";
 // src/engine/dates.ts
 const pad = (n) => n < 10 ? "0" + n : "" + n;
 const toISO = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -700,13 +700,47 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
 	}
 });
 /** Clé d'administration : la nouvelle clé secrète (sb_secret_...) si elle existe, sinon l'ancienne service_role. */
-const adminKey = () => {
+/**
+* Les clés d'administration possibles : l'ancienne clé service_role (toujours fournie par Supabase),
+* puis la nouvelle clé secrète (sb_secret_...).
+*/
+const adminKeys = () => {
+	const out = [];
+	const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+	if (legacy) out.push(legacy);
 	try {
 		const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
-		if (keys.default) return keys.default;
+		if (keys.default) out.push(keys.default);
 	} catch {}
-	return env("SUPABASE_SERVICE_ROLE_KEY");
+	if (!out.length) throw new Error("Secret manquant : SUPABASE_SERVICE_ROLE_KEY");
+	return out;
 };
+/**
+* Un client qui a vraiment les droits d'administration : une clé refusée, ou qui ne voit pas les
+* abonnements (traitée comme un simple visiteur), est écartée au profit de la suivante.
+*/
+let adminDb = null;
+async function admin() {
+	if (adminDb) return adminDb;
+	const url = env("SUPABASE_URL");
+	let last = "";
+	for (const key of adminKeys()) {
+		const db = createClient(url, key, { auth: {
+			persistSession: false,
+			autoRefreshToken: false
+		} });
+		const { error } = await db.from("push_sent").select("subscription_id", {
+			head: true,
+			count: "exact"
+		});
+		if (!error) {
+			adminDb = db;
+			return db;
+		}
+		last = error.message;
+	}
+	throw new Error("Accès administrateur à la base refusé" + (last ? ` (${last})` : ""));
+}
 const env = (name) => {
 	const v = Deno.env.get(name);
 	if (!v) throw new Error(`Secret manquant : ${name}`);
@@ -715,7 +749,7 @@ const env = (name) => {
 Deno.serve(async (req) => {
 	if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
 	try {
-		const db = createClient(env("SUPABASE_URL"), adminKey(), { auth: { persistSession: false } });
+		const db = await admin();
 		const subject = env("VAPID_SUBJECT");
 		if (!/^(mailto:|https:)/.test(subject)) throw new Error("Secret VAPID_SUBJECT mal rempli : il doit commencer par « mailto: » suivi d'une adresse e-mail");
 		try {
@@ -755,7 +789,8 @@ Deno.serve(async (req) => {
 			const { data: user } = await db.auth.getUser(token);
 			if (!user?.user) return json({ error: "Connexion requise" }, 401);
 			const { endpoint } = await req.json().catch(() => ({}));
-			const { data: sub } = await db.from("push_subscriptions").select("*").eq("endpoint", endpoint ?? "").eq("user_id", user.user.id).maybeSingle();
+			const { data: sub, error: subError } = await db.from("push_subscriptions").select("*").eq("endpoint", endpoint ?? "").eq("user_id", user.user.id).maybeSingle();
+			if (subError) throw new Error("Lecture des abonnements impossible : " + subError.message);
 			if (!sub) return json({ error: "Cet appareil n’est pas abonné" }, 404);
 			const r = await push(sub, {
 				tag: "essai",

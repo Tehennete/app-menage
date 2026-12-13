@@ -7,7 +7,7 @@
  * assemblée (npm run build:notify), à coller telle quelle dans Supabase.
  */
 import webpush from 'npm:web-push@3.6.7';
-import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
+import { type SupabaseClient, createClient } from 'npm:@supabase/supabase-js@2';
 import { emptyState } from '../../src/engine/actions';
 import { fromEntities } from '../../src/sync/entities';
 import { DEFAULT_PREFS, type Note, type NotifyPrefs, localNow, notesFor } from '../../src/notify/plan';
@@ -32,15 +32,45 @@ const CORS = {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...CORS } });
 
 /** Clé d'administration : la nouvelle clé secrète (sb_secret_...) si elle existe, sinon l'ancienne service_role. */
-const adminKey = (): string => {
+/**
+ * Les clés d'administration possibles : l'ancienne clé service_role (toujours fournie par Supabase),
+ * puis la nouvelle clé secrète (sb_secret_...).
+ */
+const adminKeys = (): string[] => {
+  const out: string[] = [];
+  const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (legacy) out.push(legacy);
   try {
     const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}') as Record<string, string>;
-    if (keys.default) return keys.default;
+    if (keys.default) out.push(keys.default);
   } catch {
-    /* format inattendu : on essaie l'ancienne clé */
+    /* format inattendu */
   }
-  return env('SUPABASE_SERVICE_ROLE_KEY');
+  if (!out.length) throw new Error('Secret manquant : SUPABASE_SERVICE_ROLE_KEY');
+  return out;
 };
+
+/**
+ * Un client qui a vraiment les droits d'administration : une clé refusée, ou qui ne voit pas les
+ * abonnements (traitée comme un simple visiteur), est écartée au profit de la suivante.
+ */
+let adminDb: SupabaseClient | null = null;
+async function admin(): Promise<SupabaseClient> {
+  if (adminDb) return adminDb;
+  const url = env('SUPABASE_URL');
+  let last = '';
+  for (const key of adminKeys()) {
+    const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+    // Les droits d'administration voient la table des envois, fermée à tous les autres
+    const { error } = await db.from('push_sent').select('subscription_id', { head: true, count: 'exact' });
+    if (!error) {
+      adminDb = db;
+      return db;
+    }
+    last = error.message;
+  }
+  throw new Error('Accès administrateur à la base refusé' + (last ? ` (${last})` : ''));
+}
 
 const env = (name: string): string => {
   const v = Deno.env.get(name);
@@ -51,7 +81,7 @@ const env = (name: string): string => {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
-    const db = createClient(env('SUPABASE_URL'), adminKey(), { auth: { persistSession: false } });
+    const db = await admin();
     // Vérifie les secrets sans jamais renvoyer leur valeur dans un message d'erreur
     const subject = env('VAPID_SUBJECT');
     if (!/^(mailto:|https:)/.test(subject)) throw new Error('Secret VAPID_SUBJECT mal rempli : il doit commencer par « mailto: » suivi d\'une adresse e-mail');
@@ -87,7 +117,8 @@ Deno.serve(async (req) => {
       const { data: user } = await db.auth.getUser(token);
       if (!user?.user) return json({ error: 'Connexion requise' }, 401);
       const { endpoint } = (await req.json().catch(() => ({}))) as { endpoint?: string };
-      const { data: sub } = await db.from('push_subscriptions').select('*').eq('endpoint', endpoint ?? '').eq('user_id', user.user.id).maybeSingle();
+      const { data: sub, error: subError } = await db.from('push_subscriptions').select('*').eq('endpoint', endpoint ?? '').eq('user_id', user.user.id).maybeSingle();
+      if (subError) throw new Error('Lecture des abonnements impossible : ' + subError.message);
       if (!sub) return json({ error: 'Cet appareil n’est pas abonné' }, 404);
       const r = await push(sub as Sub, { tag: 'essai', title: 'Ménage : les rappels marchent', body: 'Vous recevrez ici vos rappels de tâches.' });
       return json({ result: r });
