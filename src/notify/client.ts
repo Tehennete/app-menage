@@ -135,7 +135,7 @@ export async function sendTest(): Promise<void> {
   if (error) {
     const msg = String((error as Error).message ?? error);
     if (/not found|404|Failed to send|FunctionsFetchError|FunctionsRelayError/i.test(msg)) {
-      throw new Error("Le serveur de rappels ne répond pas : la fonction « notify » n'est sans doute pas encore installée dans Supabase.");
+      throw new Error("Le serveur de rappels ne répond pas. Dans Supabase › Edge Functions › notify : vérifiez que la fonction est déployée et que « Verify JWT » est désactivé dans ses réglages.");
     }
     throw new Error(msg);
   }
