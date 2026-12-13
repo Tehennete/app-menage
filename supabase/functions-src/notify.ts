@@ -52,7 +52,14 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
     const db = createClient(env('SUPABASE_URL'), adminKey(), { auth: { persistSession: false } });
-    webpush.setVapidDetails(env('VAPID_SUBJECT'), env('VAPID_PUBLIC_KEY'), env('VAPID_PRIVATE_KEY'));
+    // Vérifie les secrets sans jamais renvoyer leur valeur dans un message d'erreur
+    const subject = env('VAPID_SUBJECT');
+    if (!/^(mailto:|https:)/.test(subject)) throw new Error('Secret VAPID_SUBJECT mal rempli : il doit commencer par « mailto: » suivi d\'une adresse e-mail');
+    try {
+      webpush.setVapidDetails(subject, env('VAPID_PUBLIC_KEY'), env('VAPID_PRIVATE_KEY'));
+    } catch {
+      throw new Error('Secrets VAPID_PUBLIC_KEY ou VAPID_PRIVATE_KEY mal remplis : recopiez-les depuis secrets.txt');
+    }
 
     const push = async (s: Sub, n: Note): Promise<'ok' | 'gone' | 'error'> => {
       try {
