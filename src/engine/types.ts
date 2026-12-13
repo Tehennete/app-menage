@@ -127,6 +127,8 @@ export interface CatItem {
   /** Combien de fois il a été mis sur la liste : sert pour les favoris. */
   uses: number;
   lastAt?: number;
+  /** Prix noté au kilo ou au litre (sinon à la pièce). */
+  per?: 'kg' | 'l';
   /** Place dans son rayon quand l'ordre est personnalisé (sans place : à la fin, par ordre alphabétique). */
   order?: number;
   /** Les derniers prix notés (prix d'une unité, dans la devise du foyer). */
@@ -134,8 +136,12 @@ export interface CatItem {
 }
 
 export interface PricePoint {
-  /** Prix d'une unité, en centimes. */
+  /** Prix d'une unité (pièce, kilo ou litre selon `per`), en centimes. */
   v: number;
+  /** Au kilo ou au litre ; sans : à la pièce. */
+  per?: 'kg' | 'l';
+  /** Quantité achetée ce jour-là (pièces, kilos ou litres) : sert à estimer quand la liste ne dit pas combien. */
+  amt?: number;
   at: number;
   /** L'article de la liste qui a donné ce prix (pour le corriger sans doublon). */
   shop?: string;

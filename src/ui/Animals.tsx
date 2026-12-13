@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { Animal, AppState, ISODate, LogEntry, Species } from '../engine/types';
 import { type CareRow, type LogIndex, ageLabel, careLevel, careOf, taskCycleShort } from '../engine/engine';
 import { addAnimal, linkAnimal, removeAnimal, uid, updateAnimal } from '../engine/actions';
 import { diffDays, formatRelative, formatShort } from '../engine/dates';
 import { update } from '../store';
-import { AnimalAvatar, Field, LEVEL_COLOR, type Modal, Sheet, formatTime, namesOf } from './common';
+import { AnimalAvatar, Field, LEVEL_COLOR, type Modal, Sheet, formatTime, namesOf, useLeave } from './common';
 import { ACCESSORIES, ACCESSORY_IDS, BlinkCat, COATS, COAT_IDS, Cat, moodOf } from './sprites';
 import { PhotoPicker } from './Sheets';
 import { ActivitiesPanel, type Editing, HealthEditor, HealthPanel, OutingsPanel } from './Health';
@@ -227,19 +227,26 @@ function AnimalEditor({ state, animal, onDone, close }: { state: AppState; anima
   const [born, setBorn] = useState(animal?.born ?? '');
   const [notes, setNotes] = useState(animal?.notes ?? '');
   const [confirm, setConfirm] = useState(false);
-  const save = () => {
+  const persist = (): string | undefined => {
     const data = { name: name.trim() || (species === 'chien' ? 'Le chien' : 'Le chat'), species, fur, acc, photo, born: born || null, notes: notes.trim() };
     if (animal) {
       update((s) => updateAnimal(s, animal.id, data));
-      onDone();
-    } else {
-      const newId = uid();
-      update((s) => addAnimal(s, data, Date.now(), newId));
-      onDone(newId);
+      return undefined;
     }
+    const newId = uid();
+    update((s) => addAnimal(s, data, Date.now(), newId));
+    return newId;
+  };
+  const snap = JSON.stringify({ name, species, fur, acc, photo, born, notes });
+  const first = useRef(snap);
+  const leave = useLeave(snap !== first.current, () => void persist(), { what: animal ? 'La fiche a été modifiée sans être enregistrée.' : 'L’animal n’est pas encore ajouté.' });
+  const save = () => {
+    leave.release();
+    onDone(persist());
   };
   return (
     <Sheet title={animal ? 'Modifier la fiche' : 'Nouvel animal'} onClose={close}>
+      {leave.prompt}
       <div className="animal-hero">
         {photo ? <AnimalAvatar animal={{ id: '', name, species, fur, photo }} size={80} /> : <BlinkCat species={species} fur={fur} acc={acc} size={80} />}
         <div className="col tight grow">
@@ -282,7 +289,7 @@ function AnimalEditor({ state, animal, onDone, close }: { state: AppState; anima
         confirm ? (
           <div className="confirm-row">
             <span className="sub grow">Supprimer la fiche de {animal.name} ? Les tâches restent.</span>
-            <button type="button" className="btn small danger" onClick={() => { update((s) => removeAnimal(s, animal.id, Date.now())); close(); }}>Supprimer</button>
+            <button type="button" className="btn small danger" onClick={() => { leave.release(); update((s) => removeAnimal(s, animal.id, Date.now())); close(); }}>Supprimer</button>
             <button type="button" className="btn small" onClick={() => setConfirm(false)}>Annuler</button>
           </div>
         ) : (

@@ -3,7 +3,7 @@
  * et le prix retenu est la médiane des derniers prix. Un passage dans un autre magasin, une promo
  * ou une erreur de frappe ne fausse donc pas l'estimation.
  */
-import type { AppState, CatItem, ShopItem } from './types';
+import type { AppState, CatItem, PricePoint, ShopItem } from './types';
 
 /** On garde les 12 derniers prix de chaque article. */
 const KEEP = 12;
@@ -15,21 +15,74 @@ export function median(values: number[]): number | null {
   return v.length % 2 ? v[m] : Math.round((v[m - 1] + v[m]) / 2);
 }
 
-/** Le prix habituel d'un article (une unité) : la médiane de ses derniers prix. */
-export const usualPrice = (item: CatItem | undefined): number | null => (item?.prices?.length ? median(item.prices.map((p) => p.v)) : null);
+/** Comment se compte le prix d'un article : à la pièce, au kilo ou au litre. */
+export type PriceBasis = 'piece' | 'kg' | 'l';
+export const basisOf = (item: CatItem | undefined): PriceBasis => item?.per ?? 'piece';
+const pointBasis = (p: PricePoint): PriceBasis => p.per ?? 'piece';
 
-/** Combien d'unités dans « 2 », « x3 », « 3x », « ×2 » ; sinon une seule (1 kg, un paquet...). */
-export function qtyFactor(qty?: string): number {
-  const m = (qty ?? '').trim().toLowerCase().match(/^(?:[x×]\s*)?(\d{1,2})(?:\s*[x×])?$/);
-  const n = m ? Number(m[1]) : 1;
-  return n >= 1 ? n : 1;
+/** Le prix habituel d'un article (une pièce, un kilo ou un litre) : la médiane de ses derniers prix. */
+export function usualPrice(item: CatItem | undefined): number | null {
+  const b = basisOf(item);
+  const list = (item?.prices ?? []).filter((p) => pointBasis(p) === b);
+  return list.length ? median(list.map((p) => p.v)) : null;
 }
+
+/**
+ * Lit une quantité : « 2 », « x3 », « 3x » (des pièces), « 500 g », « 1,2 kg » (un poids, en kilos),
+ * « 75 cl », « 1 l », « 500 ml » (un volume, en litres). Sinon : une pièce, sans quantité précise.
+ */
+export function parseQty(qty?: string): { basis: PriceBasis; amount: number; explicit: boolean } {
+  const t = (qty ?? '').trim().toLowerCase().replace(/\s+/g, '');
+  const m = t.match(/^(?:[x×])?(\d+(?:[.,]\d+)?)(kg|g|l|cl|ml|x|×)?$/);
+  if (!m) return { basis: 'piece', amount: 1, explicit: false };
+  const n = Number(m[1].replace(',', '.'));
+  if (!(n > 0)) return { basis: 'piece', amount: 1, explicit: false };
+  switch (m[2]) {
+    case 'kg': return { basis: 'kg', amount: n, explicit: true };
+    case 'g': return { basis: 'kg', amount: n / 1000, explicit: true };
+    case 'l': return { basis: 'l', amount: n, explicit: true };
+    case 'cl': return { basis: 'l', amount: n / 100, explicit: true };
+    case 'ml': return { basis: 'l', amount: n / 1000, explicit: true };
+    default: return { basis: 'piece', amount: n, explicit: true };
+  }
+}
+
+/** Combien de pièces dans « 2 », « x3 »... ; un poids ou un volume compte pour une. */
+export function qtyFactor(qty?: string): number {
+  const q = parseQty(qty);
+  return q.basis === 'piece' ? q.amount : 1;
+}
+
+/** Un poids ou un volume tapé à la caisse : « 650 g », « 0,65 » (en kilos ou litres), « 75 cl »... */
+export function normalizeAmount(text: string, basis: 'kg' | 'l'): string | null {
+  const t = text.trim().toLowerCase().replace(/\s+/g, '');
+  if (!t) return null;
+  const q = parseQty(/^\d+(?:[.,]\d+)?$/.test(t) ? t + (basis === 'kg' ? 'kg' : 'l') : t);
+  if (!q.explicit || q.basis !== basis) return null;
+  const r = Math.round(q.amount * 1000);
+  if (basis === 'kg') return r < 1000 ? `${r}g` : `${String(r / 1000).replace('.', ',')}kg`;
+  return r < 1000 ? `${Math.round(r / 10)}cl` : `${String(r / 1000).replace('.', ',')}l`;
+}
+
+/** Choisir comment se compte le prix d'un article. */
+export const setItemBasis = (state: AppState, itemId: string, basis: PriceBasis): AppState => ({
+  ...state,
+  catItems: state.catItems.map((i) => {
+    if (i.id !== itemId) return i;
+    const out: CatItem = { ...i, per: basis === 'piece' ? undefined : basis };
+    if (!out.per) delete out.per;
+    return out;
+  }),
+});
+
+/** « l’unité », « /kg », « /L » pour afficher un prix. */
+export const basisSuffix = (b: PriceBasis): string => (b === 'kg' ? '/kg' : b === 'l' ? '/L' : '');
 
 export const pricesOn = (state: AppState): boolean => !!state.shopPrefs?.prices;
 
 export const setPricesOn = (state: AppState, on: boolean): AppState => ({ ...state, shopPrefs: { ...state.shopPrefs, prices: on } });
 
-const withPoint = (item: CatItem, point: { v: number; at: number; shop?: string } | null, shop?: string): CatItem => {
+const withPoint = (item: CatItem, point: PricePoint | null, shop?: string): CatItem => {
   let list = (item.prices ?? []).filter((p) => !shop || p.shop !== shop);
   if (point) list = [...list, point].sort((a, b) => a.at - b.at).slice(-KEEP);
   const out: CatItem = { ...item, prices: list };
@@ -37,25 +90,55 @@ const withPoint = (item: CatItem, point: { v: number; at: number; shop?: string 
   return out;
 };
 
+/**
+ * Le prix d'une ligne ramené à l'unité de l'article : par pièce (prix ÷ nombre), au kilo ou au litre
+ * (prix ÷ poids ou volume). `null` si on ne peut pas encore le calculer (un article au kilo sans poids).
+ */
+export function unitOfLine(item: CatItem | undefined, qty: string | undefined, price: number): { v: number; per: PriceBasis; amt?: number } | null {
+  const b = basisOf(item);
+  const q = parseQty(qty);
+  if (b === 'piece') return q.basis === 'piece' ? { v: Math.round(price / q.amount), per: b, amt: q.explicit ? q.amount : undefined } : { v: price, per: b };
+  return q.basis === b ? { v: Math.round(price / q.amount), per: b, amt: q.amount } : null;
+}
+
 /** Le prix payé pour une ligne du panier (null pour l'effacer) ; il rejoint l'historique de l'article. */
 export function setLinePrice(state: AppState, shopId: string, price: number | null, now: number): AppState {
   const line = state.shop.find((x) => x.id === shopId);
   if (!line) return state;
-  const unit = price && price > 0 ? Math.round(price / qtyFactor(line.qty)) : null;
+  const paid = price && price > 0 ? price : null;
   const shop = state.shop.map((x) => {
     if (x.id !== shopId) return x;
-    const next: ShopItem = { ...x, price: unit ? price! : undefined };
-    if (!unit) delete next.price;
+    const next: ShopItem = { ...x, price: paid ?? undefined };
+    if (!paid) delete next.price;
     return next;
   });
-  const catItems = line.cat ? state.catItems.map((i) => (i.id === line.cat ? withPoint(i, unit ? { v: unit, at: line.doneAt ?? now, shop: shopId } : null, shopId) : i)) : state.catItems;
+  let catItems = state.catItems;
+  if (line.cat) {
+    catItems = catItems.map((i) => {
+      if (i.id !== line.cat) return i;
+      // Un article sans prix acheté au poids (« 500 g ») passe au kilo, au volume (« 1 l ») au litre
+      const q = parseQty(line.qty);
+      const item: CatItem = !i.per && !i.prices?.length && q.basis !== 'piece' ? { ...i, per: q.basis as 'kg' | 'l' } : i;
+      const u = paid ? unitOfLine(item, line.qty, paid) : null;
+      const point: PricePoint | null = u ? { v: u.v, at: line.doneAt ?? now, shop: shopId, ...(u.per !== 'piece' ? { per: u.per } : {}), ...(u.amt ? { amt: u.amt } : {}) } : null;
+      return withPoint(item, point, shopId);
+    });
+  }
   return { ...state, shop, catItems };
+}
+
+/** La quantité d'une ligne du panier (un poids pesé à la caisse...) ; le prix déjà tapé est recalculé. */
+export function setLineQty(state: AppState, shopId: string, qty: string | undefined, now: number): AppState {
+  const line = state.shop.find((x) => x.id === shopId);
+  if (!line) return state;
+  const s = { ...state, shop: state.shop.map((x) => (x.id === shopId ? { ...x, qty } : x)) };
+  return line.price ? setLinePrice(s, shopId, line.price, now) : s;
 }
 
 /** Ajouter un prix à la main dans le catalogue. */
 export const addCatPrice = (state: AppState, itemId: string, price: number, now: number): AppState => ({
   ...state,
-  catItems: state.catItems.map((i) => (i.id === itemId ? withPoint(i, { v: price, at: now }) : i)),
+  catItems: state.catItems.map((i) => (i.id === itemId ? withPoint(i, { v: price, at: now, ...(i.per ? { per: i.per } : {}) }) : i)),
 });
 
 /** Retirer un prix de l'historique (une erreur de frappe...). */
@@ -70,11 +153,34 @@ export const removeCatPrice = (state: AppState, itemId: string, at: number): App
   }),
 });
 
-/** Le prix d'une ligne : ce qui a été payé, sinon le prix habituel × la quantité. */
+/** Ce qu'on achète d'habitude (en kilos, litres ou pièces) : pour estimer quand la liste ne le dit pas. */
+function usualAmount(item: CatItem): number | null {
+  const b = basisOf(item);
+  return median((item.prices ?? []).filter((p) => pointBasis(p) === b && p.amt).map((p) => Math.round(p.amt! * 1000))) ?? null;
+}
+
+/**
+ * Le prix d'une ligne : ce qui a été payé, sinon le prix habituel × la quantité.
+ * Au kilo ou au litre sans poids sur la liste, on prend la quantité achetée d'habitude.
+ */
 export function linePrice(state: AppState, x: ShopItem): { v: number; paid: boolean } | null {
   if (x.price) return { v: x.price, paid: true };
-  const u = usualPrice(state.catItems.find((i) => i.id === x.cat));
-  return u ? { v: u * qtyFactor(x.qty), paid: false } : null;
+  const item = state.catItems.find((i) => i.id === x.cat);
+  const u = usualPrice(item);
+  if (!u || !item) return null;
+  const b = basisOf(item);
+  const q = parseQty(x.qty);
+  if (b === 'piece') return { v: u * (q.basis === 'piece' ? q.amount : 1), paid: false };
+  if (q.basis === b) return { v: Math.round(u * q.amount), paid: false };
+  const usual = usualAmount(item);
+  return usual ? { v: Math.round((u * usual) / 1000), paid: false } : null;
+}
+
+/** Le prix à l'unité d'une ligne payée, pour l'afficher (« 3,40 €/kg »). */
+export function lineUnit(state: AppState, x: ShopItem): { v: number; per: PriceBasis } | null {
+  if (!x.price) return null;
+  const u = unitOfLine(state.catItems.find((i) => i.id === x.cat), x.qty, x.price);
+  return u && (u.per !== 'piece' || qtyFactor(x.qty) > 1) ? { v: u.v, per: u.per } : null;
 }
 
 export interface Estimate {

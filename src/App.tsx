@@ -71,7 +71,7 @@ function useNav() {
     const onPop = (e: PopStateEvent) => {
       const st = e.state as { nav?: Nav; guard?: boolean } | null;
       // Une fenêtre avec des modifications non enregistrées : on reste, elle demande quoi faire
-      if (navRef.current.modal && !st?.nav?.modal && leaveBlocked()) {
+      if (navRef.current.modal && !st?.nav?.modal && leaveBlocked(() => history.back())) {
         history.pushState({ nav: navRef.current }, '');
         return;
       }

@@ -6,12 +6,12 @@ import {
 } from '../engine/catalog';
 import { clearBought, inCart, lastCheckout, removeShopItem, toggleBought, updateShopItem } from '../engine/together';
 import { formatMoney, homeAmount, moneyInput, parseMoney } from '../engine/finance';
-import { addCatPrice, estimate, linePrice, pricesOn, removeCatPrice, setLinePrice, usualPrice } from '../engine/prices';
+import { type PriceBasis, addCatPrice, basisOf, basisSuffix, estimate, linePrice, lineUnit, normalizeAmount, parseQty, pricesOn, removeCatPrice, setItemBasis, setLinePrice, setLineQty, usualPrice } from '../engine/prices';
 import { formatShort } from '../engine/dates';
 import { update } from '../store';
 import { uid } from '../engine/actions';
 import { useMe } from '../sync/manager';
-import { Avatar, HeadCat, type Modal, peopleOf, personOf } from './common';
+import { Avatar, Choice, HeadCat, type Modal, peopleOf, personOf } from './common';
 import { BlinkCat, Icon } from './sprites';
 import { playSound } from './sounds';
 
@@ -186,7 +186,11 @@ function ListView({ state, me, goCatalog, openModal }: { state: AppState; me: Pe
               <button type="button" className="checkbtn" aria-label={'Remettre sur la liste : ' + x.name} onClick={() => update((s) => toggleBought(s, x.id, me, Date.now()))}>
                 <span className="box on"><Icon name="paw" size={16} /></span>
               </button>
-              <span className="px row-name done grow">{x.name}{x.qty ? ` ${x.qty}` : ''}</span>
+              <span className="col tight grow">
+                <span className="px row-name done">{x.name}{x.qty ? ` ${x.qty}` : ''}</span>
+                {withPrices ? <UnitHint state={state} item={x} /> : null}
+              </span>
+              {withPrices ? <AmountInput state={state} item={x} /> : null}
               {withPrices ? <PriceInput state={state} item={x} /> : null}
               {several && x.doneBy ? <Avatar person={personOf(state, x.doneBy)} size={22} /> : null}
             </div>
@@ -408,7 +412,17 @@ function CatItemChip({ state, item, move }: { state: AppState; item: CatItem; mo
           </optgroup>
         ))}
       </select>
-      {pricesOn(state) ? <PriceHistory state={state} item={item} /> : null}
+      {pricesOn(state) ? (
+        <>
+          <Choice<PriceBasis>
+            label="Prix"
+            value={basisOf(item)}
+            onChange={(b) => update((s) => setItemBasis(s, item.id, b))}
+            options={[{ value: 'piece', label: 'À la pièce' }, { value: 'kg', label: 'Au kilo' }, { value: 'l', label: 'Au litre' }]}
+          />
+          <PriceHistory state={state} item={state.catItems.find((i) => i.id === item.id) ?? item} />
+        </>
+      ) : null}
       <div className="grid3">
         <button type="button" className="btn small primary" onClick={() => { update((s) => updateCatalogItem(s, item.id, { name, section })); setOpen(false); }}>OK</button>
         <button type="button" className="btn small" onClick={() => setOpen(false)}>Annuler</button>
@@ -419,6 +433,46 @@ function CatItemChip({ state, item, move }: { state: AppState; item: CatItem; mo
 }
 
 /* ---------- Prix ---------- */
+
+/** Sous le nom d'une ligne payée : son prix à la pièce, au kilo ou au litre. */
+function UnitHint({ state, item }: { state: AppState; item: ShopItem }) {
+  const home = state.finance.currency;
+  const cat = state.catItems.find((i) => i.id === item.cat);
+  const b = basisOf(cat);
+  const u = lineUnit(state, item);
+  if (u) return <span className="sub unitprice">{formatMoney(u.v, home)}{u.per === 'piece' ? ' la pièce' : basisSuffix(u.per)}</span>;
+  if (b !== 'piece' && item.price && parseQty(item.qty).basis !== b) return <span className="sub unitprice warn">{b === 'kg' ? 'Poids ?' : 'Volume ?'} pour le prix {b === 'kg' ? 'au kilo' : 'au litre'}</span>;
+  return null;
+}
+
+/** Pour un article au kilo (ou au litre) : le poids pesé, s'il n'est pas déjà dans la quantité. */
+function AmountInput({ state, item }: { state: AppState; item: ShopItem }) {
+  const cat = state.catItems.find((i) => i.id === item.cat);
+  const b = basisOf(cat);
+  const q = parseQty(item.qty);
+  const [text, setText] = useState('');
+  const [bad, setBad] = useState(false);
+  if (b === 'piece' || q.basis === b) return null;
+  const commit = () => {
+    if (!text.trim()) return setBad(false);
+    const v = normalizeAmount(text, b);
+    if (!v) return setBad(true);
+    setBad(false);
+    update((s) => setLineQty(s, item.id, v, Date.now()));
+  };
+  return (
+    <input
+      className={'input small amountinput' + (bad ? ' bad' : '')}
+      inputMode="decimal"
+      aria-label={(b === 'kg' ? 'Poids : ' : 'Volume : ') + item.name}
+      placeholder={b === 'kg' ? 'g / kg' : 'cl / L'}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+    />
+  );
+}
 
 /** Le prix payé pour une ligne du panier : on le tape, il rejoint l'historique de l'article. */
 function PriceInput({ state, item }: { state: AppState; item: ShopItem }) {
@@ -450,7 +504,10 @@ function PriceHistory({ state, item }: { state: AppState; item: CatItem }) {
   const home = state.finance.currency;
   const [text, setText] = useState('');
   const usual = usualPrice(item);
-  const list = [...(item.prices ?? [])].reverse();
+  const b = basisOf(item);
+  const unit = b === 'kg' ? ' le kilo' : b === 'l' ? ' le litre' : ' la pièce';
+  // Les prix notés dans une autre base (avant un changement) restent, mais ne comptent pas
+  const list = [...(item.prices ?? [])].filter((p) => (p.per ?? 'piece') === b).reverse();
   const add = () => {
     const v = parseMoney(text, home);
     if (v === null || Number.isNaN(v) || v <= 0) return;
@@ -460,7 +517,7 @@ function PriceHistory({ state, item }: { state: AppState; item: CatItem }) {
   return (
     <div className="col tight pricehistory">
       <span className="sub">
-        {usual ? <>Prix habituel : <b>{formatMoney(usual, home)}</b> (médiane de {list.length} prix)</> : 'Pas encore de prix.'}
+        {usual ? <>Prix habituel : <b>{formatMoney(usual, home)}</b>{unit} (médiane de {list.length} prix)</> : 'Pas encore de prix.'}
       </span>
       {list.length ? (
         <div className="chips">
@@ -472,7 +529,7 @@ function PriceHistory({ state, item }: { state: AppState; item: CatItem }) {
         </div>
       ) : null}
       <div className="addbar">
-        <input className="input small grow" inputMode="decimal" aria-label="Ajouter un prix" placeholder={`Prix d'une unité (${home})`} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+        <input className="input small grow" inputMode="decimal" aria-label="Ajouter un prix" placeholder={b === 'kg' ? `Prix au kilo (${home})` : b === 'l' ? `Prix au litre (${home})` : `Prix d'une pièce (${home})`} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <button type="button" className="btn small" disabled={!text.trim()} onClick={add}>Ajouter</button>
       </div>
     </div>

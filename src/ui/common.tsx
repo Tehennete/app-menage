@@ -1,5 +1,5 @@
 import { HeadBadgeArt, useHeadBadge } from './headBadge';
-import { useEffect, useState, type ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Animal, AppState, Coat, Level, Person, PersonId } from '../engine/types';
 import { HARDNESS_NAMES } from '../engine/engine';
 import { BlinkCat, Cat, Icon, type Mood, furColor } from './sprites';
@@ -26,16 +26,71 @@ export type Modal =
 export type SettingsTab = 'moi' | 'foyer' | 'menage' | 'courses' | 'finances';
 
 /*
- * Garde de sortie : une fenêtre avec des modifications non enregistrées s'inscrit ici.
- * Le bouton « retour » du téléphone la consulte avant de fermer la fenêtre.
+ * Garde de sortie : un formulaire avec des modifications non enregistrées s'inscrit ici.
+ * Fermer une fenêtre (croix, fond, Échap, bouton « retour » du téléphone) le consulte d'abord :
+ * il demande alors s'il faut enregistrer, puis lance `proceed` (la fermeture).
  */
-let leaveGuard: (() => boolean) | null = null;
-export function setLeaveGuard(g: (() => boolean) | null, only?: () => boolean) {
-  if (g === null && only && leaveGuard !== only) return;
-  leaveGuard = g;
+type Guard = (proceed: () => void) => boolean;
+const guards: Guard[] = [];
+/** Fermer, sauf si un formulaire retient la sortie (il s'en charge alors après sa question). */
+export function requestLeave(proceed: () => void): boolean {
+  for (let i = guards.length - 1; i >= 0; i--) if (guards[i](proceed)) return true;
+  proceed();
+  return false;
 }
-/** Vrai si la fenêtre ouverte retient la sortie (elle demande alors s'il faut enregistrer). */
-export const leaveBlocked = (): boolean => !!leaveGuard && leaveGuard();
+/** Sans fermer : un formulaire retient-il la sortie ? (il pose alors sa question) */
+export const leaveBlocked = (proceed: () => void): boolean => guards.slice().reverse().some((g) => g(proceed));
+
+/**
+ * Pour un formulaire : `dirty` dit s'il y a des modifications, `save` les enregistre (sans fermer).
+ * Renvoie la question à afficher, et `release()` à appeler quand on enregistre ou quitte soi-même.
+ */
+export function useLeave(dirty: boolean, save: () => void, opts: { what?: string; canSave?: boolean } = {}) {
+  const [pending, setPending] = useState<null | (() => void)>(null);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const released = useRef(false);
+  useEffect(() => {
+    const guard: Guard = (proceed) => {
+      if (released.current || !dirtyRef.current) return false;
+      setPending(() => proceed);
+      return true;
+    };
+    guards.push(guard);
+    return () => {
+      const i = guards.indexOf(guard);
+      if (i >= 0) guards.splice(i, 1);
+    };
+  }, []);
+  const release = () => {
+    released.current = true;
+  };
+  const prompt = pending ? (
+    <LeaveAsk
+      what={opts.what ?? 'Vous avez fait des modifications sans les enregistrer.'}
+      canSave={opts.canSave ?? true}
+      onSave={() => { release(); setPending(null); save(); pending(); }}
+      onDiscard={() => { release(); setPending(null); pending(); }}
+      onStay={() => setPending(null)}
+    />
+  ) : null;
+  return { prompt, release, dirty };
+}
+
+function LeaveAsk({ what, canSave, onSave, onDiscard, onStay }: { what: string; canSave: boolean; onSave: () => void; onDiscard: () => void; onStay: () => void }) {
+  return (
+    <div className="leaveask" role="alertdialog" aria-modal="true" aria-label="Modifications non enregistrées" onClick={(e) => { e.stopPropagation(); onStay(); }}>
+      <div className="card col leaveask-box" onClick={(e) => e.stopPropagation()}>
+        <span className="px">Enregistrer les modifications ?</span>
+        <span className="sub">{what}</span>
+        {canSave ? null : <span className="note warn">Il manque encore quelque chose pour pouvoir enregistrer.</span>}
+        <button type="button" className="btn primary" disabled={!canSave} onClick={onSave}>Enregistrer</button>
+        <button type="button" className="btn" onClick={onDiscard}>Ne pas enregistrer</button>
+        <button type="button" className="linkbtn" onClick={onStay}>Continuer à modifier</button>
+      </div>
+    </div>
+  );
+}
 
 export function Bar({ pct, color, height = 12, paw = false }: { pct: number; color: string; height?: number; paw?: boolean }) {
   const w = Math.max(0, Math.min(100, pct));
@@ -221,14 +276,16 @@ export function WhoButtons({ state, onPick }: { state: AppState; onPick: (by: Pe
   );
 }
 
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, onClose: rawClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  // Un formulaire de la fenêtre peut retenir la fermeture pour proposer d'enregistrer
+  const onClose = () => requestLeave(rawClose);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !document.querySelector('.leaveask')) requestLeave(rawClose);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [rawClose]);
   return (
     <div className="overlay" onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>

@@ -1,5 +1,5 @@
 import { type HeadBadge, saveHeadBadge, useHeadBadge } from './headBadge';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { itemSortOf, setFavCount, setItemSort } from '../engine/catalog';
 import { pricesOn, setPricesOn } from '../engine/prices';
 import { CURRENCIES, setHomeCurrency } from '../engine/finance';
@@ -12,7 +12,7 @@ import {
 import { DAY_LETTERS, DAY_NAMES, diffDays, formatRelative, formatShort } from '../engine/dates';
 import { getState, isStorageOk, parseBackup, replaceState, setDeviceMe, update, useNow, useStoreInfo } from '../store';
 import {
-  AnimalAvatar, Avatar, Bar, Choice, Field, HardnessPicker, PickOrAdd, peopleOf, namesOf, LEVEL_COLOR, LEVEL_LABEL, type Modal, type SettingsTab, Sheet, setLeaveGuard, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
+  AnimalAvatar, Avatar, Bar, Choice, Field, HardnessPicker, PickOrAdd, peopleOf, namesOf, LEVEL_COLOR, LEVEL_LABEL, type Modal, type SettingsTab, Sheet, useLeave, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
 } from './common';
 import { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS, Cat, Icon } from './sprites';
 import { SOUNDS, type SoundPrefs, loadPrefs, playSound, savePrefs } from './sounds';
@@ -232,10 +232,9 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   // Modifications non enregistrées : on propose d'enregistrer avant de quitter (retour, croix, fond)
   const snapshot = JSON.stringify({ name, room, group, minutes, hardness, kind, days, everyN, everyUnit, months, date, startOn, time, assign, covers, never, after, animals });
   const initial = useRef(snapshot);
-  const dirty = snapshot !== initial.current;
-  const leave = useLeave(dirty, close);
+  const leave = useLeave(snapshot !== initial.current, () => persist(), { what: 'Vous avez modifié la tâche sans l’enregistrer.' });
 
-  const save = () => {
+  const persist = () => {
     const cycle: Cycle =
       kind === 'weekdays' ? { kind, days } : kind === 'interval' ? { kind, every: Math.max(1, every) } : kind === 'once' ? { kind, date } : { kind: 'ondemand' };
     const input: TaskInput = {
@@ -245,12 +244,16 @@ export function TaskEditor({ state, today, id, roomId, close }: {
     };
     const now = Date.now();
     update((s) => (existing ? updateTask(s, existing.id, input, now) : addTask(s, input, now)));
-    leave.go();
+  };
+  const save = () => {
+    leave.release();
+    persist();
+    close();
   };
 
   return (
-    <Sheet title={existing ? 'Modifier la tâche' : 'Nouvelle tâche'} onClose={leave.request}>
-      {leave.asking ? <LeaveAsk onSave={save} onDiscard={leave.go} onStay={leave.stay} /> : null}
+    <Sheet title={existing ? 'Modifier la tâche' : 'Nouvelle tâche'} onClose={close}>
+      {leave.prompt}
       <Field label="Nom">
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Par exemple : passer l'aspirateur" />
       </Field>
@@ -444,56 +447,12 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       <button type="button" className="btn primary" onClick={save}>Enregistrer</button>
       {existing ? (
         confirmDelete ? (
-          <button type="button" className="btn danger" onClick={() => { update((s) => deleteTask(s, existing.id)); leave.go(); }}>Confirmer la suppression</button>
+          <button type="button" className="btn danger" onClick={() => { leave.release(); update((s) => deleteTask(s, existing.id)); close(); }}>Confirmer la suppression</button>
         ) : (
           <button type="button" className="btn" onClick={() => setConfirmDelete(true)}>Supprimer la tâche</button>
         )
       ) : null}
     </Sheet>
-  );
-}
-
-/**
- * Quitter une fenêtre qui a des modifications non enregistrées : `request` demande d'abord,
- * `go` quitte pour de bon. Le bouton « retour » du téléphone passe aussi par ici.
- */
-function useLeave(dirty: boolean, close: () => void) {
-  const [asking, setAsking] = useState(false);
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
-  const leaving = useRef(false);
-  useEffect(() => {
-    const guard = () => {
-      if (leaving.current || !dirtyRef.current) return false;
-      setAsking(true);
-      return true;
-    };
-    setLeaveGuard(guard);
-    return () => setLeaveGuard(null, guard);
-  }, []);
-  return {
-    asking,
-    request: () => (dirtyRef.current && !leaving.current ? setAsking(true) : close()),
-    go: () => {
-      leaving.current = true;
-      setAsking(false);
-      close();
-    },
-    stay: () => setAsking(false),
-  };
-}
-
-function LeaveAsk({ onSave, onDiscard, onStay }: { onSave: () => void; onDiscard: () => void; onStay: () => void }) {
-  return (
-    <div className="leaveask" role="alertdialog" aria-modal="true" aria-label="Modifications non enregistrées" onClick={onStay}>
-      <div className="card col leaveask-box" onClick={(e) => e.stopPropagation()}>
-        <span className="px">Enregistrer les modifications ?</span>
-        <span className="sub">Vous avez modifié la tâche sans l'enregistrer.</span>
-        <button type="button" className="btn primary" onClick={onSave}>Enregistrer</button>
-        <button type="button" className="btn" onClick={onDiscard}>Ne pas enregistrer</button>
-        <button type="button" className="linkbtn" onClick={onStay}>Continuer à modifier</button>
-      </div>
-    </div>
   );
 }
 
@@ -506,23 +465,41 @@ export function OneOffSheet({ state, today, close }: { state: AppState; today: I
   const [hardness, setHardness] = useState(3);
   const [mode, setMode] = useState<'done' | 'chrono' | 'plan'>('done');
   const [date, setDate] = useState<ISODate>(today);
+  const me = useMe();
 
-  const done = (by: PersonId[]) => {
+  const recordDone = (by: PersonId[]) => {
     update((s) => addOneOffDone(s, { name, minutes, hardness, roomId: room }, by, today, Date.now()));
     playSound(personOf(state, by[0]).sound ?? 'grelot');
-    close();
   };
-  const plan = () => {
+  const recordPlan = () => {
     const input: TaskInput = {
       name: name.trim() || 'Tâche ponctuelle', roomId: room, group: 'Ponctuel', minutes, hardness,
       cycle: { kind: 'once', date }, time: null, assign: { kind: 'auto' }, covers: [], startOn: date,
     };
     update((s) => addTask(s, input, Date.now()));
+  };
+  const recordChrono = () => update((s) => startOneOffChrono(s, { name, roomId: room, hardness }, Date.now()));
+  // Quitter après avoir commencé à remplir : on propose d'enregistrer, selon le choix fait
+  const snap = JSON.stringify({ name, room, minutes, hardness, date });
+  const first = useRef(snap);
+  const leave = useLeave(snap !== first.current, () => (mode === 'plan' ? recordPlan() : mode === 'chrono' ? recordChrono() : recordDone([me!])), {
+    what: mode === 'plan' ? 'La tâche ponctuelle n’est pas encore ajoutée au planning.' : mode === 'chrono' ? 'Le chrono n’est pas encore lancé.' : 'La tâche ponctuelle n’est pas encore enregistrée.',
+    canSave: mode !== 'done' || !!me,
+  });
+  const done = (by: PersonId[]) => {
+    leave.release();
+    recordDone(by);
+    close();
+  };
+  const plan = () => {
+    leave.release();
+    recordPlan();
     close();
   };
 
   return (
     <Sheet title="Tâche ponctuelle" onClose={close}>
+      {leave.prompt}
       <Field label="Nom">
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Par exemple : grosse session cuisine" />
       </Field>
@@ -560,7 +537,7 @@ export function OneOffSheet({ state, today, close }: { state: AppState; today: I
             Lancez le chrono, faites la tâche, puis « Terminé » sur Aujourd'hui : la durée mesurée est enregistrée.
             {state.chronos.length ? ` ${state.chronos.length} autre${state.chronos.length > 1 ? 's' : ''} chrono${state.chronos.length > 1 ? 's' : ''} déjà en cours, ils continuent.` : ''}
           </span>
-          <button type="button" className="btn ok" onClick={() => { update((s) => startOneOffChrono(s, { name, roomId: room, hardness }, Date.now())); close(); }}>Lancer le chrono</button>
+          <button type="button" className="btn ok" onClick={() => { leave.release(); recordChrono(); close(); }}>Lancer le chrono</button>
         </>
       ) : mode === 'done' ? (
         <Field label="Faite par" hint="Les points sont crédités tout de suite, et la répartition des jours suivants en tient compte.">
@@ -1057,7 +1034,7 @@ function ShopSettings({ state }: { state: AppState }) {
         </label>
         <span className="hint">
           {pricesOn(state)
-            ? 'Tapez le prix des articles cochés dans le panier, ou ajoutez-en dans le catalogue (« Modifier »). Le prix retenu est la médiane des derniers prix : un autre magasin ou une promo ne fausse pas l’estimation de la liste.'
+            ? 'Tapez le prix payé des articles cochés dans le panier : il est ramené à la pièce (« x3 »), au kilo (« 500 g ») ou au litre (« 75 cl »). Un article acheté au poids passe tout seul au kilo ; on peut aussi le choisir dans le catalogue (« Modifier », touchez l’article). Le prix retenu est la médiane des derniers prix : un autre magasin ou une promo ne fausse pas l’estimation.'
             : 'Désactivé. En l’activant, on peut noter le prix des articles et voir une estimation de la liste et du panier.'}
         </span>
       </div>

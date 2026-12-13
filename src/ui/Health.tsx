@@ -1,7 +1,7 @@
 /*
  * Le carnet de santé d'un animal, dans sa fiche : rappels, poids, visites, traitements, sorties.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { Animal, AnimalActivity, AppState, HealthEntry, HealthKind, ISODate, PersonId } from '../engine/types';
 import {
   ACTIVITY_IDEAS, type ActivityStatus, activityStatus, addActivity, doActivity, everyText, removeActivity, updateActivity,
@@ -12,7 +12,7 @@ import { formatMoney, moneyInput, parseMoney } from '../engine/finance';
 import { diffDays, formatShort } from '../engine/dates';
 import { update } from '../store';
 import { useMe } from '../sync/manager';
-import { Field, LEVEL_COLOR, peopleOf, personOf } from './common';
+import { Field, LEVEL_COLOR, peopleOf, personOf, useLeave } from './common';
 import { TagIcon } from './sprites';
 
 export const KIND_ICON: Record<HealthKind, { icon: string; color: string }> = {
@@ -264,7 +264,15 @@ export function HealthEditor({ state, animal, today, editing, done }: { state: A
   const presets = kind === 'vaccin' ? VACCINS[animal.species].map((v) => v.name) : kind === 'soin' ? SOINS.map((s) => s.name) : kind === 'veto' ? VETO_REASONS : [];
   const label = HEALTH_KINDS.find((k) => k.id === kind)!.one;
 
+  const snap = JSON.stringify({ date, name, weightText, next, minutes, where, costText, toFinance, payer, note });
+  const first = useRef(snap);
+  const leave = useLeave(snap !== first.current, () => persist(), { what: existing ? 'Cette entrée a été modifiée sans être enregistrée.' : 'Cette entrée n’est pas encore enregistrée.', canSave: valid });
   const save = () => {
+    leave.release();
+    persist();
+    done();
+  };
+  const persist = () => {
     update((s) =>
       saveHealth(
         s,
@@ -287,11 +295,11 @@ export function HealthEditor({ state, animal, today, editing, done }: { state: A
         { expenseBy: toFinance && cost ? (existing?.expense ? s.expenses.find((x) => x.id === existing.expense)?.paidBy ?? payer : payer) : null },
       ),
     );
-    done();
   };
 
   return (
     <div className="col">
+      {leave.prompt}
       <div className="spread">
         <span className="px big">
           <TagIcon icon={KIND_ICON[kind].icon} color={KIND_ICON[kind].color} size={24} /> {existing ? `Modifier : ${label.toLowerCase()}` : label}
@@ -483,9 +491,12 @@ function NewActivity({ state, animal, done }: { state: AppState; animal: Animal;
   const have = new Set((animal.activities ?? []).map((a) => a.name.toLowerCase()));
   const ideas = ACTIVITY_IDEAS[animal.species].filter((i) => !have.has(i.name.toLowerCase()));
   const days = custom.trim() ? Math.max(1, Math.round(Number(custom))) : every;
+  const persist = () => update((s) => addActivity(s, [animal.id, ...(all ? same.map((a) => a.id) : [])], name, Number.isFinite(days as number) ? days : null));
+  const leave = useLeave(!!name.trim() || every !== null || !!custom, persist, { what: 'La nouvelle activité n’est pas encore ajoutée.', canSave: !!name.trim() });
   const save = () => {
     if (!name.trim()) return;
-    update((s) => addActivity(s, [animal.id, ...(all ? same.map((a) => a.id) : [])], name, Number.isFinite(days as number) ? days : null));
+    leave.release();
+    persist();
     setName('');
     setEvery(null);
     setCustom('');
@@ -493,6 +504,7 @@ function NewActivity({ state, animal, done }: { state: AppState; animal: Animal;
   };
   return (
     <section className="card col tight">
+      {leave.prompt}
       <h3 className="section-title">Nouvelle activité</h3>
       {ideas.length ? (
         <div className="chips" role="group" aria-label="Idées">
@@ -530,8 +542,11 @@ function ActivityEditor({ state, animal, activity, done }: { state: AppState; an
   const [confirm, setConfirm] = useState(false);
   const days = custom.trim() ? Math.max(1, Math.round(Number(custom))) : every;
   void state;
+  const persist = () => update((s) => updateActivity(s, animal.id, activity.id, { name: name.trim(), every: days }));
+  const leave = useLeave(name !== activity.name || days !== activity.every, persist, { what: 'L’activité a été modifiée sans être enregistrée.', canSave: !!name.trim() });
   return (
     <section className="card col tight">
+      {leave.prompt}
       <input className="input" aria-label="Nom de l'activité" value={name} onChange={(e) => setName(e.target.value)} />
       <div className="chips" role="group" aria-label="Rythme">
         {RHYTHMS.map(([label, d]) => (
@@ -540,7 +555,7 @@ function ActivityEditor({ state, animal, activity, done }: { state: AppState; an
       </div>
       <input className="input small" inputMode="numeric" aria-label="Tous les combien de jours" placeholder="Ou tous les … jours" value={custom} onChange={(e) => setCustom(e.target.value.replace(/\D/g, ''))} />
       <div className="grid3">
-        <button type="button" className="btn small primary" disabled={!name.trim()} onClick={() => { update((s) => updateActivity(s, animal.id, activity.id, { name: name.trim(), every: days })); done(); }}>OK</button>
+        <button type="button" className="btn small primary" disabled={!name.trim()} onClick={() => { leave.release(); persist(); done(); }}>OK</button>
         <button type="button" className="btn small" onClick={done}>Annuler</button>
         {confirm ? (
           <button type="button" className="btn small danger" onClick={() => { update((s) => removeActivity(s, animal.id, activity.id)); done(); }}>Vraiment ?</button>

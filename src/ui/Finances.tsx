@@ -12,7 +12,7 @@ import { uid } from '../engine/actions';
 import { fetchRate } from '../notify/rates';
 import { update } from '../store';
 import { useMe } from '../sync/manager';
-import { Avatar, Field, type Modal, Sheet, peopleOf, personOf, HeadCat } from './common';
+import { Avatar, Field, type Modal, Sheet, peopleOf, personOf, HeadCat, useLeave } from './common';
 import { BlinkCat, Icon, TagIcon } from './sprites';
 import { TAG_COLORS, TAG_ICON_IDS } from './tagIcons';
 import { PhotoPicker } from './Sheets';
@@ -347,7 +347,18 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
   const gap = kind === 'depense' ? splitGap({ mode, people: who, values }, amount) : 0;
   const valid = amount > 0 && (currency === home || rate > 0) && (kind === 'remboursement' ? !!to && to !== paidBy : who.length > 0 && gap === 0);
 
+  const snap = JSON.stringify({ kind, name, currency, amountText, date, tag, paidBy, to, mode, who, values, emptyCart });
+  const first = useRef(snap);
+  const leave = useLeave(snap !== first.current, () => persist(), {
+    what: existing ? 'Vous avez modifié cette ligne sans l’enregistrer.' : kind === 'depense' ? 'La dépense n’est pas encore enregistrée.' : 'Le remboursement n’est pas encore enregistré.',
+    canSave: valid,
+  });
   const save = () => {
+    leave.release();
+    persist();
+    close();
+  };
+  const persist = () => {
     update((s) => {
       const next = saveExpense(
         ensureTags(s),
@@ -362,11 +373,11 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
       );
       return cart && emptyCart ? clearBought(next) : next;
     });
-    close();
   };
 
   return (
     <Sheet title={existing ? (kind === 'depense' ? 'Modifier la dépense' : 'Modifier le remboursement') : kind === 'depense' ? 'Nouvelle dépense' : 'Nouveau remboursement'} onClose={close}>
+      {leave.prompt}
       {people.length > 1 ? (
         <div className="grid2" role="group" aria-label="Type">
           <button type="button" className={'pill tab' + (kind === 'depense' ? ' on' : '')} aria-pressed={kind === 'depense'} onClick={() => setKind('depense')}>Dépense</button>
@@ -577,8 +588,17 @@ function TagEditor({ tag, done }: { tag?: Tag; done: (createdId?: string) => voi
   const [icon, setIcon] = useState(tag?.icon ?? 'star');
   const [color, setColor] = useState(tag?.color ?? TAG_COLORS[0]);
   const [confirm, setConfirm] = useState(false);
+  const persist = () => {
+    const tid = tag?.id ?? 'tag-' + uid();
+    update((s) => saveTag(s, { id: tid, name, icon, color }));
+    return tid;
+  };
+  const snap = JSON.stringify({ name, icon, color });
+  const first = useRef(snap);
+  const leave = useLeave(snap !== first.current, () => void persist(), { what: tag ? 'L’étiquette a été modifiée sans être enregistrée.' : 'L’étiquette n’est pas encore créée.', canSave: !!name.trim() });
   return (
     <div className="card col">
+      {leave.prompt}
       <div className="addbar">
         <TagIcon icon={icon} color={color} size={36} />
         <input className="input grow" aria-label="Nom de l'étiquette" placeholder="Par exemple : Danse" value={name} onChange={(e) => setName(e.target.value)} />
@@ -599,7 +619,7 @@ function TagEditor({ tag, done }: { tag?: Tag; done: (createdId?: string) => voi
         ))}
       </div>
       <div className="grid2">
-        <button type="button" className="btn small primary" disabled={!name.trim()} onClick={() => { const tid = tag?.id ?? 'tag-' + uid(); update((s) => saveTag(s, { id: tid, name, icon, color })); done(tag ? undefined : tid); }}>{tag ? 'Enregistrer' : 'Créer'}</button>
+        <button type="button" className="btn small primary" disabled={!name.trim()} onClick={() => { leave.release(); const tid = persist(); done(tag ? undefined : tid); }}>{tag ? 'Enregistrer' : 'Créer'}</button>
         <button type="button" className="btn small" onClick={() => done()}>Annuler</button>
       </div>
       {tag ? (

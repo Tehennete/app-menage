@@ -614,3 +614,8 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .leaveask { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(15, 13, 26, 0.7); }
 .leaveask-box { width: 100%; max-width: 360px; gap: 10px; border-color: var(--accent); }
 .settingstabs { margin-bottom: 4px; }
+
+.unitprice { font-size: 12px; }
+.unitprice.warn { color: var(--todo); }
+.amountinput { width: 74px; flex: none; }
+.amountinput.bad { border-color: var(--urgent); }
