@@ -16,12 +16,26 @@ export type Modal =
   | { kind: 'task'; id: string }
   | { kind: 'edit'; id: string | null; roomId?: string | null }
   | { kind: 'oneoff' }
-  | { kind: 'settings' }
+  | { kind: 'settings'; tab?: SettingsTab }
   | { kind: 'newHome' }
   | { kind: 'animal'; id: string | null }
   | { kind: 'expense'; id: string | null; type: 'depense' | 'remboursement'; fromCart?: boolean }
-  | { kind: 'tags' }
-  | { kind: 'tricount' };
+  | { kind: 'tags'; fromSettings?: boolean }
+  | { kind: 'tricount'; fromSettings?: boolean };
+
+export type SettingsTab = 'moi' | 'foyer' | 'menage' | 'courses' | 'finances';
+
+/*
+ * Garde de sortie : une fenêtre avec des modifications non enregistrées s'inscrit ici.
+ * Le bouton « retour » du téléphone la consulte avant de fermer la fenêtre.
+ */
+let leaveGuard: (() => boolean) | null = null;
+export function setLeaveGuard(g: (() => boolean) | null, only?: () => boolean) {
+  if (g === null && only && leaveGuard !== only) return;
+  leaveGuard = g;
+}
+/** Vrai si la fenêtre ouverte retient la sortie (elle demande alors s'il faut enregistrer). */
+export const leaveBlocked = (): boolean => !!leaveGuard && leaveGuard();
 
 export function Bar({ pct, color, height = 12, paw = false }: { pct: number; color: string; height?: number; paw?: boolean }) {
   const w = Math.max(0, Math.min(100, pct));
@@ -58,11 +72,11 @@ export function Avatar({ person, size = 24, mood, label }: { person: Person; siz
  * Le chat en haut à droite de chaque page : un bouton vers les réglages, accessible partout.
  * Si le foyer a des animaux, c'est l'un d'eux (un différent selon la page).
  */
-export function HeadCat({ state, fur = 'gris', open, index = 0 }: { state?: AppState; fur?: Coat; open: (m: Modal) => void; index?: number }) {
+export function HeadCat({ state, fur = 'gris', open, index = 0, tab }: { state?: AppState; fur?: Coat; open: (m: Modal) => void; index?: number; tab?: SettingsTab }) {
   const pet = state?.animals.length ? state.animals[index % state.animals.length] : null;
   const badge = useHeadBadge();
   return (
-    <button type="button" className={'headcat ' + badge} aria-label="Réglages" title="Réglages" onClick={() => open({ kind: 'settings' })}>
+    <button type="button" className={'headcat ' + badge} aria-label="Réglages" title="Réglages" onClick={() => open({ kind: 'settings', tab })}>
       <span className="headcat-art">
         {pet ? <AnimalAvatar animal={pet} size={40} blink /> : <BlinkCat fur={fur} mood="ok" size={40} />}
         <HeadBadgeArt badge={badge} size={40} />

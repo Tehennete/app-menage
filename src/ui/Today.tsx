@@ -169,7 +169,7 @@ export function Today({ state, today, idx, open }: Props) {
           <span className="sub">{formatLong(today)} · {state.home.name}</span>
           <h1>Aujourd'hui</h1>
         </div>
-        <HeadCat state={state} fur="gris" open={open} index={0} />
+        <HeadCat state={state} fur="gris" open={open} index={0} tab="menage" />
       </header>
 
       <section className="card sumgrid">

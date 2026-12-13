@@ -4,7 +4,7 @@ import { ensureWeek, pruneSwaps } from './engine/actions';
 import { LOCAL, setDeviceMe, setScope, update, useAppState, useStoreInfo, useToday } from './store';
 import { publishHousehold, signOut, useMe, useSyncStatus } from './sync/manager';
 import { supabase } from './sync/client';
-import { type Modal } from './ui/common';
+import { type Modal, leaveBlocked } from './ui/common';
 import { Cat, Icon, type IconName } from './ui/sprites';
 import { Today } from './ui/Today';
 import { Rooms } from './ui/Rooms';
@@ -70,6 +70,11 @@ function useNav() {
     let timer: number | undefined;
     const onPop = (e: PopStateEvent) => {
       const st = e.state as { nav?: Nav; guard?: boolean } | null;
+      // Une fenêtre avec des modifications non enregistrées : on reste, elle demande quoi faire
+      if (navRef.current.modal && !st?.nav?.modal && leaveBlocked()) {
+        history.pushState({ nav: navRef.current }, '');
+        return;
+      }
       setNav(st?.nav ?? ROOT);
       if (st?.guard) {
         setExitHint(true);
@@ -288,10 +293,10 @@ export function App() {
       {modal?.kind === 'edit' ? <TaskEditor key={modal.id ?? 'new'} state={state} today={today} id={modal.id} roomId={modal.roomId} close={close} /> : null}
       {modal?.kind === 'oneoff' ? <OneOffSheet state={state} today={today} close={close} /> : null}
       {modal?.kind === 'expense' ? <ExpenseSheet key={modal.id ?? 'new-' + modal.type + (modal.fromCart ? '-panier' : '')} state={state} today={today} id={modal.id} type={modal.type} fromCart={modal.fromCart} open={setModal} close={close} /> : null}
-      {modal?.kind === 'tags' ? <TagSheet state={state} close={close} /> : null}
+      {modal?.kind === 'tags' ? <TagSheet state={state} close={modal.fromSettings ? () => setModal({ kind: 'settings', tab: 'finances' }) : close} /> : null}
       {modal?.kind === 'tricount' ? <TricountSheet state={state} close={close} /> : null}
       {modal?.kind === 'animal' ? <AnimalSheet key={modal.id ?? 'new'} state={state} today={today} idx={idx} id={modal.id} open={setModal} close={close} /> : null}
-      {modal?.kind === 'settings' ? <SettingsSheet state={state} today={today} open={setModal} close={close} /> : null}
+      {modal?.kind === 'settings' ? <SettingsSheet key={modal.tab ?? 'moi'} state={state} today={today} tab={modal.tab} open={setModal} close={close} /> : null}
     </div>
   );
 }

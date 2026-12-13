@@ -56,7 +56,7 @@ export function Together({ state, today, open }: { state: AppState; today: ISODa
           <span className="sub">{state.home.name}</span>
           <h1>Le foyer</h1>
         </div>
-        <HeadCat state={state} fur="calico" open={open} index={0} />
+        <HeadCat state={state} fur="calico" open={open} index={0} tab="foyer" />
       </header>
       {parts.length > 1 ? (
       <div className={parts.length === 3 ? 'grid3' : 'grid2'} role="tablist" aria-label="Rubriques">

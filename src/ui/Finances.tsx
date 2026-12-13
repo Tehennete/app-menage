@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Expense, ISODate, PersonId, SplitMode, Tag } from '../engine/types';
 import {
   CURRENCIES, TAGS_VERSION, fastFoodCandidates, moveToFastFood, upgradeTags, balances, pairDebts, personTotals, decimalsOf, deleteExpense, deleteTag, ensureTags, evenValues, formatMoney, homeAmount, moneyInput, monthByTag,
-  myShare, parseMoney, recordTransfer, redistribute, saveExpense, saveTag, setHomeCurrency, settle, splitGap,
+  myShare, parseMoney, recordTransfer, redistribute, saveExpense, saveTag, settle, splitGap,
 } from '../engine/finance';
 import { formatShort } from '../engine/dates';
 import { cartSummary, clearBought, inCart } from '../engine/together';
@@ -53,7 +53,7 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
           <span className="sub">{state.home.name}</span>
           <h1>Finances</h1>
         </div>
-        <HeadCat state={state} fur="noir" open={open} index={4} />
+        <HeadCat state={state} fur="noir" open={open} index={4} tab="finances" />
       </header>
 
       {!solo ? (
@@ -142,16 +142,6 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
         </div>
       )}
 
-      <section className="card col">
-        <h2 className="light">Réglages</h2>
-        <Field label="Devise du foyer" hint="Les comptes sont faits dans cette devise. Une dépense dans une autre devise est convertie au taux du jour.">
-          <select className="input" aria-label="Devise du foyer" value={home} onChange={(e) => update((s) => setHomeCurrency(s, e.target.value))}>
-            {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}
-          </select>
-        </Field>
-        <button type="button" className="btn small" onClick={() => open({ kind: 'tags' })}>Gérer les étiquettes</button>
-        <button type="button" className="btn small" onClick={() => open({ kind: 'tricount' })}>Importer un Tricount</button>
-      </section>
       </>
       )}
     </div>

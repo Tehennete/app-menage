@@ -1,5 +1,8 @@
 import { type HeadBadge, saveHeadBadge, useHeadBadge } from './headBadge';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { itemSortOf, setFavCount, setItemSort } from '../engine/catalog';
+import { pricesOn, setPricesOn } from '../engine/prices';
+import { CURRENCIES, setHomeCurrency } from '../engine/finance';
 import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task } from '../engine/types';
 import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, cycleLabel, dayPlan, everyWords, gauge, isAbsent, lastEntry, monthsLabel, neverOf, swapFor, weight } from '../engine/engine';
 import {
@@ -9,7 +12,7 @@ import {
 import { DAY_LETTERS, DAY_NAMES, diffDays, formatRelative, formatShort } from '../engine/dates';
 import { getState, isStorageOk, parseBackup, replaceState, setDeviceMe, update, useNow, useStoreInfo } from '../store';
 import {
-  AnimalAvatar, Avatar, Bar, Choice, Field, HardnessPicker, PickOrAdd, peopleOf, namesOf, LEVEL_COLOR, LEVEL_LABEL, type Modal, Sheet, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
+  AnimalAvatar, Avatar, Bar, Choice, Field, HardnessPicker, PickOrAdd, peopleOf, namesOf, LEVEL_COLOR, LEVEL_LABEL, type Modal, type SettingsTab, Sheet, setLeaveGuard, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
 } from './common';
 import { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS, Cat, Icon } from './sprites';
 import { SOUNDS, type SoundPrefs, loadPrefs, playSound, savePrefs } from './sounds';
@@ -226,6 +229,12 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const toggleDay = (d: number) => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort((a, b) => a - b));
   const toggleCover = (tid: string) => setCovers(covers.includes(tid) ? covers.filter((x) => x !== tid) : [...covers, tid]);
 
+  // Modifications non enregistrées : on propose d'enregistrer avant de quitter (retour, croix, fond)
+  const snapshot = JSON.stringify({ name, room, group, minutes, hardness, kind, days, everyN, everyUnit, months, date, startOn, time, assign, covers, never, after, animals });
+  const initial = useRef(snapshot);
+  const dirty = snapshot !== initial.current;
+  const leave = useLeave(dirty, close);
+
   const save = () => {
     const cycle: Cycle =
       kind === 'weekdays' ? { kind, days } : kind === 'interval' ? { kind, every: Math.max(1, every) } : kind === 'once' ? { kind, date } : { kind: 'ondemand' };
@@ -236,11 +245,12 @@ export function TaskEditor({ state, today, id, roomId, close }: {
     };
     const now = Date.now();
     update((s) => (existing ? updateTask(s, existing.id, input, now) : addTask(s, input, now)));
-    close();
+    leave.go();
   };
 
   return (
-    <Sheet title={existing ? 'Modifier la tâche' : 'Nouvelle tâche'} onClose={close}>
+    <Sheet title={existing ? 'Modifier la tâche' : 'Nouvelle tâche'} onClose={leave.request}>
+      {leave.asking ? <LeaveAsk onSave={save} onDiscard={leave.go} onStay={leave.stay} /> : null}
       <Field label="Nom">
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Par exemple : passer l'aspirateur" />
       </Field>
@@ -434,12 +444,56 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       <button type="button" className="btn primary" onClick={save}>Enregistrer</button>
       {existing ? (
         confirmDelete ? (
-          <button type="button" className="btn danger" onClick={() => { update((s) => deleteTask(s, existing.id)); close(); }}>Confirmer la suppression</button>
+          <button type="button" className="btn danger" onClick={() => { update((s) => deleteTask(s, existing.id)); leave.go(); }}>Confirmer la suppression</button>
         ) : (
           <button type="button" className="btn" onClick={() => setConfirmDelete(true)}>Supprimer la tâche</button>
         )
       ) : null}
     </Sheet>
+  );
+}
+
+/**
+ * Quitter une fenêtre qui a des modifications non enregistrées : `request` demande d'abord,
+ * `go` quitte pour de bon. Le bouton « retour » du téléphone passe aussi par ici.
+ */
+function useLeave(dirty: boolean, close: () => void) {
+  const [asking, setAsking] = useState(false);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const leaving = useRef(false);
+  useEffect(() => {
+    const guard = () => {
+      if (leaving.current || !dirtyRef.current) return false;
+      setAsking(true);
+      return true;
+    };
+    setLeaveGuard(guard);
+    return () => setLeaveGuard(null, guard);
+  }, []);
+  return {
+    asking,
+    request: () => (dirtyRef.current && !leaving.current ? setAsking(true) : close()),
+    go: () => {
+      leaving.current = true;
+      setAsking(false);
+      close();
+    },
+    stay: () => setAsking(false),
+  };
+}
+
+function LeaveAsk({ onSave, onDiscard, onStay }: { onSave: () => void; onDiscard: () => void; onStay: () => void }) {
+  return (
+    <div className="leaveask" role="alertdialog" aria-modal="true" aria-label="Modifications non enregistrées" onClick={onStay}>
+      <div className="card col leaveask-box" onClick={(e) => e.stopPropagation()}>
+        <span className="px">Enregistrer les modifications ?</span>
+        <span className="sub">Vous avez modifié la tâche sans l'enregistrer.</span>
+        <button type="button" className="btn primary" onClick={onSave}>Enregistrer</button>
+        <button type="button" className="btn" onClick={onDiscard}>Ne pas enregistrer</button>
+        <button type="button" className="linkbtn" onClick={onStay}>Continuer à modifier</button>
+      </div>
+    </div>
   );
 }
 
@@ -704,16 +758,32 @@ function RulesPanel({ state }: { state: AppState }) {
 /* ---------- Réglages ---------- */
 
 /** Carte d'une personne : son prénom, son chat ou sa photo, son son. */
-function PersonCard({ p, editable, removable }: { p: Person; editable: boolean; removable: boolean }) {
+function PersonCard({ p, editable, removable, nameEditable = editable }: { p: Person; editable: boolean; removable: boolean; nameEditable?: boolean }) {
   const [confirm, setConfirm] = useState(false);
+  const removeRow = removable ? (
+    confirm ? (
+      <div className="confirm-row">
+        <span className="sub grow">{p.name} quitte le foyer ? Son historique reste.</span>
+        <button type="button" className="btn small danger" onClick={() => update((s) => removePerson(s, p.id, Date.now()))}>Confirmer</button>
+        <button type="button" className="btn small" onClick={() => setConfirm(false)}>Annuler</button>
+      </div>
+    ) : (
+      <button type="button" className="linkbtn" onClick={() => setConfirm(true)}>Retirer {p.name} du foyer</button>
+    )
+  ) : null;
   if (!editable) {
     return (
       <div className="card col">
         <div className="personrow">
           <Avatar person={p} size={48} label={'Avatar de ' + p.name} />
-          <span className="px">{p.name}</span>
+          {nameEditable ? (
+            <input className="input" aria-label={'Prénom de ' + p.name} value={p.name} onChange={(e) => update((s) => setPerson(s, p.id, { name: e.target.value }))} />
+          ) : (
+            <span className="px">{p.name}</span>
+          )}
         </div>
-        <span className="readonly-note">Son prénom, son chat et son son se changent depuis son propre compte.</span>
+        <span className="readonly-note">Son chat, sa photo et son son se règlent depuis son appareil, dans Réglages › Moi.</span>
+        {removeRow}
       </div>
     );
   }
@@ -755,22 +825,13 @@ function PersonCard({ p, editable, removable }: { p: Person; editable: boolean; 
           );
         })}
       </div>
-      {removable ? (
-        confirm ? (
-          <div className="confirm-row">
-            <span className="sub grow">{p.name} quitte le foyer ? Son historique reste.</span>
-            <button type="button" className="btn small danger" onClick={() => update((s) => removePerson(s, p.id, Date.now()))}>Confirmer</button>
-            <button type="button" className="btn small" onClick={() => setConfirm(false)}>Annuler</button>
-          </div>
-        ) : (
-          <button type="button" className="linkbtn" onClick={() => setConfirm(true)}>Retirer {p.name} du foyer</button>
-        )
-      ) : null}
+      {removeRow}
     </div>
   );
 }
 
-export function SettingsSheet({ state, today, open, close }: { state: AppState; today: ISODate; open: (m: Modal) => void; close: () => void }) {
+export function SettingsSheet({ state, today, tab: initialTab, open, close }: { state: AppState; today: ISODate; tab?: SettingsTab; open: (m: Modal) => void; close: () => void }) {
+  const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'moi');
   const st = useSyncStatus();
   const me = useMe();
   const { scope } = useStoreInfo();
@@ -830,105 +891,197 @@ export function SettingsSheet({ state, today, open, close }: { state: AppState; 
     setMessage(kind === 'seed' ? "L'exemple de départ est rechargé." : 'Tâches et historique effacés.');
   };
 
+  // Son apparence, on ne la change que pour soi (sur un appareil partagé sans « moi », pour tout le monde)
+  const canStyle = (p: Person) => (me ? p.id === me : !online);
+  const mine = me ? people.filter((p) => p.id === me) : [];
+  const others = people.filter((p) => !mine.includes(p));
+  const tabs: { id: SettingsTab; label: string }[] = [
+    { id: 'moi', label: 'Moi' },
+    { id: 'foyer', label: 'Foyer' },
+    { id: 'menage', label: 'Ménage' },
+    { id: 'courses', label: 'Courses' },
+    { id: 'finances', label: 'Finances' },
+  ];
+
   return (
     <Sheet title="Réglages" onClose={close}>
       {!isStorageOk() ? <p className="note warn">Ce navigateur ne permet pas d'enregistrer les données : elles seront perdues à la fermeture.</p> : null}
-
-      <h3>Compte et foyers</h3>
-      <HouseholdsPanel state={state} onNewHome={() => open({ kind: 'newHome' })} />
-
-      <h3>Le foyer</h3>
-      <div className="card col">
-        <Field label="Nom">
-          <input className="input" aria-label="Nom du foyer" value={state.home.name} onChange={(e) => update((s) => setHome(s, { name: e.target.value }))} />
-        </Field>
-        <Choice<HomeKind>
-          label="Type de foyer"
-          value={state.home.kind}
-          onChange={(kind) => update((s) => setHome(s, { kind }))}
-          options={HOME_KINDS.map((k) => ({ value: k.id, label: k.label }))}
-        />
+      <div className="grid5 settingstabs" role="tablist" aria-label="Rubriques des réglages">
+        {tabs.map((t) => (
+          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={'pill tab small' + (tab === t.id ? ' on' : '')} onClick={() => setTab(t.id)}>{t.label}</button>
+        ))}
       </div>
 
-      <h3>{people.length === 1 ? 'Vous' : 'Les personnes'}</h3>
-      {!online && people.length > 1 ? (
-        <Field label="Qui utilise cet appareil ?" hint="Ses tâches cochées seront à son nom, et c'est lui qui dit merci.">
-          <select className="input" aria-label="Qui utilise cet appareil" value={me ?? ''} onChange={(e) => setDeviceMe(e.target.value || null, scope)}>
-            <option value="">Personne en particulier</option>
-            {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </Field>
+      {tab === 'moi' ? (
+        <>
+          {!online && people.length > 1 ? (
+            <Field label="Qui utilise cet appareil ?" hint="Ses tâches cochées seront à son nom, c'est lui qui dit merci, et il règle ici son chat et son son.">
+              <select className="input" aria-label="Qui utilise cet appareil" value={me ?? ''} onChange={(e) => setDeviceMe(e.target.value || null, scope)}>
+                <option value="">Personne en particulier</option>
+                {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </Field>
+          ) : null}
+          {mine.map((p) => <PersonCard key={p.id} p={p} editable removable={false} />)}
+          {!mine.length && !online && people.length > 1 ? <span className="hint">Choisissez qui vous êtes pour régler votre chat. Sans choix, l'apparence de chacun reste réglable sur cet appareil, dans Foyer.</span> : null}
+          <h3>Cet appareil</h3>
+          <SoundPrefsPanel />
+          <HeadBadgePanel />
+          <h3>Rappels sur cet appareil</h3>
+          <RemindersPanel />
+        </>
       ) : null}
-      {people.map((p) => {
-        const hasAccount = claimed.includes(p.id);
-        const editable = !online || p.id === me || !hasAccount;
-        return (
-          <PersonCard key={p.id} p={p} editable={editable} removable={people.length > 1 && !hasAccount && p.id !== me} />
-        );
-      })}
-      <form className="roomedit" onSubmit={(e) => { e.preventDefault(); update((s) => addPerson(s, newPerson, uid(), today)); setNewPerson(''); }}>
-        <input className="input" aria-label="Nouvelle personne" placeholder="Ajouter une personne" value={newPerson} onChange={(e) => setNewPerson(e.target.value)} />
-        <button type="submit" className="sq" aria-label="Ajouter la personne">+</button>
-      </form>
-      {online ? <span className="hint">Une personne ajoutée ici peut ensuite rejoindre le foyer avec le code, ou rester sans compte.</span> : null}
-      <SoundPrefsPanel />
-      <HeadBadgePanel />
 
-      <h3>Rappels sur cet appareil</h3>
-      <RemindersPanel />
+      {tab === 'foyer' ? (
+        <>
+          <h3>Compte et foyers</h3>
+          <HouseholdsPanel state={state} onNewHome={() => open({ kind: 'newHome' })} />
 
-      <h3>Animaux</h3>
-      <span className="hint">Les animaux ont maintenant leur place dans l'onglet Foyer : fiche, activités, santé, sorties.</span>
-
-      <h3>Règles de répartition</h3>
-      <RulesPanel state={state} />
-
-      <h3>Groupes</h3>
-      <GroupsPanel state={state} />
-
-      <h3>Pièces</h3>
-      <div className="col">
-        {state.rooms.map((r) => {
-          const used = state.tasks.some((t) => t.roomId === r.id);
-          return (
-            <div className="roomedit" key={r.id}>
-              <input className="input" aria-label="Nom de la pièce" value={r.name} onChange={(e) => update((s) => renameRoom(s, r.id, e.target.value))} />
-              <button type="button" className="sq" disabled={used} aria-label={'Supprimer ' + r.name} title={used ? 'Cette pièce a encore des tâches' : 'Supprimer'} onClick={() => update((s) => deleteRoom(s, r.id))}>
-                <Icon name="close" size={14} />
-              </button>
-            </div>
-          );
-        })}
-        <div className="roomedit">
-          <input className="input" aria-label="Nouvelle pièce" placeholder="Nouvelle pièce" value={newRoom} onChange={(e) => setNewRoom(e.target.value)} />
-          <button type="button" className="sq" aria-label="Ajouter la pièce" onClick={() => { update((s) => addRoom(s, newRoom)); setNewRoom(''); }}>+</button>
-        </div>
-        <span className="hint">Une pièce se supprime une fois qu'elle n'a plus de tâche.</span>
-      </div>
-
-      <h3>Sauvegarde</h3>
-      <div className="grid2">
-        <button type="button" className="btn" onClick={exportData}>Exporter</button>
-        <button type="button" className="btn" onClick={() => fileRef.current?.click()}>Importer</button>
-      </div>
-      <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => { void importData(e.target.files?.[0]); e.target.value = ''; }} />
-      {confirm === '' ? (
-        <div className="grid2">
-          <button type="button" className="btn" onClick={() => setConfirm('seed')}>Recharger l'exemple</button>
-          <button type="button" className="btn" onClick={() => setConfirm('empty')}>Tout effacer</button>
-        </div>
-      ) : (
-        <div className="col">
-          <span className="sub">
-            {confirm === 'seed' ? "Remplacer les tâches et l'historique par l'exemple de départ ?" : "Effacer toutes les tâches et tout l'historique ?"} Les personnes sont conservées.
-          </span>
-          <div className="grid2">
-            <button type="button" className="btn danger" onClick={() => reset(confirm)}>Confirmer</button>
-            <button type="button" className="btn" onClick={() => setConfirm('')}>Annuler</button>
+          <h3>Le foyer</h3>
+          <div className="card col">
+            <Field label="Nom">
+              <input className="input" aria-label="Nom du foyer" value={state.home.name} onChange={(e) => update((s) => setHome(s, { name: e.target.value }))} />
+            </Field>
+            <Choice<HomeKind>
+              label="Type de foyer"
+              value={state.home.kind}
+              onChange={(kind) => update((s) => setHome(s, { kind }))}
+              options={HOME_KINDS.map((k) => ({ value: k.id, label: k.label }))}
+            />
           </div>
+
+          <h3>{people.length === 1 ? 'Vous' : 'Les personnes'}</h3>
+          {mine.length ? <span className="hint">Votre chat et votre son se règlent dans l'onglet Moi. Chacun règle les siens depuis son appareil.</span> : null}
+          {others.map((p) => {
+            const hasAccount = claimed.includes(p.id);
+            return (
+              <PersonCard
+                key={p.id}
+                p={p}
+                editable={canStyle(p)}
+                nameEditable={!hasAccount}
+                removable={people.length > 1 && !hasAccount && p.id !== me}
+              />
+            );
+          })}
+          <form className="roomedit" onSubmit={(e) => { e.preventDefault(); update((s) => addPerson(s, newPerson, uid(), today)); setNewPerson(''); }}>
+            <input className="input" aria-label="Nouvelle personne" placeholder="Ajouter une personne" value={newPerson} onChange={(e) => setNewPerson(e.target.value)} />
+            <button type="submit" className="sq" aria-label="Ajouter la personne">+</button>
+          </form>
+          {online ? <span className="hint">Une personne ajoutée ici peut ensuite rejoindre le foyer avec le code, ou rester sans compte.</span> : null}
+
+          <h3>Sauvegarde</h3>
+          <div className="grid2">
+            <button type="button" className="btn" onClick={exportData}>Exporter</button>
+            <button type="button" className="btn" onClick={() => fileRef.current?.click()}>Importer</button>
+          </div>
+          <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => { void importData(e.target.files?.[0]); e.target.value = ''; }} />
+          {confirm === '' ? (
+            <div className="grid2">
+              <button type="button" className="btn" onClick={() => setConfirm('seed')}>Recharger l'exemple</button>
+              <button type="button" className="btn" onClick={() => setConfirm('empty')}>Tout effacer</button>
+            </div>
+          ) : (
+            <div className="col">
+              <span className="sub">
+                {confirm === 'seed' ? "Remplacer les tâches et l'historique par l'exemple de départ ?" : "Effacer toutes les tâches et tout l'historique ?"} Les personnes sont conservées.
+              </span>
+              <div className="grid2">
+                <button type="button" className="btn danger" onClick={() => reset(confirm)}>Confirmer</button>
+                <button type="button" className="btn" onClick={() => setConfirm('')}>Annuler</button>
+              </div>
+            </div>
+          )}
+          {message ? <p className="note" role="status">{message}</p> : null}
+        </>
+      ) : null}
+
+      {tab === 'menage' ? (
+        <>
+          <h3>Règles de répartition</h3>
+          <RulesPanel state={state} />
+
+          <h3>Groupes</h3>
+          <GroupsPanel state={state} />
+
+          <h3>Pièces</h3>
+          <div className="col">
+            {state.rooms.map((r) => {
+              const used = state.tasks.some((t) => t.roomId === r.id);
+              return (
+                <div className="roomedit" key={r.id}>
+                  <input className="input" aria-label="Nom de la pièce" value={r.name} onChange={(e) => update((s) => renameRoom(s, r.id, e.target.value))} />
+                  <button type="button" className="sq" disabled={used} aria-label={'Supprimer ' + r.name} title={used ? 'Cette pièce a encore des tâches' : 'Supprimer'} onClick={() => update((s) => deleteRoom(s, r.id))}>
+                    <Icon name="close" size={14} />
+                  </button>
+                </div>
+              );
+            })}
+            <div className="roomedit">
+              <input className="input" aria-label="Nouvelle pièce" placeholder="Nouvelle pièce" value={newRoom} onChange={(e) => setNewRoom(e.target.value)} />
+              <button type="button" className="sq" aria-label="Ajouter la pièce" onClick={() => { update((s) => addRoom(s, newRoom)); setNewRoom(''); }}>+</button>
+            </div>
+            <span className="hint">Une pièce se supprime une fois qu'elle n'a plus de tâche.</span>
+          </div>
+        </>
+      ) : null}
+
+      {tab === 'courses' ? <ShopSettings state={state} /> : null}
+
+      {tab === 'finances' ? (
+        <div className="card col">
+          <Field label="Devise du foyer" hint="Les comptes sont faits dans cette devise. Une dépense dans une autre devise est convertie au taux du jour.">
+            <select className="input" aria-label="Devise du foyer" value={state.finance.currency} onChange={(e) => update((s) => setHomeCurrency(s, e.target.value))}>
+              {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}
+            </select>
+          </Field>
+          <button type="button" className="btn small" onClick={() => open({ kind: 'tags', fromSettings: true })}>Gérer les étiquettes</button>
+          <button type="button" className="btn small" onClick={() => open({ kind: 'tricount', fromSettings: true })}>Importer un Tricount</button>
         </div>
-      )}
-      {message ? <p className="note" role="status">{message}</p> : null}
+      ) : null}
     </Sheet>
+  );
+}
+
+const FAV_COUNTS = [5, 10, 20, 30];
+
+/** Les options des courses : prix, ordre des articles, favoris. */
+function ShopSettings({ state }: { state: AppState }) {
+  const custom = itemSortOf(state) === 'custom';
+  return (
+    <>
+      <div className="card col tight">
+        <label className="checkline">
+          <input type="checkbox" checked={pricesOn(state)} onChange={(e) => update((s) => setPricesOn(s, e.target.checked))} />
+          <span className="grow">Noter les prix des articles</span>
+        </label>
+        <span className="hint">
+          {pricesOn(state)
+            ? 'Tapez le prix des articles cochés dans le panier, ou ajoutez-en dans le catalogue (« Modifier »). Le prix retenu est la médiane des derniers prix : un autre magasin ou une promo ne fausse pas l’estimation de la liste.'
+            : 'Désactivé. En l’activant, on peut noter le prix des articles et voir une estimation de la liste et du panier.'}
+        </span>
+      </div>
+      <div className="card col tight">
+        <Choice<'alpha' | 'custom'>
+          label="Ordre des articles dans les rayons"
+          value={itemSortOf(state)}
+          onChange={(v) => update((s) => setItemSort(s, v))}
+          options={[{ value: 'alpha', label: 'Alphabétique' }, { value: 'custom', label: 'Personnalisé' }]}
+        />
+        <span className="hint">
+          {custom
+            ? 'Dans le catalogue, « Modifier » : les flèches ◀ ▶ de chaque article le déplacent dans son rayon. La liste de courses suit le même ordre.'
+            : 'Les articles sont rangés de A à Z. Passez en « Personnalisé » pour choisir leur ordre.'}
+        </span>
+      </div>
+      <div className="card col tight">
+        <span className="field-label">Nombre de favoris dans le catalogue</span>
+        <div className="favcount" role="group" aria-label="Nombre de favoris">
+          {FAV_COUNTS.map((n) => (
+            <button key={n} type="button" className={'chip' + (state.shopPrefs.favCount === n ? ' on' : '')} aria-pressed={state.shopPrefs.favCount === n} onClick={() => update((s) => setFavCount(s, n))}>{n}</button>
+          ))}
+        </div>
+      </div>
+    </>
   );
 }

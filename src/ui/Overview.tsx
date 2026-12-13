@@ -40,7 +40,7 @@ export function Overview({ state, today, usLabel, open }: { state: AppState; tod
           <span className="sub">{state.home.name}</span>
           <h1>Bilan</h1>
         </div>
-        <HeadCat state={state} fur="blanc" open={open} index={5} />
+        <HeadCat state={state} fur="blanc" open={open} index={5} tab="moi" />
       </header>
       <div className="grid5" role="tablist" aria-label="Rubriques du bilan">
         {parts.map((p) => (

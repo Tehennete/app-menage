@@ -2,21 +2,20 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, CatItem, CatSection, PersonId, ShopItem } from '../engine/types';
 import {
   OTHER_SECTION, addCatalogItem, guessSection, addFromCatalog, addSection, addTyped, deleteCatalogItem, deleteSection, ensureCatalog, favorites,
-  isOnList, itemSortOf, moveCatItem, moveSection, setItemSort, sortCatItems, normName, removeFromList, renameSection, setFavCount, suggest, updateCatalogItem,
+  isOnList, itemSortOf, moveCatItem, moveSection, sortCatItems, normName, removeFromList, renameSection, suggest, updateCatalogItem,
 } from '../engine/catalog';
 import { clearBought, inCart, lastCheckout, removeShopItem, toggleBought, updateShopItem } from '../engine/together';
 import { formatMoney, homeAmount, moneyInput, parseMoney } from '../engine/finance';
-import { addCatPrice, estimate, linePrice, pricesOn, removeCatPrice, setLinePrice, setPricesOn, usualPrice } from '../engine/prices';
+import { addCatPrice, estimate, linePrice, pricesOn, removeCatPrice, setLinePrice, usualPrice } from '../engine/prices';
 import { formatShort } from '../engine/dates';
 import { update } from '../store';
 import { uid } from '../engine/actions';
 import { useMe } from '../sync/manager';
-import { Avatar, Choice, HeadCat, type Modal, peopleOf, personOf } from './common';
+import { Avatar, HeadCat, type Modal, peopleOf, personOf } from './common';
 import { BlinkCat, Icon } from './sprites';
 import { playSound } from './sounds';
 
 type Part = 'liste' | 'catalogue';
-const FAV_COUNTS = [5, 10, 20, 30];
 
 const tops = (state: AppState) => state.catSections.filter((s) => s.parent === null).sort((a, b) => a.order - b.order);
 const subsOf = (state: AppState, id: string) => state.catSections.filter((s) => s.parent === id).sort((a, b) => a.order - b.order);
@@ -37,7 +36,7 @@ export function Courses({ state, open: openModal }: { state: AppState; open: (m:
           <span className="sub">{open ? `${open} article${open > 1 ? 's' : ''} à acheter` : 'Rien à acheter'}</span>
           <h1>Courses</h1>
         </div>
-        <HeadCat state={state} fur="roux" open={openModal} index={3} />
+        <HeadCat state={state} fur="roux" open={openModal} index={3} tab="courses" />
       </header>
       <div className="grid2" role="tablist" aria-label="Courses">
         <button type="button" role="tab" className={'pill tab' + (part === 'liste' ? ' on' : '')} aria-selected={part === 'liste'} onClick={() => setPart('liste')}>La liste</button>
@@ -262,50 +261,17 @@ function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
         <input className="input grow" type="search" aria-label="Chercher dans le catalogue" placeholder="Chercher un article" value={q} onChange={(e) => setQ(e.target.value)} />
         <button type="button" className={'btn small' + (edit ? ' primary' : '')} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? 'Terminé' : 'Modifier'}</button>
       </div>
-      {edit && !query ? (
-        <section className="card col tight">
-          <Choice<'alpha' | 'custom'>
-            label="Ordre des articles dans les rayons"
-            value={itemSortOf(state)}
-            onChange={(v) => update((s) => setItemSort(s, v))}
-            options={[{ value: 'alpha', label: 'Alphabétique' }, { value: 'custom', label: 'Personnalisé' }]}
-          />
-          <span className="hint">
-            {customOrder
-              ? 'Les flèches ◀ ▶ de chaque article le déplacent dans son rayon. La liste de courses suit le même ordre.'
-              : 'Les articles sont rangés de A à Z. Passez en « Personnalisé » pour choisir leur ordre.'}
-          </span>
-        </section>
-      ) : null}
       {!edit ? <span className="hint">Touchez un article pour l'ajouter à la liste, touchez-le encore pour l'enlever. « + » ajoute un article au rayon ; tapez un nom introuvable pour le créer.</span> : null}
 
       {!edit && !query ? (
         <section className="card col">
           <div className="spread">
             <h2 className="light">Favoris</h2>
-            <div className="favcount" role="group" aria-label="Nombre de favoris">
-              {FAV_COUNTS.map((n) => (
-                <button key={n} type="button" className={'chip' + (state.shopPrefs.favCount === n ? ' on' : '')} aria-pressed={state.shopPrefs.favCount === n} onClick={() => update((s) => setFavCount(s, n))}>{n}</button>
-              ))}
-            </div>
           </div>
           {favs.length ? <div className="catchips">{favs.map(chip)}</div> : <span className="sub">Les articles que vous ajoutez le plus souvent apparaîtront ici.</span>}
         </section>
       ) : null}
 
-      {!query ? (
-        <section className="card col tight">
-          <label className="checkline">
-            <input type="checkbox" checked={pricesOn(state)} onChange={(e) => update((s) => setPricesOn(s, e.target.checked))} />
-            <span className="grow">Noter les prix des articles</span>
-          </label>
-          <span className="hint">
-            {pricesOn(state)
-              ? 'Tapez le prix des articles cochés dans le panier, ou ajoutez-en dans « Modifier ». Le prix retenu est la médiane des derniers prix : un autre magasin ou une promo ne fausse pas l’estimation de la liste.'
-              : 'Désactivé. En l’activant, on peut noter le prix des articles et voir une estimation de la liste et du panier.'}
-          </span>
-        </section>
-      ) : null}
 
       {tops(state).map((top) => {
         const subs = subsOf(state, top.id);

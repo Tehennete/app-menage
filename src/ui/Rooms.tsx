@@ -63,7 +63,7 @@ function RoomList({ state, today, idx, open, rs, all, openRoom }: {
           <span className="sub">Touchez une pièce pour voir ses tâches</span>
           <h1>L'appartement</h1>
         </div>
-        <HeadCat state={state} fur="gris" open={open} index={1} />
+        <HeadCat state={state} fur="gris" open={open} index={1} tab="menage" />
       </header>
 
       <section className="card overall">
@@ -159,7 +159,7 @@ function RoomPage({ state, today, idx, open, rs, room, back }: {
           <span className="sub">{room.pct === null ? 'Aucune tâche' : `${room.level === 'ok' ? 'Propre' : LEVEL_LABEL[room.level!]} · ${room.pct} %`}</span>
           <h1>{room.name}</h1>
         </div>
-        <HeadCat state={state} fur="gris" open={open} index={1} />
+        <HeadCat state={state} fur="gris" open={open} index={1} tab="menage" />
       </header>
 
       <div className="roombig">

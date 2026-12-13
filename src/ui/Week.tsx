@@ -37,7 +37,7 @@ export function Week({ state, today, idx, open }: Props) {
           <span className="sub">Du {formatShort(ws)} au {formatShort(addDays(ws, 6))}</span>
           <h1>La semaine</h1>
         </div>
-        <HeadCat state={state} fur="noir" open={open} index={2} />
+        <HeadCat state={state} fur="noir" open={open} index={2} tab="menage" />
       </header>
 
       <section className="card col">
