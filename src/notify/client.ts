@@ -137,7 +137,17 @@ export async function sendTest(): Promise<void> {
     if (/not found|404|Failed to send|FunctionsFetchError|FunctionsRelayError/i.test(msg)) {
       throw new Error("Le serveur de rappels ne répond pas. Dans Supabase › Edge Functions › notify : vérifiez que la fonction est déployée et que « Verify JWT » est désactivé dans ses réglages.");
     }
-    throw new Error(msg);
+    // Le serveur a répondu avec une erreur : on montre sa raison (secret manquant, appareil pas abonné…)
+    const res = (error as { context?: Response }).context;
+    let detail = '';
+    try {
+      const body = res && typeof res.json === 'function' ? await res.clone().json() : null;
+      detail = (body as { error?: string } | null)?.error ?? '';
+    } catch {
+      /* réponse illisible */
+    }
+    const status = res && typeof res.status === 'number' ? ` (code ${res.status})` : '';
+    throw new Error(detail ? `Le serveur de rappels refuse : ${detail}${status}.` : msg + status);
   }
   if ((data as { result?: string } | null)?.result !== 'ok') throw new Error("L'envoi a échoué. Désactivez puis réactivez les rappels sur cet appareil.");
 }
