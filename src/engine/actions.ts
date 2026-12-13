@@ -408,6 +408,9 @@ export function emptyState(today: ISODate, people: { id: string; name: string }[
     notes: [],
     expenses: [],
     health: [],
+    incomes: [],
+    taxes: [],
+    recurring: [],
     tags: [],
     finance: { currency: 'EUR' },
   };

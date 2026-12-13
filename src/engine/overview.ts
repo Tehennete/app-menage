@@ -3,7 +3,8 @@
  * (Le bilan du ménage, lui, est dans engine.ts et statistics.ts.)
  */
 import type { AppState, ISODate, PersonId } from './types';
-import { homeAmount, homeShares } from './finance';
+import { homeAmount } from './finance';
+import { sharesIn } from './share';
 import { sectionPath } from './catalog';
 
 /** Le jour (local) d'un horodatage. */
@@ -107,7 +108,7 @@ export function moneyStats(state: AppState, from: ISODate, to: ISODate): MoneySt
     byTag.set(e.tag, (byTag.get(e.tag) ?? 0) + v);
     (byPerson[e.paidBy] ??= { paid: 0, share: 0 }).paid += v;
     // La part de chacun : même calcul que pour les soldes
-    for (const [p, sv] of Object.entries(homeShares(e, home))) (byPerson[p] ??= { paid: 0, share: 0 }).share += sv;
+    for (const [p, sv] of Object.entries(sharesIn(state, e))) (byPerson[p] ??= { paid: 0, share: 0 }).share += sv;
   }
   return {
     total,

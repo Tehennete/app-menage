@@ -21,7 +21,9 @@ export type Modal =
   | { kind: 'animal'; id: string | null }
   | { kind: 'expense'; id: string | null; type: 'depense' | 'remboursement'; fromCart?: boolean }
   | { kind: 'tags'; fromSettings?: boolean }
-  | { kind: 'tricount'; fromSettings?: boolean };
+  | { kind: 'tricount'; fromSettings?: boolean }
+  | { kind: 'incomes'; fromSettings?: boolean }
+  | { kind: 'recurring'; id: string | null; fromSettings?: boolean };
 
 export type SettingsTab = 'moi' | 'foyer' | 'menage' | 'courses' | 'finances';
 

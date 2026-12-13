@@ -2,6 +2,7 @@
  * Finances du foyer : dépenses, remboursements, divisions, soldes et qui rembourse qui.
  * Les montants sont en plus petite unité (centimes) pour éviter les erreurs d'arrondi.
  */
+import { sharesIn } from './share';
 import type { AppState, Expense, ISODate, PersonId, Split, Tag } from './types';
 import { uid } from './actions';
 
@@ -75,7 +76,7 @@ export function apportion(total: number, weights: number[]): number[] {
 
 /** Les poids de chaque personne dans la division (égal, pourcentage ou montant). */
 const weightsOf = (split: Split): number[] =>
-  split.mode === 'egal' ? split.people.map(() => 1) : split.people.map((p) => Math.max(0, split.values?.[p] ?? 0));
+  split.mode === 'egal' || split.mode === 'foyer' ? split.people.map(() => 1) : split.people.map((p) => Math.max(0, split.values?.[p] ?? 0));
 
 /** La part de chacun, en centimes de la devise de la dépense. */
 export function sharesOf(e: Expense): Record<PersonId, number> {
@@ -126,7 +127,7 @@ export function evenValues(people: PersonId[], total: number): Record<PersonId, 
 
 /** Ce qui manque (positif) ou dépasse (négatif) pour que la division tombe juste. */
 export function splitGap(split: Split, amount: number): number {
-  if (split.mode === 'egal') return 0;
+  if (split.mode === 'egal' || split.mode === 'foyer') return 0;
   const total = split.mode === 'pourcent' ? 10000 : amount;
   return total - sumValues(split);
 }
@@ -140,7 +141,7 @@ export function balances(state: AppState): Record<PersonId, number> {
   for (const e of state.expenses) {
     const total = homeAmount(e, home);
     out[e.paidBy] = (out[e.paidBy] ?? 0) + total;
-    const shares = homeShares(e, home);
+    const shares = sharesIn(state, e);
     for (const [p, v] of Object.entries(shares)) out[p] = (out[p] ?? 0) - v;
   }
   return out;
@@ -189,6 +190,7 @@ export interface ExpenseInput {
 /** Une division bien formée : les personnes cochées, des valeurs complètes en pourcentage ou en montants. */
 function cleanSplit(split: Split, amount: number): Split {
   const people = [...new Set(split.people)];
+  if (split.mode === 'foyer') return { mode: 'foyer', people };
   if (split.mode === 'egal' || !people.length) return { mode: 'egal', people };
   const total = split.mode === 'pourcent' ? 10000 : amount;
   const values = Object.fromEntries(people.map((p) => [p, Math.max(0, Math.round(split.values?.[p] ?? 0))]));
@@ -324,7 +326,7 @@ export function monthByTag(state: AppState, month: string): TagTotal[] {
 }
 
 /** Ce que la dépense représente pour une personne : sa part, dans la devise du foyer. */
-export const myShare = (state: AppState, e: Expense, me: PersonId): number => homeShares(e, state.finance.currency)[me] ?? 0;
+export const myShare = (state: AppState, e: Expense, me: PersonId): number => sharesIn(state, e)[me] ?? 0;
 
 /* ---------- Qui doit à qui ---------- */
 
@@ -333,11 +335,10 @@ export const myShare = (state: AppState, e: Expense, me: PersonId): number => ho
  * directement à chaque autre, une fois compensé dans les deux sens et les remboursements déduits.
  */
 export function pairDebts(state: AppState): Transfer[] {
-  const home = state.finance.currency;
   const owe = new Map<string, number>(); // « a>b » : ce que a doit à b
   const add = (a: PersonId, b: PersonId, v: number) => owe.set(`${a}>${b}`, (owe.get(`${a}>${b}`) ?? 0) + v);
   for (const e of state.expenses) {
-    for (const [p, v] of Object.entries(homeShares(e, home))) if (p !== e.paidBy && v) add(p, e.paidBy, v);
+    for (const [p, v] of Object.entries(sharesIn(state, e))) if (p !== e.paidBy && v) add(p, e.paidBy, v);
   }
   const ids = [...new Set([...owe.keys()].flatMap((k) => k.split('>')))].sort();
   const out: Transfer[] = [];
@@ -372,11 +373,11 @@ export function personTotals(state: AppState, from?: ISODate, to?: ISODate): Rec
     const v = homeAmount(e, home);
     if (e.kind === 'remboursement') {
       (out[e.paidBy] ??= zero()).sent += v;
-      for (const [p, sv] of Object.entries(homeShares(e, home))) (out[p] ??= zero()).received += sv;
+      for (const [p, sv] of Object.entries(sharesIn(state, e))) (out[p] ??= zero()).received += sv;
       continue;
     }
     (out[e.paidBy] ??= zero()).paid += v;
-    for (const [p, sv] of Object.entries(homeShares(e, home))) (out[p] ??= zero()).share += sv;
+    for (const [p, sv] of Object.entries(sharesIn(state, e))) (out[p] ??= zero()).share += sv;
   }
   return out;
 }

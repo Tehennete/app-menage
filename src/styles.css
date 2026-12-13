@@ -666,3 +666,14 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 }
 @media (min-width: 1100px) { .navdot { position: static; margin-left: auto; } }
 @media (min-width: 1100px) { .menage-split > .screen + .screen .head .headcat { visibility: hidden; } }
+
+/* Répartition selon les revenus, dépenses récurrentes */
+.blendrow { display: flex; align-items: center; gap: 8px; }
+.blendrow input[type=range] { flex: 1; accent-color: var(--accent); }
+.sharebar { display: flex; gap: 2px; border: 2px solid var(--line); background: var(--line); }
+.sharebar-part { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 8px; background: var(--bg); font-size: 13px; white-space: nowrap; overflow: hidden; }
+.sharebar-part:first-child { background: color-mix(in srgb, var(--accent) 22%, var(--bg)); }
+.monthnav { display: flex; align-items: center; gap: 8px; }
+.monthnav .center { text-align: center; }
+.recrow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 0; background: none; border: 0; border-bottom: 1px solid var(--dash); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.taggrid.small .tagbtn { padding: 4px; font-size: 11px; }

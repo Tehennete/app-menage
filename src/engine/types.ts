@@ -193,7 +193,8 @@ export interface Tag {
   color: string;
 }
 
-export type SplitMode = 'egal' | 'pourcent' | 'montant';
+/** `foyer` : suit la règle de répartition du foyer (50/50, pourcentage fixe ou selon les revenus). */
+export type SplitMode = 'egal' | 'pourcent' | 'montant' | 'foyer';
 
 export interface Split {
   mode: SplitMode;
@@ -226,6 +227,68 @@ export interface Expense {
   items?: string[];
   /** Les lignes de la liste achetées dans ce passage en caisse (pour savoir où un prix a été payé). */
   lines?: string[];
+  /** Créée automatiquement par une dépense récurrente (loyer, abonnement...). */
+  recurring?: string;
+}
+
+/* ---------- Répartition selon les revenus ---------- */
+
+export type ShareMode = 'egal' | 'fixe' | 'revenus';
+/** Sur quoi se calcule la part de chacun : le mois, le trimestre, ou les 3 derniers mois (lissé). */
+export type SharePeriod = 'mois' | 'trimestre' | 'glissant';
+
+export interface ShareRule {
+  mode: ShareMode;
+  /** Pourcentage fixe : centièmes de pour cent par personne (10000 = 100 %). */
+  fixed?: Record<PersonId, number>;
+  /** Selon les revenus : 0 = au prorata des revenus, 100 = le même reste pour chacun. */
+  blend: number;
+  period: SharePeriod;
+  /** Étiquettes dont les nouvelles dépenses suivent la règle (null : toutes). */
+  tags: string[] | null;
+  /** Revenus de l'autre masqués dans l'app (seule la part qui en sort est montrée). */
+  hidden?: boolean;
+}
+
+/** Revenus nets (après impôt) d'une personne pour un mois, dans la devise du foyer. */
+export interface Income {
+  id: string;
+  person: PersonId;
+  /** « 2026-12 » */
+  month: string;
+  amount: number;
+  at: number;
+}
+
+/** Impôt sur le revenu d'une année, réparti sur ses 12 mois. */
+export interface TaxYear {
+  id: string;
+  person: PersonId;
+  /** « 2026 » */
+  year: string;
+  amount: number;
+  at: number;
+}
+
+export type RecurEvery = 'mois' | 'trimestre' | 'annee';
+
+/** Une dépense qui revient (loyer, abonnement, assurance...) : elle s'ajoute toute seule à chaque échéance. */
+export interface RecurringExpense {
+  id: string;
+  name: string;
+  /** Dans la devise du foyer. */
+  amount: number;
+  tag: string | null;
+  paidBy: PersonId;
+  split: Split;
+  every: RecurEvery;
+  /** Première échéance ; les suivantes tombent le même jour du mois. */
+  start: ISODate;
+  end?: ISODate | null;
+  /** Dernière échéance déjà ajoutée aux dépenses. */
+  upTo?: ISODate | null;
+  paused?: boolean;
+  at: number;
 }
 
 export interface FinanceSettings {
@@ -233,6 +296,8 @@ export interface FinanceSettings {
   currency: string;
   /** Version des étiquettes de départ (pour ajouter les nouvelles une seule fois). */
   tagsVersion?: number;
+  /** Répartition des dépenses communes (absente : 50/50). */
+  rule?: ShareRule;
 }
 
 export interface Room {
@@ -368,6 +433,11 @@ export interface AppState {
   notes: Note[];
   expenses: Expense[];
   health: HealthEntry[];
+  /** Revenus et impôts de chacun (répartition selon les revenus). */
+  incomes: Income[];
+  taxes: TaxYear[];
+  /** Dépenses récurrentes. */
+  recurring: RecurringExpense[];
   tags: Tag[];
   finance: FinanceSettings;
 }

@@ -12,6 +12,8 @@ import { uid } from '../engine/actions';
 import { fetchRate } from '../notify/rates';
 import { update } from '../store';
 import { useMe } from '../sync/manager';
+import { ShareCard } from './Share';
+import { ruleApplies, ruleOf, sharesIn } from '../engine/share';
 import { Avatar, Field, type Modal, Sheet, peopleOf, personOf, HeadCat, useLeave, useWide } from './common';
 import { BlinkCat, Icon, TagIcon } from './sprites';
 import { TAG_COLORS, TAG_ICON_IDS } from './tagIcons';
@@ -45,6 +47,7 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
   const monthTotal = byTag.reduce((a, t) => a + t.total, 0);
   const tagMax = Math.max(1, ...byTag.map((t) => t.total));
   const solo = people.length === 1;
+  const ruleMode = ruleOf(state).mode;
 
   const wide = useWide();
   const expensesView = (
@@ -104,6 +107,8 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
                     {!solo && e.kind === 'depense' ? ` · payé par ${personOf(state, e.paidBy).name}` : ''}
                     {e.kind === 'remboursement' && e.name !== 'Remboursement' ? ` · ${e.name}` : ''}
                     {e.items?.length ? ` · ${e.items.length} article${e.items.length > 1 ? 's' : ''}` : ''}
+                    {e.recurring ? ' · ↻ récurrente' : ''}
+                    {e.kind === 'depense' && e.split.mode === 'foyer' && ruleMode !== 'egal' ? ' · règle du foyer' : ''}
                   </span>
                 </span>
                 <span className="col tight right">
@@ -203,6 +208,7 @@ function Balances({ state, today, me, open }: { state: AppState; today: ISODate;
 
   return (
     <>
+      <ShareCard state={state} today={today} open={open} />
       <section className="card col">
         <h2 className="light">Le solde de chacun</h2>
         {people.map((p) => {
@@ -301,7 +307,13 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
   const [tag, setTag] = useState<string | null>(existing?.tag ?? (cart ? 'tag-courses' : null));
   const [paidBy, setPaidBy] = useState<PersonId>(existing?.paidBy ?? cart?.buyer ?? me ?? people[0].id);
   const [to, setTo] = useState<PersonId | null>(existing?.kind === 'remboursement' ? existing.split.people[0] : people.find((p) => p.id !== (me ?? people[0].id))?.id ?? null);
-  const [mode, setMode] = useState<SplitMode>(existing?.kind === 'depense' ? existing.split.mode : 'egal');
+  // Nouvelle dépense : la règle du foyer d'office pour les étiquettes concernées
+  const [mode, setMode] = useState<SplitMode>(existing?.kind === 'depense' ? existing.split.mode : ruleApplies(state, existing?.tag ?? (cart ? 'tag-courses' : null)) ? 'foyer' : 'egal');
+  const [modeTouched, setModeTouched] = useState(!!existing);
+  const pickTag = (t: string | null) => {
+    setTag(t);
+    if (!modeTouched && (mode === 'egal' || mode === 'foyer')) setMode(ruleApplies(state, t) ? 'foyer' : 'egal');
+  };
   const [who, setWho] = useState<PersonId[]>(existing?.kind === 'depense' ? existing.split.people : people.map((p) => p.id));
   const [values, setValues] = useState<Record<PersonId, number>>(existing?.split.values ?? {});
   const [locked, setLocked] = useState<PersonId[]>([]);
@@ -333,7 +345,7 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
   const resetValues = (m: SplitMode, list: PersonId[], amt: number) => {
     setLocked([]);
     setDrafts({});
-    setValues(m === 'egal' ? {} : evenValues(list, m === 'pourcent' ? 10000 : amt));
+    setValues(m === 'egal' || m === 'foyer' ? {} : evenValues(list, m === 'pourcent' ? 10000 : amt));
   };
   useEffect(() => {
     if (mode === 'montant' && amountText !== firstAmount) resetValues('montant', who, amount);
@@ -356,6 +368,14 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
   };
   const shown = (p: PersonId) => drafts[p] ?? (mode === 'pourcent' ? String((values[p] ?? 0) / 100).replace('.', ',') : moneyInput(values[p] ?? 0, currency));
   const gap = kind === 'depense' ? splitGap({ mode, people: who, values }, amount) : 0;
+  const withRule = people.length > 1 && (ruleOf(state).mode !== 'egal' || mode === 'foyer');
+  // Aperçu des parts selon la règle du foyer, comme si la dépense était enregistrée
+  const preview = useMemo(() => {
+    if (mode !== 'foyer' || !amount || kind !== 'depense') return {} as Record<PersonId, number>;
+    const draft = { id: existing?.id ?? '__apercu', kind: 'depense' as const, name, date, amount, currency, rate: currency === home ? 1 : Number(rateText.replace(',', '.')) || 1, paidBy, tag, split: { mode: 'foyer' as const, people: who }, by: null, at: 0 };
+    const s2 = { ...state, expenses: [...state.expenses.filter((e) => e.id !== draft.id), draft] };
+    return sharesIn(s2, draft);
+  }, [mode, amount, kind, state, date, currency, rateText, who, paidBy, tag, name, home, existing?.id]);
   const valid = amount > 0 && (currency === home || rate > 0) && (kind === 'remboursement' ? !!to && to !== paidBy : who.length > 0 && gap === 0);
 
   const snap = JSON.stringify({ kind, name, currency, amountText, date, tag, paidBy, to, mode, who, values, emptyCart });
@@ -375,7 +395,7 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
         ensureTags(s),
         {
           kind, name, date, amount, currency, rate, paidBy, tag: kind === 'depense' ? tag : null,
-          split: kind === 'remboursement' ? { mode: 'egal', people: [to!] } : { mode, people: who, values: mode === 'egal' ? undefined : values },
+          split: kind === 'remboursement' ? { mode: 'egal', people: [to!] } : { mode, people: who, values: mode === 'egal' || mode === 'foyer' ? undefined : values },
           ...(kind === 'depense' && items?.length ? { items } : {}),
           ...(kind === 'depense' && (existing?.lines ?? cart?.lines)?.length ? { lines: existing?.lines ?? cart?.lines } : {}),
         },
@@ -454,14 +474,14 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
         <Field label="Étiquette">
           <div className="taggrid" role="group" aria-label="Étiquette">
             {ensureTags(state).tags.map((t) => (
-              <button key={t.id} type="button" className={'tagbtn' + (tag === t.id ? ' on' : '')} aria-pressed={tag === t.id} onClick={() => setTag(tag === t.id ? null : t.id)}>
+              <button key={t.id} type="button" className={'tagbtn' + (tag === t.id ? ' on' : '')} aria-pressed={tag === t.id} onClick={() => pickTag(tag === t.id ? null : t.id)}>
                 <TagIcon icon={t.icon} color={t.color} size={22} />
                 <span>{t.name}</span>
               </button>
             ))}
             <button type="button" className="tagbtn add" aria-expanded={newTag} onClick={() => setNewTag(!newTag)}><span className="px">+</span><span>Créer</span></button>
           </div>
-          {newTag ? <TagEditor done={(created) => { setNewTag(false); if (created) setTag(created); }} /> : null}
+          {newTag ? <TagEditor done={(created) => { setNewTag(false); if (created) pickTag(created); }} /> : null}
         </Field>
       ) : null}
 
@@ -489,15 +509,20 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
         </Field>
       ) : people.length > 1 ? (
         <Field label="Division">
-          <div className="grid3" role="group" aria-label="Mode de division">
-            {([['egal', 'Égal'], ['pourcent', 'Parts (%)'], ['montant', 'Montants']] as [SplitMode, string][]).map(([m, l]) => (
-              <button key={m} type="button" className={'pill tab' + (mode === m ? ' on' : '')} aria-pressed={mode === m} onClick={() => { setMode(m); resetValues(m, who, amount); }}>{l}</button>
+          <div className={withRule ? 'grid4' : 'grid3'} role="group" aria-label="Mode de division">
+            {((withRule ? [['foyer', 'Foyer'], ['egal', 'Égal'], ['pourcent', 'Parts (%)'], ['montant', 'Montants']] : [['egal', 'Égal'], ['pourcent', 'Parts (%)'], ['montant', 'Montants']]) as [SplitMode, string][]).map(([m, l]) => (
+              <button key={m} type="button" className={'pill tab' + (mode === m ? ' on' : '')} aria-pressed={mode === m} onClick={() => { setMode(m); setModeTouched(true); resetValues(m, who, amount); }}>{l}</button>
             ))}
           </div>
+          {mode === 'foyer' ? (
+            <span className="hint">
+              Selon la règle du foyer ({ruleOf(state).mode === 'fixe' ? 'pourcentage fixe' : ruleOf(state).mode === 'revenus' ? 'selon les revenus' : '50/50 pour l’instant'}) : la part de chacun suit celle du mois de la dépense, et se met à jour si les revenus changent.
+            </span>
+          ) : null}
           <div className="col tight splitlist">
             {people.map((p) => {
               const on = who.includes(p.id);
-              const shareEven = on && mode === 'egal' && amount ? formatMoney(Math.round(amount / who.length), currency) : '';
+              const shareEven = on && mode === 'foyer' && amount ? formatMoney(preview[p.id] ?? 0, home) : on && mode === 'egal' && amount ? formatMoney(Math.round(amount / who.length), currency) : '';
               return (
                 <div key={p.id} className={'splitrow' + (on ? '' : ' off')}>
                   <label className="checkline grow">
@@ -505,7 +530,7 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
                     <Avatar person={p} size={22} />
                     <span>{p.name}</span>
                   </label>
-                  {on && mode !== 'egal' ? (
+                  {on && mode !== 'egal' && mode !== 'foyer' ? (
                     <span className="splitval">
                       <input className={'input small' + (locked.includes(p.id) ? ' locked' : '')} inputMode="decimal" aria-label={`Part de ${p.name}`} value={shown(p.id)} onChange={(e) => setValue(p.id, e.target.value)} />
                       <span className="sub">{unit === '%' ? '%' : ''}</span>
@@ -517,7 +542,7 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
               );
             })}
           </div>
-          {mode !== 'egal' ? (
+          {mode !== 'egal' && mode !== 'foyer' ? (
             <span className={'hint' + (gap ? ' warnline' : '')}>
               {gap === 0
                 ? 'Le compte est bon. Changez une part : celles que vous n’avez pas touchées se mettent à jour.'

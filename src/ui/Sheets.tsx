@@ -1,4 +1,5 @@
 import { exportBackup } from './Backup';
+import { RecurringPanel, RulePanel } from './Share';
 import { type HeadBadge, saveHeadBadge, useHeadBadge } from './headBadge';
 import { useRef, useState } from 'react';
 import { itemSortOf, setFavCount, setItemSort } from '../engine/catalog';
@@ -993,6 +994,12 @@ export function SettingsSheet({ state, today, tab: initialTab, open, close }: { 
       {tab === 'courses' ? <ShopSettings state={state} /> : null}
 
       {tab === 'finances' ? (
+        <>
+        <h3>Répartition des dépenses</h3>
+        <RulePanel state={state} open={open} />
+        <h3>Dépenses récurrentes</h3>
+        <RecurringPanel state={state} open={open} />
+        <h3>Devise et étiquettes</h3>
         <div className="card col">
           <Field label="Devise du foyer" hint="Les comptes sont faits dans cette devise. Une dépense dans une autre devise est convertie au taux du jour.">
             <select className="input" aria-label="Devise du foyer" value={state.finance.currency} onChange={(e) => update((s) => setHomeCurrency(s, e.target.value))}>
@@ -1002,6 +1009,7 @@ export function SettingsSheet({ state, today, tab: initialTab, open, close }: { 
           <button type="button" className="btn small" onClick={() => open({ kind: 'tags', fromSettings: true })}>Gérer les étiquettes</button>
           <button type="button" className="btn small" onClick={() => open({ kind: 'tricount', fromSettings: true })}>Importer un Tricount</button>
         </div>
+        </>
       ) : null}
     </Sheet>
   );

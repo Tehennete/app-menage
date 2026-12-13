@@ -53,6 +53,9 @@ export const normalize = (s: AppState): AppState => ({
   wishes: s.wishes ?? [],
   notes: s.notes ?? [],
   health: s.health ?? [],
+  incomes: s.incomes ?? [],
+  taxes: s.taxes ?? [],
+  recurring: s.recurring ?? [],
   // Avant : un seul chrono
   chronos: s.chronos ?? legacyChrono(s),
 });

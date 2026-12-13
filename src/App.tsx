@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { indexLog, roomsState } from './engine/engine';
+import { materializeRecurring } from './engine/share';
 import { ensureWeek, pruneSwaps } from './engine/actions';
 import { LOCAL, setDeviceMe, setScope, update, useAppState, useStoreInfo, useToday } from './store';
 import { publishHousehold, signOut, useMe, useSyncStatus } from './sync/manager';
@@ -23,6 +24,8 @@ const Finances = lazy(() => import('./ui/Finances').then((m) => ({ default: m.Fi
 const ExpenseSheet = lazy(() => import('./ui/Finances').then((m) => ({ default: m.ExpenseSheet })));
 const TagSheet = lazy(() => import('./ui/Finances').then((m) => ({ default: m.TagSheet })));
 const TricountSheet = lazy(() => import('./ui/Finances').then((m) => ({ default: m.TricountSheet })));
+const IncomeSheet = lazy(() => import('./ui/Share').then((m) => ({ default: m.IncomeSheet })));
+const RecurringSheet = lazy(() => import('./ui/Share').then((m) => ({ default: m.RecurringSheet })));
 import { unreadNotes } from './engine/together';
 import { OneOffSheet, SettingsSheet, TaskEditor, TaskSheet } from './ui/Sheets';
 
@@ -208,6 +211,10 @@ export function App() {
   const [error, setError] = useState('');
   const idx = useMemo(() => indexLog(state.log), [state.log]);
   const wide = useWide();
+  // Les dépenses récurrentes arrivées à échéance s'ajoutent (une fois chacune)
+  useEffect(() => {
+    if (state.recurring?.length) update((s) => materializeRecurring(s, today, Date.now()));
+  }, [today, state.recurring]);
   // Les dessins des pièces sont préparés au repos : la page Pièces s'ouvre sans attendre
   useEffect(() => {
     const t = setTimeout(() => { const r = roomsState(state, today, idx); warmRooms(state, [...r.rooms, r.global]); }, 1500);
@@ -327,6 +334,8 @@ export function App() {
             {modal?.kind === 'expense' ? <ExpenseSheet key={modal.id ?? 'new-' + modal.type + (modal.fromCart ? '-panier' : '')} state={state} today={today} id={modal.id} type={modal.type} fromCart={modal.fromCart} open={setModal} close={close} /> : null}
       {modal?.kind === 'tags' ? <TagSheet state={state} close={modal.fromSettings ? () => setModal({ kind: 'settings', tab: 'finances' }) : close} /> : null}
       {modal?.kind === 'tricount' ? <TricountSheet state={state} close={close} /> : null}
+      {modal?.kind === 'incomes' ? <IncomeSheet state={state} today={today} close={modal.fromSettings ? () => setModal({ kind: 'settings', tab: 'finances' }) : close} /> : null}
+      {modal?.kind === 'recurring' ? <RecurringSheet key={modal.id ?? 'new'} state={state} today={today} id={modal.id} close={modal.fromSettings ? () => setModal({ kind: 'settings', tab: 'finances' }) : close} /> : null}
       </Suspense>
       {modal?.kind === 'animal' ? <AnimalSheet key={modal.id ?? 'new'} state={state} today={today} idx={idx} id={modal.id} open={setModal} close={close} /> : null}
       {modal?.kind === 'settings' ? <SettingsSheet key={modal.tab ?? 'moi'} state={state} today={today} tab={modal.tab} open={setModal} close={close} /> : null}
