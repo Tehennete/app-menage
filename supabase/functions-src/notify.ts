@@ -62,14 +62,14 @@ async function admin(): Promise<SupabaseClient> {
   for (const key of adminKeys()) {
     const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
     // Les droits d'administration voient la table des envois, fermée à tous les autres
-    const { error } = await db.from('push_sent').select('subscription_id', { head: true, count: 'exact' });
+    const { error } = await db.from('push_sent').select('subscription_id').limit(1);
     if (!error) {
       adminDb = db;
       return db;
     }
     last = error.message;
   }
-  throw new Error('Accès administrateur à la base refusé' + (last ? ` (${last})` : ''));
+  throw new Error('Accès administrateur à la base refusé' + (last ? ` (${last})` : '') + ' : lancez supabase/maj-droits-rappels.sql dans le SQL Editor');
 }
 
 const env = (name: string): string => {

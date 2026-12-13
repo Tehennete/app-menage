@@ -368,3 +368,9 @@ create trigger push_forget_member after delete on public.members
 
 revoke execute on function public.save_push_subscription(uuid, text, text, text, text, text, jsonb), public.delete_push_subscription(text), public.push_forget_member() from public, anon;
 grant execute on function public.save_push_subscription(uuid, text, text, text, text, text, jsonb), public.delete_push_subscription(text) to authenticated;
+
+-- La fonction « notify » lit les foyers et écrit les envois avec le rôle d'administration (service_role).
+-- Les projets Supabase récents ne lui donnent plus ces droits d'office : on les donne ici.
+grant usage on schema public to service_role;
+grant select on public.households, public.members, public.items to service_role;
+grant select, insert, update, delete on public.push_subscriptions, public.push_sent to service_role;

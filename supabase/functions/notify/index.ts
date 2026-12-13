@@ -729,17 +729,14 @@ async function admin() {
 			persistSession: false,
 			autoRefreshToken: false
 		} });
-		const { error } = await db.from("push_sent").select("subscription_id", {
-			head: true,
-			count: "exact"
-		});
+		const { error } = await db.from("push_sent").select("subscription_id").limit(1);
 		if (!error) {
 			adminDb = db;
 			return db;
 		}
 		last = error.message;
 	}
-	throw new Error("Accès administrateur à la base refusé" + (last ? ` (${last})` : ""));
+	throw new Error("Accès administrateur à la base refusé" + (last ? ` (${last})` : "") + " : lancez supabase/maj-droits-rappels.sql dans le SQL Editor");
 }
 const env = (name) => {
 	const v = Deno.env.get(name);
