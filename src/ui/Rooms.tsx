@@ -3,7 +3,7 @@ import type { AppState, ISODate } from '../engine/types';
 import { type LogIndex, type RoomState, cycleLabel, isPaused, lastEntry, roomsState, sinceLabel, taskCycleShort } from '../engine/engine';
 import { addRoom, deleteRoom, renameRoom, setRoomKind, uid } from '../engine/actions';
 import { update } from '../store';
-import { Bar, LEVEL_COLOR, LEVEL_LABEL, type Modal } from './common';
+import { Bar, LEVEL_COLOR, LEVEL_LABEL, type Modal, HeadCat } from './common';
 import { BlinkCat, Cat, Icon, moodOf } from './sprites';
 import { AnimalsStrip } from './Animals';
 import { Apartment, RoomHD, RoomScene, placePets, roomKey, sceneKind } from './Apartment';
@@ -63,6 +63,7 @@ function RoomList({ state, today, idx, open, rs, all, openRoom }: {
           <span className="sub">Touchez une pièce pour voir ses tâches</span>
           <h1>L'appartement</h1>
         </div>
+        <HeadCat state={state} fur="gris" open={open} index={1} />
       </header>
 
       <section className="card overall">
@@ -157,6 +158,7 @@ function RoomPage({ state, today, idx, open, rs, room, back }: {
           <span className="sub">{room.pct === null ? 'Aucune tâche' : `${room.level === 'ok' ? 'Propre' : LEVEL_LABEL[room.level!]} · ${room.pct} %`}</span>
           <h1>{room.name}</h1>
         </div>
+        <HeadCat state={state} fur="gris" open={open} index={1} />
       </header>
 
       <div className="roombig">

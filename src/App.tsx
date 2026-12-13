@@ -258,15 +258,15 @@ export function App() {
             <div key={page} className={'page ' + dir.current}>
               {sub === 'today' ? <Today state={state} today={today} idx={idx} open={setModal} /> : null}
               {sub === 'rooms' ? <Rooms state={state} today={today} idx={idx} open={setModal} room={room} openRoom={(id) => go({ room: id ?? 'global' })} back={back} /> : null}
-              {sub === 'week' ? <Week state={state} today={today} idx={idx} /> : null}
+              {sub === 'week' ? <Week state={state} today={today} idx={idx} open={setModal} /> : null}
             </div>
           </>
         ) : (
           <div key={page} className={'page ' + dir.current}>
             {tab === 'courses' ? <Courses state={state} open={setModal} /> : null}
             {tab === 'finances' ? <Finances state={state} today={today} open={setModal} /> : null}
-            {tab === 'nous' ? <Together state={state} /> : null}
-            {tab === 'bilan' ? <Overview state={state} today={today} usLabel={togetherLabel(state)} /> : null}
+            {tab === 'nous' ? <Together state={state} today={today} open={setModal} /> : null}
+            {tab === 'bilan' ? <Overview state={state} today={today} usLabel={state.home.kind === 'couple' ? 'Nous' : 'Ensemble'} open={setModal} /> : null}
           </div>
         )}
       </main>

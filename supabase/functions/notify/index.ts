@@ -434,7 +434,81 @@ function fromEntities(m, base) {
 		health: health.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.at - b.at)
 	};
 }
+new RegExp(`\\b(${[
+	"mcdo",
+	"mc ?do",
+	"macdo",
+	"mac ?do",
+	"mcdonalds?",
+	"mc ?donalds?",
+	"domac",
+	"do ?mac",
+	"deumac",
+	"mcdal",
+	"burger ?king",
+	"bk",
+	"kfc",
+	"quick",
+	"subway",
+	"sub",
+	"five ?guys",
+	"big ?fernand",
+	"o ?tacos",
+	"tacos ?avenue",
+	"french ?tacos",
+	"pizza ?hut",
+	"dominos?",
+	"popeyes",
+	"taco ?bell",
+	"chipotle",
+	"flunch",
+	"brioche ?doree",
+	"pomme ?de ?pain",
+	"class ?croute",
+	"bagelstein",
+	"king ?marcel",
+	"burger ?&? ?fries",
+	"chicken ?street",
+	"pitaya ?street",
+	"gimm(y|ies)",
+	"gummy",
+	"tatcho",
+	"crousty",
+	"chikin",
+	"jo ?s ?burger",
+	"barlou",
+	"glam",
+	"burgers?",
+	"bjrger",
+	"cheese",
+	"kebab",
+	"kebap",
+	"keb",
+	"doner",
+	"grecs?",
+	"grecque",
+	"tacos",
+	"burritos?",
+	"nachos",
+	"pizzas?",
+	"shawarmax?",
+	"falafels?",
+	"frites",
+	"friterie",
+	"nuggets?",
+	"chicken",
+	"hot ?dogs?",
+	"panini",
+	"croque",
+	"sandwichs?",
+	"dwich",
+	"wraps?",
+	"bagels?",
+	"mal ?bou(f|ffe)",
+	"fast ?food"
+].join("|")})\\b`);
 // src/engine/health.ts
+const healthOf = (state, animal, kind) => state.health.filter((h) => h.animal === animal && (!kind || h.kind === kind)).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : b.at - a.at);
 const norm = (s) => (s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 /**
 * Les rappels en cours : pour chaque vaccin, traitement ou contrôle, la dernière entrée qui
@@ -450,6 +524,18 @@ function reminders(state, today, animal) {
 		const cur = latest.get(key);
 		if (!cur || h.date > cur.date || h.date === cur.date && h.at > cur.at) latest.set(key, h);
 	}
+	for (const a of state.animals) {
+		if (animal && a.id !== animal) continue;
+		for (const act of a.activities ?? []) {
+			if (!act.every) continue;
+			const last = lastActivity(state, a.id, act.id);
+			if (last) latest.set(`${a.id}|act:${act.id}`, {
+				...last,
+				name: act.name,
+				next: addDays(last.date, act.every)
+			});
+		}
+	}
 	return [...latest.values()].filter((h) => h.next).map((h) => {
 		const days = diffDays(h.next, today);
 		return {
@@ -461,7 +547,9 @@ function reminders(state, today, animal) {
 	}).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
 }
 /** Le nom d'un rappel : « Vaccin Typhus et coryza », « Vermifuge », « Contrôle chez le véto ». */
-const reminderLabel = (h) => h.kind === "vaccin" ? `Vaccin ${h.name ?? ""}`.trim() : h.kind === "veto" ? "Contrôle chez le véto" : h.name ?? "Traitement";
+const reminderLabel = (h) => h.kind === "activite" ? h.name ?? "Activité" : h.kind === "vaccin" ? `Vaccin ${h.name ?? ""}`.trim() : h.kind === "veto" ? "Contrôle chez le véto" : h.name ?? "Traitement";
+/** La dernière fois qu'une activité a été faite. */
+const lastActivity = (state, animal, activity) => healthOf(state, animal, "activite").find((h) => h.activity === activity);
 // src/notify/plan.ts
 const DEFAULT_PREFS = {
 	morning: true,

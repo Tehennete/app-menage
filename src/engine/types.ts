@@ -45,12 +45,21 @@ export interface Animal {
   /** Date de naissance ou d'adoption, approximative si besoin. */
   born?: ISODate | null;
   notes?: string;
+  /** Ses activités à soi : couper les griffes, toilettage, brossage... */
+  activities?: AnimalActivity[];
+}
+
+/** Une activité propre à un animal, avec son rythme (en jours) si elle revient. */
+export interface AnimalActivity {
+  id: string;
+  name: string;
+  every: number | null;
 }
 
 /* ---------- Santé des animaux ---------- */
 
 /** Pesée, vaccin, visite chez le vétérinaire, traitement (vermifuge, anti-puces...), sortie dehors. */
-export type HealthKind = 'poids' | 'vaccin' | 'veto' | 'soin' | 'sortie';
+export type HealthKind = 'poids' | 'vaccin' | 'veto' | 'soin' | 'sortie' | 'activite';
 
 export interface HealthEntry {
   id: string;
@@ -65,6 +74,8 @@ export interface HealthEntry {
   next?: ISODate | null;
   /** Durée d'une sortie. */
   minutes?: number;
+  /** L'activité faite (pour une entrée « activite »). */
+  activity?: string;
   /** Où : jardin, balade... ou le cabinet vétérinaire. */
   where?: string;
   /** Coût, dans la devise du foyer, et la dépense créée dans Finances. */

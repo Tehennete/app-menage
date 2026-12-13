@@ -4,7 +4,7 @@ import { type LogIndex, type PlanRow, absenceOn, dayPlan, lastEntry, sinceLabel,
 import { answerSwap, cancelSwap, checkTask, removeEntry, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
-import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar } from './common';
+import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar, HeadCat } from './common';
 import { Cat, Icon, TagIcon, furColor } from './sprites';
 import { useMe } from '../sync/manager';
 import { unreadNotes } from '../engine/together';
@@ -169,11 +169,7 @@ export function Today({ state, today, idx, open }: Props) {
           <span className="sub">{formatLong(today)} · {state.home.name}</span>
           <h1>Aujourd'hui</h1>
         </div>
-        <div className="head-actions">
-          <button type="button" className="iconbtn" aria-label="Réglages" onClick={() => open({ kind: 'settings' })}>
-            <Icon name="gear" size={24} />
-          </button>
-        </div>
+        <HeadCat state={state} fur="gris" open={open} index={0} />
       </header>
 
       <section className="card sumgrid">

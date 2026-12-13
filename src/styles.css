@@ -576,3 +576,16 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .balmath { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; background: rgba(0, 0, 0, 0.18); }
 .balmath-total { border-top: 2px solid var(--line); margin-top: 3px; padding-top: 3px; }
 .linkbtn.small { font-size: 12px; align-self: flex-start; }
+
+.tabs4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.tabs4 .pill.tab { padding-left: 2px; padding-right: 2px; font-size: 12px; }
+.row.activity { gap: 10px; align-items: center; }
+.row.activity .row-main { display: flex; flex-direction: column; text-align: left; }
+
+/* Le chat en haut à droite : bouton vers les réglages */
+.headcat { position: relative; padding: 2px; background: none; border: 0; line-height: 0; cursor: pointer; flex: none; }
+.headcat:active { transform: translateY(1px); }
+.headcat-gear { position: absolute; right: -2px; bottom: -2px; padding: 2px; background: var(--card); border: 2px solid var(--line); line-height: 0; }
+.card.petcard { display: flex; flex-direction: row; align-items: center; gap: 12px; text-align: left; width: 100%; }
+.petcard .due { color: var(--urgent); }
+.petcard .soon { color: var(--todo); }

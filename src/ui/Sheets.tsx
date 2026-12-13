@@ -852,15 +852,7 @@ export function SettingsSheet({ state, today, open, close }: { state: AppState; 
       <RemindersPanel />
 
       <h3>Animaux</h3>
-      <div className="animals">
-        {state.animals.map((a) => (
-          <button key={a.id} type="button" className="animalcard" onClick={() => open({ kind: 'animal', id: a.id })}>
-            <AnimalAvatar animal={a} size={36} />
-            <span className="px animal-name">{a.name}</span>
-          </button>
-        ))}
-        <button type="button" className="animalcard add" onClick={() => open({ kind: 'animal', id: null })}>+ Ajouter un animal</button>
-      </div>
+      <span className="hint">Les animaux ont maintenant leur place dans l'onglet Foyer : fiche, activités, santé, sorties.</span>
 
       <h3>Règles de répartition</h3>
       <RulesPanel state={state} />

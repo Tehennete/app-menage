@@ -65,3 +65,25 @@ describe('carnet de santé', () => {
     expect(outingsWeek(s, 'mimi', '2026-12-12')).toEqual({ count: 2, minutes: 50 });
   });
 });
+
+describe('activités des animaux', () => {
+  it('ajout pour plusieurs, statut, rappel et notification', async () => {
+    const { addActivity, activityStatus, doActivity, everyText, reminders, removeActivity } = await import('./health');
+    let s = { ...base(), animals: [{ id: 'mimi', name: 'Mimi', species: 'chat', fur: 'roux' }, { id: 'pixel', name: 'Pixel', species: 'chat', fur: 'noir' }] } as AppState;
+    s = addActivity(s, ['mimi', 'pixel'], 'couper les griffes', 21);
+    s = addActivity(s, ['mimi'], 'Couper les griffes', 7); // même nom : pas de doublon
+    expect(s.animals[0].activities).toHaveLength(1);
+    expect(s.animals[1].activities?.[0].name).toBe('Couper les griffes');
+    const act = s.animals[0].activities![0];
+    expect(activityStatus(s, s.animals[0], '2026-12-13')[0].level).toBe('jamais');
+    s = doActivity(s, 'mimi', act.id, '2026-11-20', 'h', 1);
+    const st = activityStatus(s, s.animals[0], '2026-12-13')[0];
+    expect(st).toMatchObject({ last: '2026-11-20', due: '2026-12-11', days: -2, level: 'urgent' });
+    expect(reminders(s, '2026-12-13', 'mimi').map((r) => [r.entry.name, r.days])).toEqual([['Couper les griffes', -2]]);
+    expect(everyText(21)).toBe('toutes les 3 semaines');
+    expect(everyText(60)).toBe('tous les 2 mois');
+    s = removeActivity(s, 'mimi', act.id);
+    expect(reminders(s, '2026-12-13', 'mimi')).toHaveLength(0);
+    expect(s.health).toHaveLength(1);
+  });
+});

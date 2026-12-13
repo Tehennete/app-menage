@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import type { AppState, CatItem, CatSection, PersonId, ShopItem } from '../engine/types';
 import {
-  OTHER_SECTION, addCatalogItem, addFromCatalog, addSection, addTyped, deleteCatalogItem, deleteSection, ensureCatalog, favorites,
+  OTHER_SECTION, addCatalogItem, guessSection, addFromCatalog, addSection, addTyped, deleteCatalogItem, deleteSection, ensureCatalog, favorites,
   isOnList, normName, removeFromList, renameSection, setFavCount, suggest, updateCatalogItem,
 } from '../engine/catalog';
 import { clearBought, inCart, lastCheckout, removeShopItem, toggleBought, updateShopItem } from '../engine/together';
@@ -10,7 +10,7 @@ import { addCatPrice, estimate, linePrice, pricesOn, removeCatPrice, setLinePric
 import { formatShort } from '../engine/dates';
 import { update } from '../store';
 import { useMe } from '../sync/manager';
-import { Avatar, type Modal, peopleOf, personOf } from './common';
+import { Avatar, HeadCat, type Modal, peopleOf, personOf } from './common';
 import { BlinkCat, Icon } from './sprites';
 import { playSound } from './sounds';
 
@@ -36,7 +36,7 @@ export function Courses({ state, open: openModal }: { state: AppState; open: (m:
           <span className="sub">{open ? `${open} article${open > 1 ? 's' : ''} à acheter` : 'Rien à acheter'}</span>
           <h1>Courses</h1>
         </div>
-        <BlinkCat fur="roux" mood="ok" size={40} />
+        <HeadCat state={state} fur="roux" open={openModal} index={3} />
       </header>
       <div className="grid2" role="tablist" aria-label="Courses">
         <button type="button" role="tab" className={'pill tab' + (part === 'liste' ? ' on' : '')} aria-selected={part === 'liste'} onClick={() => setPart('liste')}>La liste</button>
@@ -254,7 +254,7 @@ function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
         <input className="input grow" type="search" aria-label="Chercher dans le catalogue" placeholder="Chercher un article" value={q} onChange={(e) => setQ(e.target.value)} />
         <button type="button" className={'btn small' + (edit ? ' primary' : '')} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? 'Terminé' : 'Modifier'}</button>
       </div>
-      {!edit ? <span className="hint">Touchez un article pour l'ajouter à la liste, touchez-le encore pour l'enlever.</span> : null}
+      {!edit ? <span className="hint">Touchez un article pour l'ajouter à la liste, touchez-le encore pour l'enlever. « + » ajoute un article au rayon ; tapez un nom introuvable pour le créer.</span> : null}
 
       {!edit && !query ? (
         <section className="card col">
@@ -303,7 +303,12 @@ function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
             </div>
             {!isClosed ? (
               <>
-                {itemsIn(top.id).length ? <div className="catchips">{itemsIn(top.id).map(chip)}</div> : null}
+                {itemsIn(top.id).length || (!subs.length && !query) ? (
+                  <div className="catchips">
+                    {itemsIn(top.id).map(chip)}
+                    {!query && !subs.length ? <AddItem section={top.id} /> : null}
+                  </div>
+                ) : null}
                 {subs.map((sub) => {
                   const list = itemsIn(sub.id);
                   if (query && !list.length) return null;
@@ -312,7 +317,7 @@ function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
                       {edit ? <SectionTitle state={state} section={sub} small /> : <span className="subsection-title">{sub.name}</span>}
                       <div className="catchips">
                         {list.map(chip)}
-                        {edit ? <AddItem section={sub.id} /> : null}
+                        {!query ? <AddItem section={sub.id} /> : null}
                       </div>
                     </div>
                   );
@@ -324,10 +329,8 @@ function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
         );
       })}
       {edit ? <AddSection parent={null} label="+ Nouvelle section" /> : null}
-      {query && !state.catItems.some((i) => normName(i.name).includes(query)) ? (
-        <button type="button" className="btn small" onClick={() => { update((s) => addTyped(s, q, me, Date.now())); setQ(''); }}>
-          Ajouter « {q.trim()} » à la liste et au catalogue
-        </button>
+      {query && !state.catItems.some((i) => normName(i.name) === query) ? (
+        <NewCatItem state={state} me={me} name={q} done={() => setQ('')} />
       ) : null}
     </>
   );
@@ -464,5 +467,38 @@ function PriceHistory({ state, item }: { state: AppState; item: CatItem }) {
         <button type="button" className="btn small" disabled={!text.trim()} onClick={add}>Ajouter</button>
       </div>
     </div>
+  );
+}
+
+/** Un article introuvable dans le catalogue : on le crée, dans le rayon deviné (ou choisi). */
+function NewCatItem({ state, me, name, done }: { state: AppState; me: PersonId | null; name: string; done: () => void }) {
+  const [section, setSection] = useState(() => guessSection(state, name));
+  const create = (alsoList: boolean) => {
+    update((s) => {
+      let n = addCatalogItem(s, name, section);
+      if (alsoList) {
+        const item = n.catItems.find((i) => normName(i.name) === normName(name));
+        if (item) n = addFromCatalog(n, item.id, me, Date.now());
+      }
+      return n;
+    });
+    done();
+  };
+  return (
+    <section className="card col tight">
+      <span className="px">« {name.trim()} » n'est pas dans le catalogue</span>
+      <select className="input small" aria-label="Rayon du nouvel article" value={section} onChange={(e) => setSection(e.target.value)}>
+        {tops(state).map((top) => (
+          <optgroup key={top.id} label={top.name}>
+            <option value={top.id}>{top.name}</option>
+            {subsOf(state, top.id).map((sub) => <option key={sub.id} value={sub.id}>{top.name} › {sub.name}</option>)}
+          </optgroup>
+        ))}
+      </select>
+      <div className="grid2">
+        <button type="button" className="btn small primary" onClick={() => create(false)}>Ajouter au catalogue</button>
+        <button type="button" className="btn small" onClick={() => create(true)}>Et sur la liste</button>
+      </div>
+    </section>
   );
 }

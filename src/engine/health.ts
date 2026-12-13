@@ -2,7 +2,7 @@
  * Le carnet de santé des animaux : pesées, vaccins, visites chez le vétérinaire,
  * traitements (vermifuge, anti-puces...) et sorties dehors, avec leurs rappels.
  */
-import type { AppState, HealthEntry, HealthKind, ISODate, PersonId, Species } from './types';
+import type { Animal, AnimalActivity, AppState, HealthEntry, HealthKind, ISODate, PersonId, Species } from './types';
 import { addDays, diffDays } from './dates';
 import { uid } from './actions';
 import { ensureTags, saveExpense } from './finance';
@@ -13,7 +13,33 @@ export const HEALTH_KINDS: { id: HealthKind; label: string; one: string }[] = [
   { id: 'veto', label: 'Vétérinaire', one: 'Visite chez le véto' },
   { id: 'soin', label: 'Traitements', one: 'Traitement' },
   { id: 'sortie', label: 'Sorties', one: 'Sortie' },
+  { id: 'activite', label: 'Activités', one: 'Activité' },
 ];
+
+/** Idées d'activités, avec leur rythme habituel en jours (null : quand on veut). */
+export const ACTIVITY_IDEAS: Record<Species, { name: string; every: number | null }[]> = {
+  chat: [
+    { name: 'Couper les griffes', every: 21 },
+    { name: 'Brossage', every: 7 },
+    { name: 'Toilettage', every: 60 },
+    { name: 'Nettoyer les oreilles', every: 30 },
+    { name: 'Nettoyer les yeux', every: 7 },
+    { name: 'Brosser les dents', every: 7 },
+    { name: 'Changer la fontaine', every: 14 },
+    { name: 'Laver le panier', every: 30 },
+    { name: 'Séance de jeu', every: null },
+  ],
+  chien: [
+    { name: 'Couper les griffes', every: 30 },
+    { name: 'Brossage', every: 7 },
+    { name: 'Bain', every: 60 },
+    { name: 'Toilettage', every: 60 },
+    { name: 'Nettoyer les oreilles', every: 14 },
+    { name: 'Brosser les dents', every: 7 },
+    { name: 'Laver le panier', every: 30 },
+    { name: 'Éducation', every: null },
+  ],
+};
 
 /** Vaccins courants, et le délai habituel avant le rappel (en mois). */
 export const VACCINS: Record<Species, { name: string; months: number }[]> = {
@@ -37,8 +63,6 @@ export const SOINS: { name: string; months: number }[] = [
   { name: 'Anti-puces', months: 1 },
   { name: 'Anti-tiques', months: 1 },
   { name: 'Médicament', months: 0 },
-  { name: 'Griffes', months: 1 },
-  { name: 'Toilettage', months: 2 },
 ];
 
 export const VETO_REASONS = ['Contrôle', 'Vaccins', 'Malade', 'Blessure', 'Dents', 'Stérilisation', 'Urgence'];
@@ -154,6 +178,15 @@ export function reminders(state: AppState, today: ISODate, animal?: string): Rem
     const cur = latest.get(key);
     if (!cur || h.date > cur.date || (h.date === cur.date && h.at > cur.at)) latest.set(key, h);
   }
+  // Les activités qui reviennent : le rappel part de la dernière fois
+  for (const a of state.animals) {
+    if (animal && a.id !== animal) continue;
+    for (const act of a.activities ?? []) {
+      if (!act.every) continue;
+      const last = lastActivity(state, a.id, act.id);
+      if (last) latest.set(`${a.id}|act:${act.id}`, { ...last, name: act.name, next: addDays(last.date, act.every) });
+    }
+  }
   return [...latest.values()]
     .filter((h) => h.next)
     .map((h) => {
@@ -165,7 +198,7 @@ export function reminders(state: AppState, today: ISODate, animal?: string): Rem
 
 /** Le nom d'un rappel : « Vaccin Typhus et coryza », « Vermifuge », « Contrôle chez le véto ». */
 export const reminderLabel = (h: HealthEntry): string =>
-  h.kind === 'vaccin' ? `Vaccin ${h.name ?? ''}`.trim() : h.kind === 'veto' ? 'Contrôle chez le véto' : h.name ?? 'Traitement';
+  h.kind === 'activite' ? h.name ?? 'Activité' : h.kind === 'vaccin' ? `Vaccin ${h.name ?? ''}`.trim() : h.kind === 'veto' ? 'Contrôle chez le véto' : h.name ?? 'Traitement';
 
 /** « dans 12 jours », « demain », « aujourd'hui », « en retard de 3 jours ». */
 export const dueText = (days: number): string =>
@@ -193,4 +226,71 @@ export function usualNext(kind: HealthKind, name: string, species: Species, date
     return s && s.months ? addMonths(date, s.months) : null;
   }
   return null;
+}
+
+/* ---------- Activités ---------- */
+
+/** La dernière fois qu'une activité a été faite. */
+export const lastActivity = (state: AppState, animal: string, activity: string): HealthEntry | undefined =>
+  healthOf(state, animal, 'activite').find((h) => h.activity === activity);
+
+export interface ActivityStatus {
+  activity: AnimalActivity;
+  last: ISODate | null;
+  due: ISODate | null;
+  /** Jours avant la prochaine fois (négatif : en retard). */
+  days: number | null;
+  level: 'urgent' | 'bientot' | 'ok' | 'jamais';
+}
+
+export function activityStatus(state: AppState, animal: Animal, today: ISODate): ActivityStatus[] {
+  return (animal.activities ?? []).map((act) => {
+    const last = lastActivity(state, animal.id, act.id)?.date ?? null;
+    const due = last && act.every ? addDays(last, act.every) : null;
+    const days = due ? diffDays(due, today) : null;
+    const level: ActivityStatus['level'] = !last ? 'jamais' : days === null ? 'ok' : days <= 0 ? 'urgent' : days <= 3 ? 'bientot' : 'ok';
+    return { activity: act, last, due, days, level };
+  });
+}
+
+/** Ajoute une activité à un ou plusieurs animaux (même nom : pas de doublon). */
+export function addActivity(state: AppState, animals: string[], name: string, every: number | null): AppState {
+  const n = name.trim();
+  if (!n) return state;
+  return {
+    ...state,
+    animals: state.animals.map((a) => {
+      if (!animals.includes(a.id) || (a.activities ?? []).some((x) => norm(x.name) === norm(n))) return a;
+      return { ...a, activities: [...(a.activities ?? []), { id: uid(), name: n.charAt(0).toUpperCase() + n.slice(1), every }] };
+    }),
+  };
+}
+
+export const updateActivity = (state: AppState, animal: string, id: string, patch: Partial<Pick<AnimalActivity, 'name' | 'every'>>): AppState => ({
+  ...state,
+  animals: state.animals.map((a) => (a.id === animal ? { ...a, activities: (a.activities ?? []).map((x) => (x.id === id ? { ...x, ...patch } : x)) } : a)),
+});
+
+/** Retire l'activité (son historique reste dans le carnet). */
+export const removeActivity = (state: AppState, animal: string, id: string): AppState => ({
+  ...state,
+  animals: state.animals.map((a) => (a.id === animal ? { ...a, activities: (a.activities ?? []).filter((x) => x.id !== id) } : a)),
+});
+
+/** « C'est fait » : une entrée dans le carnet, datée du jour. */
+export function doActivity(state: AppState, animal: string, activity: string, date: ISODate, by: PersonId | null, now: number): AppState {
+  const act = state.animals.find((a) => a.id === animal)?.activities?.find((x) => x.id === activity);
+  if (!act) return state;
+  return saveHealth(state, { animal, kind: 'activite', date, name: act.name, activity }, by, now);
+}
+
+/** « tous les 21 jours », « toutes les semaines », « tous les mois »... */
+export function everyText(days: number | null): string {
+  if (!days) return 'quand on veut';
+  if (days === 1) return 'tous les jours';
+  if (days === 7) return 'toutes les semaines';
+  if (days % 7 === 0 && days <= 28) return `toutes les ${days / 7} semaines`;
+  if (days === 30) return 'tous les mois';
+  if (days % 30 === 0) return `tous les ${days / 30} mois`;
+  return `tous les ${days} jours`;
 }

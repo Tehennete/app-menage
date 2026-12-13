@@ -6,7 +6,7 @@ import { courseStats, moneyStats, periodStart, usStats } from '../engine/overvie
 import { monthName, monthSummary, shiftMonth, summaryText } from '../engine/summary';
 import { formatWeight, minutesText } from '../engine/health';
 import { durationLabel } from '../engine/statistics';
-import { AnimalAvatar, Avatar, peopleOf, personOf } from './common';
+import { AnimalAvatar, Avatar, HeadCat, type Modal, peopleOf, personOf } from './common';
 import { Bilan } from './Bilan';
 import { BlinkCat, Icon, TagIcon } from './sprites';
 
@@ -22,7 +22,7 @@ const monthShort = (m: string) => new Date(m + '-15T12:00:00').toLocaleDateStrin
 const monthLong = (m: string) => new Date(m + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
 
 /** L'onglet Bilan : ménage, courses, finances et vie à plusieurs, au même endroit. */
-export function Overview({ state, today, usLabel }: { state: AppState; today: ISODate; usLabel: string }) {
+export function Overview({ state, today, usLabel, open }: { state: AppState; today: ISODate; usLabel: string; open: (m: Modal) => void }) {
   const [part, setPart] = useState<Part>('mois');
   const [range, setRange] = useState<Range>(1);
   const from = periodStart(today, range);
@@ -40,7 +40,7 @@ export function Overview({ state, today, usLabel }: { state: AppState; today: IS
           <span className="sub">{state.home.name}</span>
           <h1>Bilan</h1>
         </div>
-        <BlinkCat fur="blanc" mood="ok" size={40} />
+        <HeadCat state={state} fur="blanc" open={open} index={5} />
       </header>
       <div className="grid5" role="tablist" aria-label="Rubriques du bilan">
         {parts.map((p) => (

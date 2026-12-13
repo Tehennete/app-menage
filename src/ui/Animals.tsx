@@ -7,7 +7,7 @@ import { update } from '../store';
 import { AnimalAvatar, Field, LEVEL_COLOR, type Modal, Sheet, formatTime, namesOf } from './common';
 import { ACCESSORIES, ACCESSORY_IDS, BlinkCat, COATS, COAT_IDS, Cat, moodOf } from './sprites';
 import { PhotoPicker } from './Sheets';
-import { type Editing, HealthEditor, HealthPanel, OutingsPanel } from './Health';
+import { ActivitiesPanel, type Editing, HealthEditor, HealthPanel, OutingsPanel } from './Health';
 import { formatWeight, outingsWeek, reminders, weightTrend } from '../engine/health';
 
 const SPECIES: { id: Species; label: string }[] = [
@@ -106,7 +106,7 @@ function AnimalView({ state, today, idx, animal, open, edit, close }: {
   const rows = useMemo(() => careOf(state, animal.id, today, idx), [state, animal.id, today, idx]);
   const level = careLevel(rows);
   const [linking, setLinking] = useState(false);
-  const [tab, setTab] = useState<'soins' | 'sante' | 'sorties'>('soins');
+  const [tab, setTab] = useState<'soins' | 'activites' | 'sante' | 'sorties'>('soins');
   const [entry, setEntry] = useState<Editing | null>(null);
   const age = animal.born ? ageLabel(animal.born, today) : '';
   const coat = animal.photo ? '' : COATS[animal.fur]?.label ?? '';
@@ -148,12 +148,13 @@ function AnimalView({ state, today, idx, animal, open, edit, close }: {
         </button>
       </div>
 
-      <div className="tabs3" role="tablist" aria-label={'Fiche de ' + animal.name}>
-        {([['soins', 'Au quotidien'], ['sante', 'Santé'], ['sorties', 'Sorties']] as const).map(([id, label]) => (
+      <div className="tabs4" role="tablist" aria-label={'Fiche de ' + animal.name}>
+        {([['soins', 'Quotidien'], ['activites', 'Activités'], ['sante', 'Santé'], ['sorties', 'Sorties']] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab" className={'pill tab' + (tab === id ? ' on' : '')} aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>
         ))}
       </div>
 
+      {tab === 'activites' ? <ActivitiesPanel state={state} animal={animal} today={today} /> : null}
       {tab === 'sante' ? <HealthPanel state={state} animal={animal} today={today} edit={setEntry} /> : null}
       {tab === 'sorties' ? <OutingsPanel state={state} animal={animal} today={today} edit={setEntry} /> : null}
 

@@ -1,20 +1,21 @@
 import { type CSSProperties, type FormEvent, useEffect, useMemo, useState } from 'react';
-import type { AppState, Note, PersonId, Wish, WishKind } from '../engine/types';
+import type { AppState, ISODate, Note, PersonId, Wish, WishKind } from '../engine/types';
 import {
   WISH_KINDS, addNote, addWish, guessWishKind, markRead, pickWish, pruneTogether, removeNote, removeWish, setWishDone, toggleHeart,
   toggleLike, unreadNotes, updateWish,
 } from '../engine/together';
 import { update } from '../store';
 import { useMe } from '../sync/manager';
-import { Avatar, Cats, namesOf, peopleOf, personOf } from './common';
+import { AnimalAvatar, Avatar, Cats, HeadCat, type Modal, namesOf, peopleOf, personOf } from './common';
+import { activityStatus, dueText, formatWeight, reminderLabel, reminders, weightTrend } from '../engine/health';
+import { ageLabel } from '../engine/engine';
 import { BlinkCat, Icon } from './sprites';
 import { playSound } from './sounds';
 
-type Part = 'envies' | 'mots';
+type Part = 'animaux' | 'envies' | 'mots';
 
 /** Titre de l'onglet selon le foyer. */
-export const togetherLabel = (state: AppState): string =>
-  state.home.kind === 'seul' || peopleOf(state).length === 1 ? 'Perso' : state.home.kind === 'couple' ? 'Nous' : 'Ensemble';
+export const togetherLabel = (_state: AppState): string => 'Foyer';
 
 /** « à l'instant », « il y a 5 min », « hier à 18h10 », « le 3 déc. ». */
 export function agoLabel(at: number, now: number): string {
@@ -31,10 +32,10 @@ export function agoLabel(at: number, now: number): string {
   return 'le ' + d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 }
 
-export function Together({ state }: { state: AppState }) {
+export function Together({ state, today, open }: { state: AppState; today: ISODate; open: (m: Modal) => void }) {
   const me = useMe();
   const solo = peopleOf(state).length === 1;
-  const [part, setPart] = useState<Part>('envies');
+  const [part, setPart] = useState<Part>(state.animals.length ? 'animaux' : 'envies');
   const unread = me ? unreadNotes(state, me).length : 0;
 
   // Range de temps en temps ce qui est trop vieux (achats, mots lus depuis longtemps)
@@ -43,6 +44,7 @@ export function Together({ state }: { state: AppState }) {
   }, []);
 
   const parts: { id: Part; label: string }[] = [
+    { id: 'animaux', label: 'Animaux' },
     { id: 'envies', label: 'Envies' },
     ...(solo ? [] : [{ id: 'mots' as Part, label: unread ? `Mots (${unread})` : 'Mots' }]),
   ];
@@ -52,12 +54,12 @@ export function Together({ state }: { state: AppState }) {
       <header className="head">
         <div className="head-text">
           <span className="sub">{state.home.name}</span>
-          <h1>{togetherLabel(state)}</h1>
+          <h1>Le foyer</h1>
         </div>
-        <BlinkCat fur="calico" mood="ok" size={40} />
+        <HeadCat state={state} fur="calico" open={open} index={0} />
       </header>
       {parts.length > 1 ? (
-      <div className="grid2" role="tablist" aria-label="Rubriques">
+      <div className={parts.length === 3 ? 'grid3' : 'grid2'} role="tablist" aria-label="Rubriques">
         {parts.map((p) => (
           <button type="button" role="tab" key={p.id} className={'pill tab' + (p.id === part ? ' on' : '')} aria-selected={p.id === part} onClick={() => setPart(p.id)}>
             {p.label}
@@ -65,8 +67,37 @@ export function Together({ state }: { state: AppState }) {
         ))}
       </div>
       ) : null}
+      {part === 'animaux' ? <AnimalsPart state={state} today={today} open={open} /> : null}
       {part === 'envies' ? <Wishes state={state} me={me} /> : null}
       {part === 'mots' ? <Notes state={state} me={me} /> : null}
+    </div>
+  );
+}
+
+/* ---------- Les animaux du foyer ---------- */
+
+function AnimalsPart({ state, today, open }: { state: AppState; today: ISODate; open: (m: Modal) => void }) {
+  return (
+    <div className="col">
+      {state.animals.map((a) => {
+        const rem = reminders(state, today, a.id)[0];
+        const acts = activityStatus(state, a, today).filter((x) => x.days !== null && x.days <= 0);
+        const w = weightTrend(state, a.id);
+        const age = a.born ? ageLabel(a.born, today) : '';
+        return (
+          <button key={a.id} type="button" className="card petcard" onClick={() => open({ kind: 'animal', id: a.id })}>
+            <AnimalAvatar animal={a} size={56} />
+            <span className="col tight grow">
+              <span className="px big">{a.name}</span>
+              <span className="sub">{[a.species === 'chien' ? 'Chien' : 'Chat', age, w ? formatWeight(w.last) : ''].filter(Boolean).join(' · ')}</span>
+              {acts.length ? <span className="sub due">À faire : {acts.map((x) => x.activity.name.toLowerCase()).join(', ')}</span> : null}
+              {rem && rem.days <= 14 ? <span className={'sub ' + (rem.days <= 0 ? 'due' : 'soon')}>{reminderLabel(rem.entry)} : {dueText(rem.days)}</span> : null}
+            </span>
+          </button>
+        );
+      })}
+      <button type="button" className="btn" onClick={() => open({ kind: 'animal', id: null })}>+ Ajouter un animal</button>
+      {state.animals.length ? <span className="hint">Touchez un animal pour sa fiche : activités, santé, sorties.</span> : <span className="hint">Chat, chien... Ajoutez vos animaux pour suivre leurs soins, leur santé et les voir vivre dans l'appartement.</span>}
     </div>
   );
 }

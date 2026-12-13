@@ -2,13 +2,14 @@
  * Le carnet de santé d'un animal, dans sa fiche : rappels, poids, visites, traitements, sorties.
  */
 import { useMemo, useState } from 'react';
-import type { Animal, AppState, HealthEntry, HealthKind, ISODate, PersonId } from '../engine/types';
+import type { Animal, AnimalActivity, AppState, HealthEntry, HealthKind, ISODate, PersonId } from '../engine/types';
 import {
+  ACTIVITY_IDEAS, type ActivityStatus, activityStatus, addActivity, doActivity, everyText, removeActivity, updateActivity,
   HEALTH_KINDS, OUTING_PLACES, SOINS, VACCINS, VETO_REASONS, type Reminder, deleteHealth, dueText, formatWeight, healthOf, minutesText, outingsWeek,
   parseWeight, reminderLabel, reminders, saveHealth, usualNext, weightTrend, weights, addMonths,
 } from '../engine/health';
 import { formatMoney, moneyInput, parseMoney } from '../engine/finance';
-import { formatShort } from '../engine/dates';
+import { diffDays, formatShort } from '../engine/dates';
 import { update } from '../store';
 import { useMe } from '../sync/manager';
 import { Field, LEVEL_COLOR, peopleOf, personOf } from './common';
@@ -20,6 +21,7 @@ export const KIND_ICON: Record<HealthKind, { icon: string; color: string }> = {
   veto: { icon: 'cross', color: '#ff8fab' },
   soin: { icon: 'pill', color: '#e3a3ff' },
   sortie: { icon: 'tree', color: '#ffd34d' },
+  activite: { icon: 'scissors', color: '#7fd4ff' },
 };
 
 const REMINDER_COLOR: Record<Reminder['level'], string> = { urgent: LEVEL_COLOR.urgent, bientot: LEVEL_COLOR.todo, 'plus-tard': 'var(--muted)' };
@@ -31,12 +33,12 @@ export type Editing = { kind: HealthKind; id: string | null; preset?: Partial<He
 export function HealthPanel({ state, animal, today, edit }: { state: AppState; animal: Animal; today: ISODate; edit: (e: Editing) => void }) {
   const rem = reminders(state, today, animal.id);
   const trend = weightTrend(state, animal.id);
-  const history = healthOf(state, animal.id).filter((h) => h.kind !== 'sortie' && h.kind !== 'poids');
+  const history = healthOf(state, animal.id).filter((h) => h.kind !== 'sortie' && h.kind !== 'poids' && h.kind !== 'activite');
   const [all, setAll] = useState(false);
   return (
     <div className="col">
       <div className="healthbtns">
-        {HEALTH_KINDS.filter((k) => k.id !== 'sortie').map((k) => (
+        {HEALTH_KINDS.filter((k) => k.id !== 'sortie' && k.id !== 'activite').map((k) => (
           <button key={k.id} type="button" className="healthbtn" onClick={() => edit({ kind: k.id, id: null })}>
             <TagIcon icon={KIND_ICON[k.id].icon} color={KIND_ICON[k.id].color} size={22} />
             <span>{k.id === 'poids' ? 'Peser' : k.one}</span>
@@ -101,7 +103,7 @@ export function HealthPanel({ state, animal, today, edit }: { state: AppState; a
 }
 
 function HistoryRow({ state, h, onClick }: { state: AppState; h: HealthEntry; onClick: () => void }) {
-  const title = h.kind === 'vaccin' ? `Vaccin ${h.name ?? ''}` : h.kind === 'veto' ? `Véto${h.name ? ' · ' + h.name : ''}` : h.kind === 'sortie' ? `${h.where ?? 'Sortie'}${h.minutes ? ' · ' + minutesText(h.minutes) : ''}` : h.name ?? 'Traitement';
+  const title = h.kind === 'activite' ? h.name ?? 'Activité' : h.kind === 'vaccin' ? `Vaccin ${h.name ?? ''}` : h.kind === 'veto' ? `Véto${h.name ? ' · ' + h.name : ''}` : h.kind === 'sortie' ? `${h.where ?? 'Sortie'}${h.minutes ? ' · ' + minutesText(h.minutes) : ''}` : h.name ?? 'Traitement';
   const details = [formatShort(h.date), h.kind === 'veto' && h.where ? h.where : '', h.cost ? formatMoney(h.cost, state.finance.currency) : '', h.by && peopleOf(state).length > 1 ? personOf(state, h.by).name : ''].filter(Boolean);
   return (
     <button type="button" className="row healthrow" onClick={onClick}>
@@ -271,7 +273,8 @@ export function HealthEditor({ state, animal, today, editing, done }: { state: A
           kind,
           date,
           grams: kind === 'poids' ? grams! : undefined,
-          name: kind === 'vaccin' || kind === 'soin' || kind === 'veto' ? name.trim() || undefined : undefined,
+          name: kind === 'vaccin' || kind === 'soin' || kind === 'veto' || kind === 'activite' ? name.trim() || undefined : undefined,
+          activity: kind === 'activite' ? existing?.activity ?? editing.preset?.activity : undefined,
           next: kind === 'vaccin' || kind === 'soin' || kind === 'veto' ? next : undefined,
           minutes: kind === 'sortie' ? minutes : undefined,
           where: kind === 'sortie' || kind === 'veto' ? where.trim() || undefined : undefined,
@@ -313,6 +316,12 @@ export function HealthEditor({ state, animal, today, editing, done }: { state: A
             ))}
           </div>
           <input className="input" aria-label="Nom" placeholder="Ou un autre nom" value={name} onChange={(e) => pickName(e.target.value)} />
+        </Field>
+      ) : null}
+
+      {kind === 'activite' ? (
+        <Field label="Activité">
+          <input className="input" aria-label="Nom" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
       ) : null}
 
@@ -397,5 +406,148 @@ export function HealthEditor({ state, animal, today, editing, done }: { state: A
         )
       ) : null}
     </div>
+  );
+}
+
+/* ---------- Onglet Activités ---------- */
+
+const RHYTHMS: [string, number | null][] = [['Quand on veut', null], ['1 sem.', 7], ['2 sem.', 14], ['3 sem.', 21], ['1 mois', 30], ['2 mois', 60], ['3 mois', 90]];
+
+const statusText = (st: ActivityStatus, today: ISODate): string => {
+  if (!st.last) return 'Jamais noté';
+  const ago = diffDays(today, st.last);
+  const when = ago === 0 ? "fait aujourd'hui" : ago === 1 ? 'fait hier' : `fait il y a ${ago} jours`;
+  if (st.days === null) return when;
+  return `${when} · ${st.days <= 0 ? (st.days === 0 ? "à refaire aujourd'hui" : `à refaire (${-st.days} j de retard)`) : st.days === 1 ? 'à refaire demain' : `à refaire dans ${st.days} jours`}`;
+};
+
+export function ActivitiesPanel({ state, animal, today }: { state: AppState; animal: Animal; today: ISODate }) {
+  const me = useMe();
+  const list = activityStatus(state, animal, today).sort((a, b) => (a.days ?? 999) - (b.days ?? 999));
+  const [adding, setAdding] = useState(!list.length);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [justDone, setJustDone] = useState<string | null>(null);
+  const history = healthOf(state, animal.id, 'activite').slice(0, 8);
+  const color = (st: ActivityStatus) => (st.level === 'urgent' ? LEVEL_COLOR.urgent : st.level === 'bientot' ? LEVEL_COLOR.todo : undefined);
+  return (
+    <div className="col">
+      {list.map((st) =>
+        editing === st.activity.id ? (
+          <ActivityEditor key={st.activity.id} state={state} animal={animal} activity={st.activity} done={() => setEditing(null)} />
+        ) : (
+          <div key={st.activity.id} className="row activity">
+            <TagIcon icon="scissors" color={KIND_ICON.activite.color} size={20} />
+            <button type="button" className="row-main" onClick={() => setEditing(st.activity.id)}>
+              <span>{st.activity.name}</span>
+              <span className="sub" style={{ color: color(st) }}>{statusText(st, today)}</span>
+              <span className="sub">{everyText(st.activity.every)}</span>
+            </button>
+            <button
+              type="button"
+              className={'btn small' + (st.level === 'urgent' || st.level === 'jamais' ? ' primary' : '')}
+              disabled={st.last === today && justDone === st.activity.id}
+              onClick={() => { update((s) => doActivity(s, animal.id, st.activity.id, today, me, Date.now())); setJustDone(st.activity.id); }}
+            >
+              {st.last === today && justDone === st.activity.id ? 'Noté' : 'Fait'}
+            </button>
+          </div>
+        ),
+      )}
+
+      {adding ? <NewActivity state={state} animal={animal} done={() => setAdding(false)} /> : <button type="button" className="btn small" onClick={() => setAdding(true)}>+ Nouvelle activité</button>}
+
+      {history.length ? (
+        <section className="col tight">
+          <h3 className="section-title">Dernières fois</h3>
+          {history.map((h) => (
+            <div key={h.id} className="row healthrow">
+              <span className="row-main">
+                <span>{h.name}</span>
+                <span className="sub">{formatShort(h.date)}{h.by && peopleOf(state).length > 1 ? ` · ${personOf(state, h.by).name}` : ''}</span>
+              </span>
+              <button type="button" className="iconbtn small" aria-label={`Annuler : ${h.name} le ${formatShort(h.date)}`} onClick={() => update((s) => deleteHealth(s, h.id))}>×</button>
+            </div>
+          ))}
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function NewActivity({ state, animal, done }: { state: AppState; animal: Animal; done: () => void }) {
+  const [name, setName] = useState('');
+  const [every, setEvery] = useState<number | null>(null);
+  const [custom, setCustom] = useState('');
+  const same = state.animals.filter((a) => a.species === animal.species && a.id !== animal.id);
+  const [all, setAll] = useState(same.length > 0);
+  const have = new Set((animal.activities ?? []).map((a) => a.name.toLowerCase()));
+  const ideas = ACTIVITY_IDEAS[animal.species].filter((i) => !have.has(i.name.toLowerCase()));
+  const days = custom.trim() ? Math.max(1, Math.round(Number(custom))) : every;
+  const save = () => {
+    if (!name.trim()) return;
+    update((s) => addActivity(s, [animal.id, ...(all ? same.map((a) => a.id) : [])], name, Number.isFinite(days as number) ? days : null));
+    setName('');
+    setEvery(null);
+    setCustom('');
+    done();
+  };
+  return (
+    <section className="card col tight">
+      <h3 className="section-title">Nouvelle activité</h3>
+      {ideas.length ? (
+        <div className="chips" role="group" aria-label="Idées">
+          {ideas.map((i) => (
+            <button key={i.name} type="button" className={'chip' + (name === i.name ? ' on' : '')} aria-pressed={name === i.name} onClick={() => { setName(i.name); setEvery(i.every); setCustom(''); }}>{i.name}</button>
+          ))}
+        </div>
+      ) : null}
+      <input className="input" aria-label="Nom de l'activité" placeholder="Ou la vôtre : jouer à la canne à pêche..." value={name} onChange={(e) => setName(e.target.value)} />
+      <span className="sub">Revient</span>
+      <div className="chips" role="group" aria-label="Rythme">
+        {RHYTHMS.map(([label, d]) => (
+          <button key={label} type="button" className={'chip' + (!custom && every === d ? ' on' : '')} aria-pressed={!custom && every === d} onClick={() => { setEvery(d); setCustom(''); }}>{label}</button>
+        ))}
+      </div>
+      <input className="input small" inputMode="numeric" aria-label="Tous les combien de jours" placeholder="Ou tous les … jours" value={custom} onChange={(e) => setCustom(e.target.value.replace(/\D/g, ''))} />
+      {same.length ? (
+        <label className="checkline">
+          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
+          <span>Aussi pour {same.map((a) => a.name).join(', ')}</span>
+        </label>
+      ) : null}
+      <div className="grid2">
+        <button type="button" className="btn small primary" disabled={!name.trim()} onClick={save}>Ajouter</button>
+        <button type="button" className="btn small" onClick={done}>Annuler</button>
+      </div>
+    </section>
+  );
+}
+
+function ActivityEditor({ state, animal, activity, done }: { state: AppState; animal: Animal; activity: AnimalActivity; done: () => void }) {
+  const [name, setName] = useState(activity.name);
+  const [every, setEvery] = useState<number | null>(activity.every);
+  const [custom, setCustom] = useState(activity.every && !RHYTHMS.some(([, d]) => d === activity.every) ? String(activity.every) : '');
+  const [confirm, setConfirm] = useState(false);
+  const days = custom.trim() ? Math.max(1, Math.round(Number(custom))) : every;
+  void state;
+  return (
+    <section className="card col tight">
+      <input className="input" aria-label="Nom de l'activité" value={name} onChange={(e) => setName(e.target.value)} />
+      <div className="chips" role="group" aria-label="Rythme">
+        {RHYTHMS.map(([label, d]) => (
+          <button key={label} type="button" className={'chip' + (!custom && every === d ? ' on' : '')} aria-pressed={!custom && every === d} onClick={() => { setEvery(d); setCustom(''); }}>{label}</button>
+        ))}
+      </div>
+      <input className="input small" inputMode="numeric" aria-label="Tous les combien de jours" placeholder="Ou tous les … jours" value={custom} onChange={(e) => setCustom(e.target.value.replace(/\D/g, ''))} />
+      <div className="grid3">
+        <button type="button" className="btn small primary" disabled={!name.trim()} onClick={() => { update((s) => updateActivity(s, animal.id, activity.id, { name: name.trim(), every: days })); done(); }}>OK</button>
+        <button type="button" className="btn small" onClick={done}>Annuler</button>
+        {confirm ? (
+          <button type="button" className="btn small danger" onClick={() => { update((s) => removeActivity(s, animal.id, activity.id)); done(); }}>Vraiment ?</button>
+        ) : (
+          <button type="button" className="btn small danger" onClick={() => setConfirm(true)}>Retirer</button>
+        )}
+      </div>
+    </section>
   );
 }

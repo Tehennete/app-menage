@@ -12,7 +12,7 @@ import { uid } from '../engine/actions';
 import { fetchRate } from '../notify/rates';
 import { update } from '../store';
 import { useMe } from '../sync/manager';
-import { Avatar, Field, type Modal, Sheet, peopleOf, personOf } from './common';
+import { Avatar, Field, type Modal, Sheet, peopleOf, personOf, HeadCat } from './common';
 import { BlinkCat, Icon, TagIcon } from './sprites';
 import { TAG_COLORS, TAG_ICON_IDS } from './tagIcons';
 import { PhotoPicker } from './Sheets';
@@ -53,7 +53,7 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
           <span className="sub">{state.home.name}</span>
           <h1>Finances</h1>
         </div>
-        <BlinkCat fur="noir" mood="ok" size={40} />
+        <HeadCat state={state} fur="noir" open={open} index={4} />
       </header>
 
       {!solo ? (

@@ -4,16 +4,17 @@ import { type LogIndex, isAbsent, typicalWeekNeed, weekNeed, weekOneOffs } from 
 import { addAbsence, removeAbsence, setCap } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, addDays, formatShort, monday, weekday } from '../engine/dates';
 import { update } from '../store';
-import { Avatar, Field, Stepper, peopleOf, personOf, pts } from './common';
+import { Avatar, Field, Stepper, peopleOf, personOf, pts, HeadCat, type Modal } from './common';
 import { Icon, furColor } from './sprites';
 
 interface Props {
   state: AppState;
   today: ISODate;
   idx: LogIndex;
+  open: (m: Modal) => void;
 }
 
-export function Week({ state, today, idx }: Props) {
+export function Week({ state, today, idx, open }: Props) {
   const need = useMemo(() => weekNeed(state, today, idx), [state, today, idx]);
   const [day, setDay] = useState(weekday(today));
   const ws = monday(today);
@@ -36,6 +37,7 @@ export function Week({ state, today, idx }: Props) {
           <span className="sub">Du {formatShort(ws)} au {formatShort(addDays(ws, 6))}</span>
           <h1>La semaine</h1>
         </div>
+        <HeadCat state={state} fur="noir" open={open} index={2} />
       </header>
 
       <section className="card col">
