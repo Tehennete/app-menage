@@ -683,3 +683,4 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .variantchip { display: inline-flex; }
 .variantchip .chip.forget { border-left: 0; padding-inline: 8px; }
 .catchip .kinds { opacity: .75; }
+.catchip { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }

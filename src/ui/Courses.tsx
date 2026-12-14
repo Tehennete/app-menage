@@ -4,7 +4,7 @@ import {
   OTHER_SECTION, addCatalogItem, guessSection, addFromCatalog, addSection, addTyped, addVariantLine, deleteCatalogItem, deleteSection, ensureCatalog, favorites,
   forgetVariant, isOnList, openLinesOf, setLineVariant, itemSortOf, moveCatItem, moveSection, sortCatItems, normName, removeFromList, renameSection, suggest, updateCatalogItem,
 } from '../engine/catalog';
-import { clearBought, inCart, lastCheckout, removeShopItem, toggleBought, updateShopItem } from '../engine/together';
+import { clearBought, inCart, lastCheckout, removeShopItem, toggleBought } from '../engine/together';
 import { formatMoney, homeAmount, moneyInput, parseMoney } from '../engine/finance';
 import { type PriceBasis, addCatPrice, basisOf, basisSuffix, estimate, linePrice, lineUnit, normalizeAmount, parseQty, pricesOn, removeCatPrice, setItemBasis, setLinePrice, setLineQty, usualPrice } from '../engine/prices';
 import { formatShort } from '../engine/dates';
@@ -12,7 +12,7 @@ import { update } from '../store';
 import { uid } from '../engine/actions';
 import { useMe } from '../sync/manager';
 import { PriceChart } from './PriceChart';
-import { Avatar, Choice, HeadCat, useWide, type Modal, peopleOf, personOf } from './common';
+import { Avatar, Choice, HeadCat, useLongPress, useWide, type Modal, peopleOf, personOf } from './common';
 import { BlinkCat, Icon } from './sprites';
 import { playSound } from './sounds';
 
@@ -209,16 +209,18 @@ function ListView({ state, me, goCatalog, openModal }: { state: AppState; me: Pe
           <button type="button" className="btn primary checkout" onClick={() => openModal({ kind: 'expense', id: null, type: 'depense', fromCart: true })}>
             <Icon name="coin" size={18} /> Passer en caisse
           </button>
-          {cart.map((x) => (
+          {cart.map((x) => editing === x.id ? (
+            <ListItemEditor key={x.id} state={state} me={me} item={x} done={(next) => setEditing(next ?? null)} />
+          ) : (
             <div key={x.id} className="row shoprow bought">
               <button type="button" className="checkbtn" aria-label={'Remettre sur la liste : ' + lineLabel(x)} onClick={() => update((s) => toggleBought(s, x.id, me, Date.now()))}>
                 <span className="box on"><Icon name="paw" size={16} /></span>
               </button>
-              <span className="col tight grow">
+              <button type="button" className="row-main" aria-label={'Modifier : ' + lineLabel(x)} onClick={() => setEditing(x.id)}>
                 <span className="px row-name done">{x.name}{x.qty ? ` ${x.qty}` : ''}</span>
                 {x.variant ? <span className="sub variant">{x.variant}</span> : null}
                 {withPrices ? <UnitHint state={state} item={x} /> : null}
-              </span>
+              </button>
               {withPrices ? <AmountInput state={state} item={x} /> : null}
               {withPrices ? <PriceInput state={state} item={x} /> : null}
               {several && x.doneBy ? <Avatar person={personOf(state, x.doneBy)} size={22} /> : null}
@@ -247,7 +249,8 @@ function ListItemEditor({ state, me, item, done }: { state: AppState; me: Person
   // Les sortes déjà prises, sauf celles qui sont déjà sur la liste
   const taken = new Set(openLinesOf(state, item.cat ?? '').filter((x) => x.id !== item.id).map((x) => normName(x.variant ?? '')));
   const known = (cat?.variants ?? []).filter((v) => !taken.has(normName(v)));
-  const save = (s: AppState) => setLineVariant(updateShopItem(s, item.id, { qty: qty.trim() || undefined }), item.id, variant);
+  // setLineQty recalcule le prix à l'unité d'un article déjà payé (au panier)
+  const save = (s: AppState) => setLineVariant(setLineQty(s, item.id, qty.trim() || undefined, Date.now()), item.id, variant);
   const another = () => {
     let id: string | null = null;
     update((s) => {
@@ -275,10 +278,11 @@ function ListItemEditor({ state, me, item, done }: { state: AppState; me: Person
       <div className="grid3">
         <button type="button" className="btn small primary" onClick={() => { update(save); done(); }}>OK</button>
         <button type="button" className="btn small" onClick={() => done()}>Annuler</button>
-        <button type="button" className="btn small danger" onClick={() => { update((s) => removeShopItem(s, item.id)); done(); }}>Retirer</button>
+        <button type="button" className="btn small danger" onClick={() => { update((s) => removeShopItem(setLinePrice(s, item.id, null, Date.now()), item.id)); done(); }}>Retirer</button>
       </div>
+      {item.doneAt ? <span className="hint">Déjà dans le panier : la quantité et la sorte se corrigent ici, le prix payé reste à côté de la ligne.</span> : null}
       <button type="button" className="btn small" onClick={another}>+ Une autre sorte de {item.name.toLowerCase()}</button>
-      <span className="hint">Plusieurs sortes du même article (deux marques de steak végétal…) : une ligne chacune, avec sa quantité et son prix. On peut aussi taper « steak végétal (falafels) x2 ». Pour renommer l'article ou changer son rayon : Catalogue, puis « Modifier ».</span>
+      <span className="hint">Plusieurs sortes du même article (deux marques de steak végétal…) : une ligne chacune, avec sa quantité et son prix. On peut aussi taper « steak végétal (falafels) x2 ». Pour renommer l'article ou changer son rayon : appui long dessus dans le catalogue.</span>
     </div>
   );
 }
@@ -288,6 +292,8 @@ function ListItemEditor({ state, me, item, done }: { state: AppState; me: Person
 function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState(false);
+  // L'article ouvert par un appui long, pour le modifier sans passer par « Modifier »
+  const [pressed, setPressed] = useState<string | null>(null);
   const [closed, setClosed] = useState<Set<string>>(new Set());
   // Une sous-section qui vient d'être créée : on peut y ajouter des articles tout de suite
   const [fresh, setFresh] = useState<string | null>(null);
@@ -303,17 +309,15 @@ function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
   const itemsIn = (sectionId: string) =>
     sortCatItems(state, state.catItems.filter((i) => i.section === sectionId && (!query || normName(i.name).includes(query))));
   const customOrder = itemSortOf(state) === 'custom';
-  const chip = (i: CatItem, k: number, all: CatItem[]) => {
+  const chip = (i: CatItem, k: number, all: CatItem[], place = 'rayon') => {
     const on = isOnList(state, i.id);
     const kinds = on ? openLinesOf(state, i.id).length : 0;
     return edit ? (
       <CatItemChip key={i.id} state={state} item={i} move={customOrder && !query ? { first: k === 0, last: k === all.length - 1 } : null} />
+    ) : pressed === place + ':' + i.id ? (
+      <CatItemChip key={i.id} state={state} item={i} move={null} startOpen onClose={() => setPressed(null)} />
     ) : (
-      <button key={i.id} type="button" className={'catchip' + (on ? ' on' : '')} aria-pressed={on} onClick={() => toggle(i)}>
-        {on ? <Icon name="check" size={10} /> : null}
-        {i.name}
-        {kinds > 1 ? <span className="kinds"> ×{kinds}</span> : null}
-      </button>
+      <CatChip key={i.id} item={i} on={on} kinds={kinds} toggle={() => toggle(i)} edit={() => setPressed(place + ':' + i.id)} />
     );
   };
 
@@ -330,7 +334,7 @@ function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
           <div className="spread">
             <h2 className="light">Favoris</h2>
           </div>
-          {favs.length ? <div className="catchips">{favs.map(chip)}</div> : <span className="sub">Les articles que vous ajoutez le plus souvent apparaîtront ici.</span>}
+          {favs.length ? <div className="catchips">{favs.map((i, k, all) => chip(i, k, all, 'fav'))}</div> : <span className="sub">Les articles que vous ajoutez le plus souvent apparaîtront ici.</span>}
         </section>
       ) : null}
 
@@ -444,8 +448,12 @@ function AddItem({ section, fresh = false }: { section: string; fresh?: boolean 
 }
 
 /** En mode modification, un article se renomme, change de rayon ou se supprime. */
-function CatItemChip({ state, item, move }: { state: AppState; item: CatItem; move: { first: boolean; last: boolean } | null }) {
-  const [open, setOpen] = useState(false);
+function CatItemChip({ state, item, move, startOpen = false, onClose }: { state: AppState; item: CatItem; move: { first: boolean; last: boolean } | null; startOpen?: boolean; onClose?: () => void }) {
+  const [open, setOpenRaw] = useState(startOpen);
+  const setOpen = (v: boolean) => {
+    setOpenRaw(v);
+    if (!v) onClose?.();
+  };
   const [name, setName] = useState(item.name);
   const [section, setSection] = useState(item.section);
   if (!open) {
@@ -484,9 +492,21 @@ function CatItemChip({ state, item, move }: { state: AppState; item: CatItem; mo
       <div className="grid3">
         <button type="button" className="btn small primary" onClick={() => { update((s) => updateCatalogItem(s, item.id, { name, section })); setOpen(false); }}>OK</button>
         <button type="button" className="btn small" onClick={() => setOpen(false)}>Annuler</button>
-        <button type="button" className="btn small danger" onClick={() => update((s) => deleteCatalogItem(s, item.id))}>Supprimer</button>
+        <button type="button" className="btn small danger" onClick={() => { update((s) => deleteCatalogItem(s, item.id)); onClose?.(); }}>Supprimer</button>
       </div>
     </div>
+  );
+}
+
+/** Un article du catalogue : un toucher le met sur la liste (ou l'en retire), un appui long l'ouvre pour le modifier. */
+function CatChip({ item, on, kinds, toggle, edit }: { item: CatItem; on: boolean; kinds: number; toggle: () => void; edit: () => void }) {
+  const press = useLongPress(edit, toggle);
+  return (
+    <button type="button" className={'catchip' + (on ? ' on' : '')} aria-pressed={on} title="Appui long : modifier" {...press}>
+      {on ? <Icon name="check" size={10} /> : null}
+      {item.name}
+      {kinds > 1 ? <span className="kinds"> ×{kinds}</span> : null}
+    </button>
   );
 }
 
