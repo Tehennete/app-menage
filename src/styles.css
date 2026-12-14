@@ -357,7 +357,7 @@ span.thanks { cursor: default; }
 .likebtn { display: inline-flex; align-items: center; gap: 4px; flex: none; min-height: 36px; padding: 2px 8px; background: var(--bg); border: 2px solid var(--line); color: var(--muted); font-size: 12px; }
 .likebtn.on { color: #ff6b9a; border-color: #ff6b9a; }
 .btn.dice { background: var(--card); }
-.picked { display: flex; align-items: center; gap: 10px; animation: card-in 0.35s cubic-bezier(.2, 1.4, .5, 1) both; }
+.picked { display: flex; align-items: center; gap: 10px; animation: card-in 0.35s cubic-bezier(.2, 1.4, .5, 1) backwards; }
 .paper { position: relative; padding: 10px 12px 8px; background: var(--paper, #ffe58a); color: #2a2236; border: 2px solid var(--line); box-shadow: 3px 3px 0 var(--line); transform: rotate(-0.6deg); }
 .paper:nth-child(even) { transform: rotate(0.5deg); }
 .paper::before { content: ''; position: absolute; top: -8px; left: 50%; width: 54px; height: 14px; margin-left: -27px; background: rgba(255, 255, 255, 0.55); border: 1px solid rgba(0, 0, 0, 0.12); }
@@ -368,7 +368,7 @@ span.thanks { cursor: default; }
 .paper .linkbtn { color: #2a2236; }
 .paper .likebtn { background: rgba(255, 255, 255, 0.6); }
 .paper-hearts { display: inline-flex; align-items: center; gap: 3px; color: #e0457b; }
-.note-arrival { animation: card-in 0.45s cubic-bezier(.2, 1.4, .5, 1) both; }
+.note-arrival { animation: card-in 0.45s cubic-bezier(.2, 1.4, .5, 1) backwards; }
 
 /* ---------- L'appartement en pixel art ---------- */
 .apartment { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -490,11 +490,16 @@ span.thanks { cursor: default; }
 .bars.tall .barcol { height: 110px; }
 
 /* ---------- Transition entre les pages (courte) ---------- */
-.page { animation: page-in 170ms cubic-bezier(.2, .8, .3, 1) both; }
+.page { animation: page-in 170ms cubic-bezier(.2, .8, .3, 1) backwards; }
 .page.from-left { animation-name: page-in-left; }
+/* Après un balayage, la page suivante arrive de plus loin */
+.swipe-nav .page { animation-name: page-in-far; animation-duration: 180ms; }
+.swipe-nav .page.from-left { animation-name: page-in-far-left; }
+@keyframes page-in-far { from { opacity: 0; transform: translateX(48px); } to { opacity: 1; transform: none; } }
+@keyframes page-in-far-left { from { opacity: 0; transform: translateX(-48px); } to { opacity: 1; transform: none; } }
 @keyframes page-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
 @keyframes page-in-left { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .page { animation: page-fade 120ms ease-out both; } @keyframes page-fade { from { opacity: 0; } to { opacity: 1; } } }
+@media (prefers-reduced-motion: reduce) { .page { animation: page-fade 120ms ease-out backwards; } @keyframes page-fade { from { opacity: 0; } to { opacity: 1; } } }
 
 /* ---------- Page d'une pièce ---------- */
 .roomhead { gap: 10px; justify-content: flex-start; }

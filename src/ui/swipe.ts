@@ -2,16 +2,28 @@
  * Balayer l'écran de gauche à droite (ou l'inverse) :
  * - dans le tiers bas, on passe d'une page à l'autre (Ménage, Courses, Finances…) ;
  * - dans les deux tiers hauts, d'un onglet à l'autre de la page (Aujourd'hui, Pièces, Semaine…).
- * Les champs, les curseurs, les zones qui défilent sur le côté et les bords de l'écran
+ * Le contenu suit le doigt ; lâché assez loin (ou d'un coup sec), il part et le suivant arrive
+ * de l'autre côté ; sinon il revient en place. Sans voisin de ce côté, il résiste (effet élastique).
+ * Les champs, les zones qui défilent sur le côté, les fenêtres ouvertes et les bords de l'écran
  * (le geste « retour » du téléphone) ne déclenchent rien.
  */
 import { useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 
 export type SwipeZone = 'pages' | 'tabs';
 
-const MIN_DX = 60;
-const MAX_MS = 700;
+export interface SwipePages {
+  /** Y a-t-il une page de ce côté ? */
+  has: (step: 1 | -1) => boolean;
+  /** Y aller. */
+  go: (step: 1 | -1) => void;
+}
+
 const EDGE = 24;
+const LOCK = 10;
+const EASE = 'cubic-bezier(.2, .8, .3, 1)';
+/** Distance d'arrivée du contenu suivant après un balayage (px). */
+const IN_FROM = 48;
 
 /** Un élément (ou un parent) défile-t-il de côté ? On lui laisse alors le geste. */
 function scrollsSideways(el: Element | null): boolean {
@@ -24,77 +36,179 @@ function scrollsSideways(el: Element | null): boolean {
   return false;
 }
 
-export function useSwipe(onSwipe: (zone: SwipeZone, step: 1 | -1) => void, enabled: boolean) {
-  const cb = useRef(onSwipe);
-  cb.current = onSwipe;
+/** La barre d'onglets de la page affichée (la première), avec l'onglet actif. */
+function tabBar() {
+  const list = document.querySelector('main [role="tablist"]');
+  if (!list) return null;
+  const tabs = [...list.querySelectorAll<HTMLElement>('[role="tab"]')];
+  const cur = tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true');
+  return cur < 0 ? null : { list, tabs, cur };
+}
+
+/** Ce qui bouge sous la barre d'onglets : tout ce qui la suit dans la page (la barre reste en place). */
+function belowBar(list: Element): HTMLElement[] {
+  const main = list.closest('main');
+  const out: HTMLElement[] = [];
+  for (let n: Element | null = list; n && n !== main; n = n.parentElement) {
+    for (let sib = n.nextElementSibling; sib; sib = sib.nextElementSibling) out.push(sib as HTMLElement);
+  }
+  return out;
+}
+
+const setStyle = (els: HTMLElement[], transform: string, opacity: string, transition: string) => {
+  for (const el of els) {
+    el.style.transition = transition;
+    el.style.transform = transform;
+    el.style.opacity = opacity;
+  }
+};
+const clear = (els: HTMLElement[]) => setStyle(els, '', '', '');
+
+/** Le contenu suivant arrive du côté d'où on l'a fait venir. */
+function slideIn(els: HTMLElement[], step: 1 | -1) {
+  for (const el of els) {
+    if (!el.isConnected) continue;
+    el.animate(
+      [
+        { opacity: 0, transform: `translateX(${step * IN_FROM}px)` },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 180, easing: EASE },
+    );
+  }
+}
+
+export function useSwipe(pages: SwipePages, enabled: boolean) {
+  const cb = useRef(pages);
+  cb.current = pages;
   const on = useRef(enabled);
   on.current = enabled;
   useEffect(() => {
-    let start: { x: number; y: number; t: number; zone: SwipeZone } | null = null;
+    interface Drag {
+      x: number;
+      y: number;
+      t: number;
+      zone: SwipeZone;
+      lock: 'x' | 'y' | null;
+      els: HTMLElement[];
+      /** Pour chaque sens : y a-t-il un voisin ? */
+      can: { [k in 1 | -1]: boolean };
+      /** Les onglets, si on change d'onglet. */
+      bar: ReturnType<typeof tabBar>;
+    }
+    let d: Drag | null = null;
+    let busy = false;
+
     const onStart = (e: TouchEvent) => {
-      start = null;
-      if (!on.current || e.touches.length !== 1) return;
+      d = null;
+      if (!on.current || busy || e.touches.length !== 1) return;
       const t = e.touches[0];
       const target = e.target as Element | null;
       if (t.clientX < EDGE || t.clientX > window.innerWidth - EDGE) return;
       if (target?.closest('input, textarea, select, [contenteditable="true"], .sheet, .overlay, .noswipe')) return;
       if (scrollsSideways(target)) return;
-      start = { x: t.clientX, y: t.clientY, t: Date.now(), zone: t.clientY > (window.innerHeight * 2) / 3 ? 'pages' : 'tabs' };
+      d = { x: t.clientX, y: t.clientY, t: Date.now(), zone: t.clientY > (window.innerHeight * 2) / 3 ? 'pages' : 'tabs', lock: null, els: [], can: { 1: false, [-1]: false } as Drag['can'], bar: null };
     };
+
+    const prepare = (g: Drag) => {
+      const bar = g.zone === 'tabs' ? tabBar() : null;
+      if (g.zone === 'tabs' && !bar) {
+        // Pas d'onglets (ou la page se charge encore) : rien à faire dans le haut de l'écran
+        g.lock = 'y';
+        return;
+      }
+      if (g.zone === 'tabs' && bar) {
+        g.bar = bar;
+        g.els = belowBar(bar.list);
+        g.can = { 1: !!bar.tabs[bar.cur + 1], [-1]: !!bar.tabs[bar.cur - 1] } as Drag['can'];
+      } else {
+        const main = document.querySelector('main');
+        g.els = main ? [main as HTMLElement] : [];
+        g.can = { 1: cb.current.has(1), [-1]: cb.current.has(-1) } as Drag['can'];
+      }
+    };
+
+    const onMove = (e: TouchEvent) => {
+      const g = d;
+      if (!g || g.lock === 'y') return;
+      const t = e.touches[0];
+      const dx = t.clientX - g.x;
+      const dy = t.clientY - g.y;
+      if (!g.lock) {
+        if (Math.abs(dy) > LOCK && Math.abs(dy) >= Math.abs(dx)) {
+          g.lock = 'y';
+          return;
+        }
+        if (Math.abs(dx) < LOCK || Math.abs(dx) < 1.3 * Math.abs(dy)) return;
+        g.lock = 'x';
+        prepare(g);
+        if (g.lock !== 'x') return;
+      }
+      // Pendant le balayage, la page ne défile pas de haut en bas
+      if (e.cancelable) e.preventDefault();
+      const step: 1 | -1 = dx < 0 ? 1 : -1;
+      const w = window.innerWidth;
+      // Sans voisin de ce côté : ça résiste
+      const shift = g.can[step] ? dx : dx * 0.25;
+      const fade = g.can[step] ? Math.min(0.45, (Math.abs(dx) / w) * 0.8) : 0;
+      setStyle(g.els, `translateX(${shift}px)`, String(1 - fade), 'none');
+    };
+
     const onEnd = (e: TouchEvent) => {
-      const s = start;
-      start = null;
-      if (!s || !on.current) return;
+      const g = d;
+      d = null;
+      if (!g || g.lock !== 'x') return;
       const t = e.changedTouches[0];
-      const dx = t.clientX - s.x;
-      const dy = t.clientY - s.y;
-      if (Date.now() - s.t > MAX_MS || Math.abs(dx) < MIN_DX || Math.abs(dx) < 1.6 * Math.abs(dy)) return;
-      // Le doigt va vers la gauche : la suite, à droite
-      cb.current(s.zone, dx < 0 ? 1 : -1);
+      const dx = t.clientX - g.x;
+      const step: 1 | -1 = dx < 0 ? 1 : -1;
+      const w = window.innerWidth;
+      const fast = Date.now() - g.t < 350 && Math.abs(dx) > 50;
+      const go = g.can[step] && on.current && (Math.abs(dx) > w * 0.28 || fast);
+      if (!go) {
+        // Retour en place
+        setStyle(g.els, 'none', '1', `transform 180ms ${EASE}, opacity 180ms ${EASE}`);
+        window.setTimeout(() => clear(g.els), 200);
+        return;
+      }
+      busy = true;
+      // Le contenu actuel finit de partir du côté du doigt…
+      setStyle(g.els, `translateX(${-step * w * 0.45}px)`, '0', `transform 110ms ease-in, opacity 110ms ease-in`);
+      window.setTimeout(() => {
+        // …puis le suivant arrive de l'autre côté
+        document.documentElement.classList.add('swipe-nav');
+        // Rendu tout de suite : pas d'image intermédiaire avec l'ancien contenu remis en place
+        flushSync(() => {
+          if (g.zone === 'tabs' && g.bar) g.bar.tabs[g.bar.cur + step].click();
+          else cb.current.go(step);
+        });
+        requestAnimationFrame(() => {
+          clear(g.els);
+          // Les onglets dans la page (Courses, Finances…) : leur contenu n'est pas une nouvelle page
+          if (g.zone === 'tabs' && g.bar && g.bar.list.closest('.page')) slideIn(belowBar(g.bar.list), step);
+          busy = false;
+          window.setTimeout(() => document.documentElement.classList.remove('swipe-nav'), 220);
+        });
+      }, 110);
     };
+
     const cancel = () => {
-      start = null;
+      if (d?.lock === 'x') {
+        const els = d.els;
+        setStyle(els, 'none', '1', `transform 180ms ${EASE}, opacity 180ms ${EASE}`);
+        window.setTimeout(() => clear(els), 200);
+      }
+      d = null;
     };
+
     document.addEventListener('touchstart', onStart, { passive: true });
+    document.addEventListener('touchmove', onMove, { passive: false });
     document.addEventListener('touchend', onEnd, { passive: true });
     document.addEventListener('touchcancel', cancel, { passive: true });
     return () => {
       document.removeEventListener('touchstart', onStart);
+      document.removeEventListener('touchmove', onMove);
       document.removeEventListener('touchend', onEnd);
       document.removeEventListener('touchcancel', cancel);
     };
   }, []);
-}
-
-/**
- * Passe à l'onglet voisin de la page affichée (la première barre d'onglets de la page).
- * Faux s'il n'y a pas d'onglet de ce côté (ou pas d'onglets du tout).
- */
-export function stepTab(step: 1 | -1, animate: boolean): boolean | null {
-  const list = document.querySelector('main [role="tablist"]');
-  if (!list) return null;
-  const tabs = [...list.querySelectorAll<HTMLElement>('[role="tab"]')];
-  const cur = tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true');
-  const next = tabs[cur + step];
-  if (cur < 0 || !next) return false;
-  next.click();
-  if (animate) {
-    // Le contenu sous la barre d'onglets arrive du côté de l'onglet choisi (la barre, elle, ne bouge pas)
-    requestAnimationFrame(() => {
-      const page = list.closest('.page');
-      if (!page) return;
-      for (let n: Element | null = list; n && n !== page; n = n.parentElement) {
-        for (let sib = n.nextElementSibling; sib; sib = sib.nextElementSibling) {
-          sib.animate(
-            [
-              { opacity: 0, transform: `translateX(${step * 14}px)` },
-              { opacity: 1, transform: 'none' },
-            ],
-            { duration: 170, easing: 'cubic-bezier(.2, .8, .3, 1)' },
-          );
-        }
-      }
-    });
-  }
-  return true;
 }
