@@ -7,10 +7,7 @@ import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-600.css';
 import './styles.css';
 import { preloadPhotos } from './photoStore';
-import { applyFeel } from './ui/navFeel';
 import { UPDATE_EVENT } from './ui/UpdateBar';
-
-applyFeel();
 
 // Pas de zoom à deux doigts (Safari sur iPhone ignore la consigne de la page)
 document.addEventListener('gesturestart', (e) => e.preventDefault());

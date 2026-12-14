@@ -2,14 +2,15 @@
  * Balayer l'écran de gauche à droite (ou l'inverse) :
  * - dans le tiers bas, on passe d'une page à l'autre (Ménage, Courses, Finances…) ;
  * - dans les deux tiers hauts, d'un onglet à l'autre de la page (Aujourd'hui, Pièces, Semaine…).
- * Le contenu suit le doigt ; lâché assez loin (ou d'un coup sec), il part et le suivant arrive
- * de l'autre côté ; sinon il revient en place. Sans voisin de ce côté, il résiste (effet élastique).
+ * Style « carrousel à ressort » : la page entière suit le doigt, sans fondu ; lâchée assez loin (ou d'un
+ * coup sec), elle part et la suivante arrive de l'autre côté avec un léger rebond ; sinon elle revient
+ * en place. Sans voisin de ce côté, elle résiste (effet élastique). L'onglet actif et les oreilles du
+ * menu suivent le doigt, puis rebondissent sur leur nouvelle place.
  * Les champs, les zones qui défilent sur le côté, les fenêtres ouvertes et les bords de l'écran
  * (le geste « retour » du téléphone) ne déclenchent rien.
  */
 import { useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { feelSpec, tick } from './navFeel';
 
 export type SwipeZone = 'pages' | 'tabs';
 
@@ -18,41 +19,16 @@ export interface SwipePages {
   has: (step: 1 | -1) => boolean;
   /** Y aller. */
   go: (step: 1 | -1) => void;
-  /** Son nom, pour l'étiquette au bord de l'écran. */
-  label: (step: 1 | -1) => string;
 }
 
 const EDGE = 24;
 const LOCK = 10;
 const EASE = 'cubic-bezier(.2, .8, .3, 1)';
-/** Distance d'arrivée du contenu suivant après un balayage (px), selon le style choisi. */
-const inFrom = (w: number) => {
-  const f = feelSpec().swipeFrom;
-  return f.endsWith('%') ? (w * parseFloat(f)) / 100 : parseFloat(f);
-};
-
-/* ---------- L'étiquette au bord de l'écran (style « Repères ») ---------- */
-
-let hintEl: HTMLDivElement | null = null;
-function showHint(side: 'left' | 'right', y: number, text: string, p: number, ready: boolean) {
-  if (!hintEl) {
-    hintEl = document.createElement('div');
-    hintEl.className = 'swipehint';
-    hintEl.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(hintEl);
-  }
-  hintEl.textContent = side === 'right' ? text + ' ›' : '‹ ' + text;
-  hintEl.className = 'swipehint ' + side + (ready ? ' ready' : '');
-  hintEl.style.top = Math.max(70, Math.min(window.innerHeight - 140, y - 18)) + 'px';
-  hintEl.style.opacity = String(Math.min(1, p * 1.4));
-  hintEl.style.transform = `translateX(${(side === 'right' ? 1 : -1) * (1 - p) * 40}px)`;
-}
-function hideHint() {
-  if (hintEl) {
-    hintEl.style.opacity = '0';
-    hintEl.className = 'swipehint';
-  }
-}
+/** Le rebond à l'arrivée : un léger dépassement, puis la page se pose (voir aussi .page dans styles.css). */
+export const SPRING = 'cubic-bezier(.3, 1.25, .5, 1)';
+const SPRING_MS = 340;
+/** Le départ de la page qu'on vient de lâcher. */
+const OUT_MS = 140;
 
 /** L'indicateur qui glisse (onglet actif, oreilles du menu) suit le doigt pendant le balayage. */
 function setIndicatorDrag(el: Element | null, v: number | null) {
@@ -107,17 +83,15 @@ const clear = (els: HTMLElement[]) => setStyle(els, '', '', '');
 
 /** Le contenu suivant arrive du côté d'où on l'a fait venir. */
 function slideIn(els: HTMLElement[], step: 1 | -1) {
-  const spec = feelSpec();
-  const dist = inFrom(window.innerWidth);
-  const spring = spec.id === 'D';
+  const dist = window.innerWidth;
   for (const el of els) {
     if (!el.isConnected) continue;
     el.animate(
       [
-        { opacity: spec.dragFade ? 0 : 1, transform: `translateX(${step * dist}px)` },
-        { opacity: 1, transform: 'none' },
+        { transform: `translateX(${step * dist}px)` },
+        { transform: 'none' },
       ],
-      { duration: spec.id === 'C' ? 240 : spring ? 300 : spec.id === 'A' ? 180 : 140, easing: spring ? 'cubic-bezier(.34, 1.5, .6, 1)' : EASE },
+      { duration: SPRING_MS, easing: SPRING },
     );
   }
 }
@@ -141,8 +115,6 @@ export function useSwipe(pages: SwipePages, enabled: boolean) {
       bar: ReturnType<typeof tabBar>;
       /** L'indicateur qui glisse avec le doigt (barre d'onglets ou menu du bas). */
       ind: Element | null;
-      /** A-t-on déjà vibré au seuil ? */
-      buzzed: boolean;
     }
     let d: Drag | null = null;
     let busy = false;
@@ -155,7 +127,7 @@ export function useSwipe(pages: SwipePages, enabled: boolean) {
       if (t.clientX < EDGE || t.clientX > window.innerWidth - EDGE) return;
       if (target?.closest('input, textarea, select, [contenteditable="true"], .sheet, .overlay, .noswipe')) return;
       if (scrollsSideways(target)) return;
-      d = { x: t.clientX, y: t.clientY, t: Date.now(), zone: t.clientY > (window.innerHeight * 2) / 3 ? 'pages' : 'tabs', lock: null, els: [], can: { 1: false, [-1]: false } as Drag['can'], bar: null, ind: null, buzzed: false };
+      d = { x: t.clientX, y: t.clientY, t: Date.now(), zone: t.clientY > (window.innerHeight * 2) / 3 ? 'pages' : 'tabs', lock: null, els: [], can: { 1: false, [-1]: false } as Drag['can'], bar: null, ind: null };
     };
 
     const prepare = (g: Drag) => {
@@ -198,22 +170,11 @@ export function useSwipe(pages: SwipePages, enabled: boolean) {
       if (e.cancelable) e.preventDefault();
       const step: 1 | -1 = dx < 0 ? 1 : -1;
       const w = window.innerWidth;
-      const spec = feelSpec();
       // Sans voisin de ce côté : ça résiste
       const shift = g.can[step] ? dx : dx * 0.25;
-      const fade = g.can[step] && spec.dragFade ? Math.min(0.45, (Math.abs(dx) / w) * 0.8) : 0;
-      setStyle(g.els, `translateX(${shift}px)`, String(1 - fade), 'none');
+      setStyle(g.els, `translateX(${shift}px)`, '', 'none');
       // L'onglet actif (ou les oreilles du menu) avance vers sa prochaine place
       setIndicatorDrag(g.ind, -shift / w);
-      if (spec.hint && g.can[step]) {
-        const p = Math.min(1, Math.abs(dx) / (w * 0.28));
-        const label = g.zone === 'tabs' && g.bar ? g.bar.tabs[g.bar.cur + step].textContent?.trim() ?? '' : cb.current.label(step);
-        showHint(step === 1 ? 'right' : 'left', g.y, label, p, p >= 1);
-        if (p >= 1 && !g.buzzed) {
-          g.buzzed = true;
-          tick(6);
-        } else if (p < 1) g.buzzed = false;
-      } else hideHint();
     };
 
     const onEnd = (e: TouchEvent) => {
@@ -226,7 +187,6 @@ export function useSwipe(pages: SwipePages, enabled: boolean) {
       const w = window.innerWidth;
       const fast = Date.now() - g.t < 350 && Math.abs(dx) > 50;
       const go = g.can[step] && on.current && (Math.abs(dx) > w * 0.28 || fast);
-      hideHint();
       if (!go) {
         // Retour en place
         setIndicatorDrag(g.ind, null);
@@ -235,14 +195,10 @@ export function useSwipe(pages: SwipePages, enabled: boolean) {
         return;
       }
       busy = true;
-      const spec = feelSpec();
       // Le contenu actuel finit de partir du côté du doigt…
-      setStyle(g.els, `translateX(${-step * w * spec.outTo}px)`, spec.dragFade ? '0' : '1', `transform ${spec.outMs}ms ease-in, opacity ${spec.outMs}ms ease-in`);
+      setStyle(g.els, `translateX(${-step * w}px)`, '', `transform ${OUT_MS}ms ease-in`);
       window.setTimeout(() => {
         // …puis le suivant arrive de l'autre côté
-        // La page suivante arrive de plus loin qu'en touchant un onglet (sans relancer d'animation ensuite)
-        document.documentElement.style.setProperty('--page-from', spec.swipeFrom);
-        tick();
         // Rendu tout de suite : pas d'image intermédiaire avec l'ancien contenu remis en place
         flushSync(() => {
           if (g.zone === 'tabs' && g.bar) g.bar.tabs[g.bar.cur + step].click();
@@ -254,12 +210,10 @@ export function useSwipe(pages: SwipePages, enabled: boolean) {
         // Les onglets dans la page (Courses, Finances…) : leur contenu n'est pas une nouvelle page
         if (g.zone === 'tabs' && g.bar && g.bar.list.closest('.page')) slideIn(belowBar(g.bar.list), step);
         busy = false;
-        window.setTimeout(() => document.documentElement.style.removeProperty('--page-from'), 400);
-      }, spec.outMs);
+      }, OUT_MS);
     };
 
     const cancel = () => {
-      hideHint();
       if (d?.lock === 'x') {
         setIndicatorDrag(d.ind, null);
         const els = d.els;

@@ -490,10 +490,6 @@ span.thanks { cursor: default; }
 .bars.tall .barcol { height: 110px; }
 
 /* ---------- Transition entre les pages (courte) ---------- */
-.page { animation: page-in 170ms cubic-bezier(.2, .8, .3, 1) backwards; }
-.page.from-left { animation-name: page-in-left; }
-@keyframes page-in { from { opacity: 0; transform: translateX(var(--page-from, 14px)); } to { opacity: 1; transform: none; } }
-@keyframes page-in-left { from { opacity: 0; transform: translateX(calc(-1 * var(--page-from, 14px))); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .page { animation: page-fade 120ms ease-out backwards; } @keyframes page-fade { from { opacity: 0; } to { opacity: 1; } } }
 
 /* ---------- Page d'une pièce ---------- */
@@ -698,60 +694,40 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .hstack { display: flex; align-items: center; gap: 8px; }
 .hstack.wrap { flex-wrap: wrap; }
 
-/* ---------- Arène : style de navigation (data-feel sur <html>, voir navFeel.ts) ---------- */
+/* ---------- Navigation : carrousel à ressort (voir swipe.ts) ----------
+   La page entière glisse depuis le bord, sans fondu, et se pose avec un léger rebond ;
+   l'onglet actif et les oreilles du menu glissent jusqu'à leur nouvelle place (et suivent le doigt). */
 .app { overflow-x: clip; }
-.subpill, .navears { display: none; }
-.dragging > .subpill, .dragging > .navears { transition: none !important; }
 @media (prefers-reduced-motion: no-preference) {
-  /* B et E : vif */
-  html[data-feel='B'], html[data-feel='E'] { --page-from: 24px; }
-  html[data-feel='B'] .page, html[data-feel='E'] .page { animation-duration: 130ms; animation-timing-function: cubic-bezier(.25, .9, .3, 1); }
-  /* C : carrousel, la page entière glisse sans fondu */
-  html[data-feel='C'] { --page-from: 100%; }
-  html[data-feel='C'] .page { animation-name: page-slide; animation-duration: 240ms; animation-timing-function: cubic-bezier(.22, .9, .28, 1); }
-  html[data-feel='C'] .page.from-left { animation-name: page-slide-left; }
-  /* D : ressort */
-  html[data-feel='D'] { --page-from: 36px; }
-  html[data-feel='D'] .page { animation-duration: 320ms; animation-timing-function: cubic-bezier(.34, 1.5, .6, 1); }
-  html[data-feel='D'] .navbtn.on svg { animation: navhop 340ms cubic-bezier(.34, 1.5, .6, 1); }
+  .page { animation: page-slide 340ms cubic-bezier(.3, 1.25, .5, 1) backwards; }
+  .page.from-left { animation-name: page-slide-left; }
+  .navbtn.on svg { animation: navhop 340ms cubic-bezier(.34, 1.5, .6, 1); }
 }
-@keyframes page-slide { from { transform: translateX(var(--page-from, 100%)); } to { transform: none; } }
-@keyframes page-slide-left { from { transform: translateX(calc(-1 * var(--page-from, 100%))); } to { transform: none; } }
+@keyframes page-slide { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes page-slide-left { from { transform: translateX(-100%); } to { transform: none; } }
 @keyframes navhop { 0% { transform: none; } 40% { transform: translateY(-5px); } 100% { transform: none; } }
 
-/* Les boutons s'enfoncent sous le doigt (tous sauf A) */
-html:not([data-feel='A']) .navbtn svg { transition: transform 80ms ease-out; }
-html:not([data-feel='A']) .navbtn:active svg { transform: translateY(2px) scale(.92); }
-html:not([data-feel='A']) .subbtn:active, html:not([data-feel='A']) [role='tab']:active { transform: translate(1px, 1px); }
+/* Les boutons s'enfoncent sous le doigt */
+.navbtn svg { transition: transform 80ms ease-out; }
+.navbtn:active svg { transform: translateY(2px) scale(.92); }
+.subbtn:active, [role='tab']:active { transform: translate(1px, 1px); }
 
-/* C et D : l'onglet actif et les oreilles du menu glissent jusqu'au suivant (et suivent le doigt) */
-html[data-feel='C'] .subpill, html[data-feel='D'] .subpill {
-  display: block; position: absolute; z-index: 0; top: 8px; bottom: 8px; left: 12px;
+/* L'onglet actif : une pastille qui glisse derrière les boutons */
+.subpill {
+  position: absolute; z-index: 0; top: 8px; bottom: 8px; left: 12px;
   width: calc((100% - 24px - (var(--n) - 1) * 4px) / var(--n));
   transform: translateX(calc((var(--i) + var(--drag, 0)) * (100% + 4px)));
   background: var(--accent); border: 2px solid var(--line); pointer-events: none;
-  transition: transform 220ms cubic-bezier(.22, .9, .28, 1);
+  transition: transform 360ms cubic-bezier(.34, 1.5, .6, 1);
 }
-html[data-feel='C'] .subbtn, html[data-feel='D'] .subbtn { position: relative; z-index: 1; }
-html[data-feel='C'] .subbtn.on, html[data-feel='D'] .subbtn.on { background: transparent; }
-html[data-feel='C'] .navbtn.on::before, html[data-feel='D'] .navbtn.on::before { display: none; }
-html[data-feel='C'] .navears, html[data-feel='D'] .navears {
-  display: block; position: absolute; top: -9px; left: 0; width: 20%; height: 9px; pointer-events: none;
+.subbtn { position: relative; z-index: 1; }
+.subbtn.on { background: transparent; }
+/* Les oreilles de chat du menu du bas : une seule paire, qui glisse d'un bouton à l'autre */
+.navbtn.on::before { display: none; }
+.navears {
+  position: absolute; top: -9px; left: 0; width: 20%; height: 9px; pointer-events: none;
   transform: translateX(calc((var(--i) + var(--drag, 0)) * 100%));
-  transition: transform 220ms cubic-bezier(.22, .9, .28, 1);
+  transition: transform 360ms cubic-bezier(.34, 1.5, .6, 1);
 }
-html[data-feel='D'] .subpill, html[data-feel='D'] .navears { transition-duration: 360ms; transition-timing-function: cubic-bezier(.34, 1.5, .6, 1); }
 .navears::before { content: ''; position: absolute; left: 50%; width: 30px; height: 9px; margin-left: -15px; background: var(--ear-acc-l) left bottom / 10px 9px no-repeat, var(--ear-acc-r) right bottom / 10px 9px no-repeat; }
-
-/* E : l'étiquette au bord de l'écran pendant le balayage */
-.swipehint { position: fixed; z-index: 30; display: flex; align-items: center; padding: 6px 10px; background: var(--card); border: 2px solid var(--line); box-shadow: 2px 2px 0 var(--line); color: var(--muted); font-family: var(--pixel); font-size: 13px; pointer-events: none; opacity: 0; transition: opacity 120ms, background 120ms, color 120ms; }
-.swipehint.right { right: 10px; }
-.swipehint.left { left: 10px; }
-.swipehint.ready { background: var(--accent); color: var(--line); }
-
-/* Le sélecteur flottant de l'arène */
-.feelbar { position: fixed; left: 50%; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 25; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: var(--card); border: 2px solid var(--line); box-shadow: 2px 2px 0 var(--line); }
-.feelbar-title { padding: 0 4px; color: var(--muted); font-family: var(--pixel); font-size: 11px; }
-.feelbtn { min-width: 30px; height: 30px; padding: 0 6px; background: var(--bg); border: 2px solid var(--line); color: var(--text); font-family: var(--pixel); font-size: 13px; }
-.feelbtn.on { background: var(--accent); color: var(--line); }
-.feelbtn.close { color: var(--muted); }
+.dragging > .subpill, .dragging > .navears { transition: none !important; }
