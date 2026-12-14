@@ -9,6 +9,9 @@ import './styles.css';
 import { preloadPhotos } from './photoStore';
 import { UPDATE_EVENT } from './ui/UpdateBar';
 
+// Pas de zoom à deux doigts (Safari sur iPhone ignore la consigne de la page)
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+
 // Les photos (rangées à part, dans IndexedDB) sont lues avant les données de l'app, qui en ont besoin
 void (async () => {
   await preloadPhotos();

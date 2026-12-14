@@ -40,8 +40,8 @@
 }
 
 * { box-sizing: border-box; }
-html { background: var(--bg); }
-body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--body); font-size: 14px; line-height: 1.4; font-variant-ligatures: none; -webkit-tap-highlight-color: transparent; }
+html { background: var(--bg); touch-action: pan-x pan-y; overscroll-behavior-x: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; overscroll-behavior-x: none; background: var(--bg); color: var(--text); font-family: var(--body); font-size: 14px; line-height: 1.4; font-variant-ligatures: none; -webkit-tap-highlight-color: transparent; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { opacity: 0.4; cursor: default; }

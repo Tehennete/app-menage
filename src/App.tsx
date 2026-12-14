@@ -28,6 +28,7 @@ const IncomeSheet = lazy(() => import('./ui/Share').then((m) => ({ default: m.In
 const RecurringSheet = lazy(() => import('./ui/Share').then((m) => ({ default: m.RecurringSheet })));
 import { unreadNotes } from './engine/together';
 import { OneOffSheet, SettingsSheet, TaskEditor, TaskSheet } from './ui/Sheets';
+import { stepTab, useSwipe } from './ui/swipe';
 
 type Tab = 'menage' | 'courses' | 'finances' | 'nous' | 'bilan';
 type Sub = 'today' | 'rooms' | 'week';
@@ -193,7 +194,20 @@ export function App() {
   const { nav, go, openModal, closeModal, back, exitHint } = useNav();
   const { tab, sub, modal } = nav;
   const room = nav.room === undefined ? undefined : nav.room === 'global' ? null : nav.room;
-  const setTab = (t: Tab) => go({ tab: t, room: undefined, modal: null });
+  // Arriver sur Ménage (ou toucher Ménage) montre toujours Aujourd'hui
+  const setTab = (t: Tab) => go({ tab: t, room: undefined, modal: null, ...(t === 'menage' ? { sub: 'today' as Sub } : {}) });
+  // Balayer : le tiers bas change de page, le haut change d'onglet dans la page
+  useSwipe((zone, step) => {
+    const pageStep = () => {
+      const i = TABS.findIndex((x) => x.id === tab);
+      const next = TABS[i + step];
+      if (next) setTab(next.id);
+    };
+    if (zone === 'pages') return pageStep();
+    // Ménage : l'animation de page s'en charge déjà (chaque onglet est une page)
+    const done = stepTab(step, tab !== 'menage');
+    if (done === null) pageStep();
+  }, !modal);
   const setSub = (x: Sub) => go({ sub: x, room: undefined, modal: null });
   const setModal = openModal;
   // Transition entre les pages : la nouvelle arrive du côté de son onglet
