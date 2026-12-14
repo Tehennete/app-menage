@@ -104,3 +104,23 @@ describe('étiquettes Restaurants et Fast-food', () => {
     expect(fastFoodCandidates(moved)).toHaveLength(0);
   });
 });
+
+describe('additions dans les prix', () => {
+  it('additionne, multiplie et soustrait', async () => {
+    const { parseMoney, isMoneySum } = await import('./finance');
+    expect(parseMoney('2,49+1,99', 'EUR')).toBe(448);
+    expect(parseMoney(' 2,49 + 1,99 + 3x1,50 ', 'EUR')).toBe(898);
+    expect(parseMoney('1,50x3', 'EUR')).toBe(450);
+    expect(parseMoney('10-1,20', 'EUR')).toBe(880);
+    expect(parseMoney('12,5', 'EUR')).toBe(1250);
+    expect(parseMoney('100+50', 'JPY')).toBe(150);
+    expect(parseMoney('2,49+', 'EUR')).toBeNull();
+    expect(parseMoney('2,49++1', 'EUR')).toBeNull();
+    expect(parseMoney('abc', 'EUR')).toBeNull();
+    expect(parseMoney('1,2,3', 'EUR')).toBeNull();
+    expect(isMoneySum('2,49+1,99')).toBe(true);
+    expect(isMoneySum('3x1,50')).toBe(true);
+    expect(isMoneySum('12,50')).toBe(false);
+    expect(isMoneySum('-3')).toBe(false);
+  });
+});

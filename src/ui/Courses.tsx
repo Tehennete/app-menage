@@ -5,8 +5,8 @@ import {
   forgetSort, isOnList, openLinesOf, ownPhoto, photoOf, setLineSort, setPhoto, sortKey, sortLabel, sortsOf, itemSortOf, moveCatItem, moveSection, sortCatItems, normName, removeFromList, renameSection, suggest, updateCatalogItem,
 } from '../engine/catalog';
 import { clearBought, inCart, lastCheckout, lineLabel, removeShopItem, toggleBought } from '../engine/together';
-import { formatMoney, homeAmount, moneyInput, parseMoney } from '../engine/finance';
-import { type PriceBasis, addCatPrice, basisOf, basisSuffix, estimate, linePrice, lineUnit, normalizeAmount, parseQty, pricesOn, removeCatPrice, setItemBasis, setLinePrice, setLineQty, unitOfLine, usualPrice } from '../engine/prices';
+import { formatMoney, homeAmount, isMoneySum, moneyInput, parseMoney } from '../engine/finance';
+import { type PriceBasis, addCatPrice, basisOf, basisSuffix, estimate, linePrice, lineUnit, normalizeAmount, parseQty, pricesOn, removeCatPrice, setItemBasis, setLinePrice, setLineQty, qtyFactor, unitOfLine, usualPrice } from '../engine/prices';
 import { formatShort } from '../engine/dates';
 import { update } from '../store';
 import { uid } from '../engine/actions';
@@ -263,8 +263,12 @@ function ListItemEditor({ state, me, item, done }: { state: AppState; me: Person
   const withSortNow = !!(type.trim() || brand.trim());
   const own = photo !== undefined ? photo : ownPhoto(state, item.cat, sort);
   const fallback = !own && withSortNow ? photoOf(state, item.cat) : null;
+  const priceRef = useRef<HTMLInputElement>(null);
   const parsed = priceText.trim() ? parseMoney(priceText, home) : null;
   const price = parsed !== null && !Number.isNaN(parsed) && parsed > 0 ? parsed : null;
+  // Plusieurs prix additionnés (« 2,49+1,99+3x1,50 ») : le total s'affiche
+  const sum = isMoneySum(priceText) || /[+]\s*$/.test(priceText);
+  const bad = sum && price === null;
   // Les sortes déjà prises, sauf celles qui sont déjà sur la liste
   const taken = new Set(openLinesOf(state, item.cat ?? '').filter((x) => x.id !== item.id).map((x) => sortKey(x)));
   const known = sortsOf(state, item.cat).filter((x) => !taken.has(sortKey(x)));
@@ -343,21 +347,39 @@ function ListItemEditor({ state, me, item, done }: { state: AppState; me: Person
             onChange={(v) => update((s) => setItemBasis(s, cat.id, v))}
             options={[{ value: 'piece', label: 'À la pièce' }, { value: 'kg', label: 'Au kilo' }, { value: 'l', label: 'Au litre' }]}
           />
-          <input
-            className="input"
-            inputMode="decimal"
-            aria-label="Prix de la ligne"
-            placeholder={guess ? `Prix (≈ ${moneyInput(guess.v, home)} d’habitude)` : `Prix payé ou vu en rayon (${home})`}
-            value={priceText}
-            onChange={(e) => setPriceText(e.target.value)}
-          />
+          <div className="addbar">
+            <input
+              ref={priceRef}
+              className="input grow"
+              inputMode="decimal"
+              aria-label="Prix de la ligne"
+              placeholder={guess ? `Prix (≈ ${moneyInput(guess.v, home)} d’habitude)` : `Prix payé ou vu en rayon (${home})`}
+              value={priceText}
+              onChange={(e) => setPriceText(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn small"
+              aria-label="Ajouter un autre prix"
+              title="Additionner plusieurs prix"
+              onClick={() => {
+                setPriceText((t) => (t.trim() && !/[+]\s*$/.test(t) ? t.trim() + '+' : t));
+                priceRef.current?.focus();
+              }}
+            >
+              +
+            </button>
+          </div>
           <span className="hint" role="status">
+            {sum ? (bad ? 'Calcul incomplet : un prix par « + » (3x1,50 pour trois fois le même).' : `= ${formatMoney(price ?? 0, home)} au total. `) : ''}
             {price
-              ? unit
+              ? unit && (unit.per !== 'piece' || qtyFactor(draft.qty) > 1)
                 ? `Soit ${formatMoney(unit.v, home)}${unit.per === 'piece' ? ' la pièce' : basisSuffix(unit.per)}.`
                 : b === 'kg'
                   ? 'Indiquez le poids (500 g…) pour voir le prix au kilo.'
-                  : 'Indiquez le volume (75 cl…) pour voir le prix au litre.'
+                  : b === 'l'
+                    ? 'Indiquez le volume (75 cl…) pour voir le prix au litre.'
+                    : ''
               : usualUnit
                 ? `D’habitude ${formatMoney(usualUnit, home)}${basisSuffix(b)}.`
                 : b === 'piece'
@@ -706,6 +728,7 @@ function PriceInput({ state, item }: { state: AppState; item: ShopItem }) {
   const commit = () => {
     const v = text.trim() ? parseMoney(text, home) : null;
     if (v !== null && Number.isNaN(v)) return;
+    if (v !== null && v > 0 && isMoneySum(text)) setText(moneyInput(v, home));
     if ((v ?? 0) === (item.price ?? 0)) return;
     update((s) => setLinePrice(s, item.id, v, Date.now()));
   };

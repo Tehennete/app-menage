@@ -48,10 +48,28 @@ export function formatMoney(minor: number, currency: string): string {
 
 /** Lit « 12,5 », « 12.50 », « 1 200 » : renvoie des centimes, ou null si ce n'est pas un montant. */
 export function parseMoney(text: string, currency: string): number | null {
-  const t = text.replace(/\s| | /g, '').replace(',', '.');
-  if (!/^\d*\.?\d*$/.test(t) || !/\d/.test(t)) return null;
-  return Math.round(Number(t) * 10 ** decimalsOf(currency));
+  const t = text.replace(/\s| | /g, '');
+  if (!/\d/.test(t)) return null;
+  // Une addition : « 2,49+1,99 », « 3x1,50 + 2 », « 10-1,20 » (un bon de réduction)
+  if (!/^[+-]?[^+-]+(?:[+-][^+-]+)*$/.test(t)) return null;
+  const k = 10 ** decimalsOf(currency);
+  let total = 0;
+  for (const raw of t.match(/[+-]?[^+-]+/g)!) {
+    const sign = raw.startsWith('-') ? -1 : 1;
+    const term = raw.replace(/^[+-]/, '');
+    // « 3x1,50 » ou « 1,50x3 » : plusieurs fois le même prix
+    const before = term.match(/^(\d+)[x*×](.+)$/i);
+    const after = before ? null : term.match(/^(.+)[x*×](\d+)$/i);
+    const times = before ? Number(before[1]) : after ? Number(after[2]) : 1;
+    const amount = (before ? before[2] : after ? after[1] : term).replace(',', '.');
+    if (!/^\d*\.?\d*$/.test(amount) || !/\d/.test(amount)) return null;
+    total += sign * times * Math.round(Number(amount) * k);
+  }
+  return total;
 }
+
+/** Le texte est-il un calcul (« 2,49+1,99 », « 3x1,50 ») plutôt qu'un seul montant ? */
+export const isMoneySum = (text: string): boolean => /\d\s*[+x*×-]\s*\d/i.test(text);
 
 /** Écrit des centimes comme on les tape : « 12,5 » donne « 12,50 ». */
 export const moneyInput = (minor: number, currency: string): string => {
