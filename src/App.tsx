@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { type CSSProperties, Suspense, lazy, useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { indexLog, roomsState } from './engine/engine';
 import { materializeRecurring } from './engine/share';
 import { ensureWeek, pruneSwaps } from './engine/actions';
@@ -29,6 +29,7 @@ const RecurringSheet = lazy(() => import('./ui/Share').then((m) => ({ default: m
 import { unreadNotes } from './engine/together';
 import { OneOffSheet, SettingsSheet, TaskEditor, TaskSheet } from './ui/Sheets';
 import { useSwipe } from './ui/swipe';
+import { FEELS, type NavFeel, saveFeel, saveFeelBar, tick, useFeel } from './ui/navFeel';
 
 type Tab = 'menage' | 'courses' | 'finances' | 'nous' | 'bilan';
 type Sub = 'today' | 'rooms' | 'week';
@@ -204,9 +205,23 @@ export function App() {
         const next = TABS[TABS.findIndex((x) => x.id === tab) + step];
         if (next) setTab(next.id);
       },
+      label: (step) => {
+        const next = TABS[TABS.findIndex((x) => x.id === tab) + step];
+        return next ? (next.id === 'nous' ? togetherLabel(state) : next.label) : '';
+      },
     },
     !modal,
   );
+  const { feel, bar: feelBar } = useFeel();
+  // Une petite vibration en touchant un onglet (selon le style de navigation choisi)
+  useEffect(() => {
+    const onTap = (e: MouseEvent) => {
+      const t = (e.target as Element | null)?.closest('[role="tab"], .navbtn');
+      if (t && t.getAttribute('aria-selected') !== 'true' && !t.classList.contains('on')) tick();
+    };
+    document.addEventListener('click', onTap, true);
+    return () => document.removeEventListener('click', onTap, true);
+  }, []);
   const setSub = (x: Sub) => go({ sub: x, room: undefined, modal: null });
   const setModal = openModal;
   // Transition entre les pages : la nouvelle arrive du côté de son onglet
@@ -289,7 +304,13 @@ export function App() {
       <main>
         {tab === 'menage' ? (
           <>
-            <div className={'subnav' + (wide ? ' two' : '')} role="tablist" aria-label="Ménage">
+            <div
+              className={'subnav' + (wide ? ' two' : '')}
+              role="tablist"
+              aria-label="Ménage"
+              style={{ '--n': (wide ? SUBS_WIDE : SUBS).length, '--i': Math.max(0, (wide ? SUBS_WIDE : SUBS).findIndex((s) => s.id === sub || (wide && s.id === 'today' && sub === 'rooms'))) } as CSSProperties}
+            >
+              <span className="subpill" aria-hidden="true" />
               {(wide ? SUBS_WIDE : SUBS).map((s) => {
                 const on = s.id === sub || (wide && s.id === 'today' && sub === 'rooms');
                 return (
@@ -329,7 +350,9 @@ export function App() {
       {modal ? null : <MedalCeremony state={state} today={today} />}
       <UpdateBar />
 
-      <nav className="nav" aria-label="Navigation">
+      {feelBar && !modal ? <FeelBar feel={feel} /> : null}
+      <nav className="nav" aria-label="Navigation" style={{ '--i': Math.max(0, TABS.findIndex((t) => t.id === tab)) } as CSSProperties}>
+        <span className="navears" aria-hidden="true" />
         {TABS.map((t) => (
           <button type="button" key={t.id} className={'navbtn' + (t.id === tab ? ' on' : '')} aria-current={t.id === tab ? 'page' : undefined} onClick={() => setTab(t.id)}>
             <Icon name={t.icon} size={24} />
@@ -356,3 +379,20 @@ export function App() {
   );
 }
 
+
+/** Le sélecteur flottant de l'arène « navigation » : un toucher pour changer de style. */
+function FeelBar({ feel }: { feel: NavFeel }) {
+  return (
+    <div className="feelbar noswipe" role="group" aria-label="Arène : style de navigation">
+      <span className="feelbar-title">Navigation</span>
+      {FEELS.map((f) => (
+        <button key={f.id} type="button" className={'feelbtn' + (f.id === feel ? ' on' : '')} aria-pressed={f.id === feel} title={f.name} onClick={() => saveFeel(f.id)}>
+          {f.id}
+        </button>
+      ))}
+      <button type="button" className="feelbtn close" aria-label="Masquer le sélecteur (il reste dans Réglages › Moi)" onClick={() => saveFeelBar(false)}>
+        ×
+      </button>
+    </div>
+  );
+}

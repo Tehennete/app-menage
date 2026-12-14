@@ -1,6 +1,7 @@
 import { exportBackup } from './Backup';
 import { RecurringPanel, RulePanel } from './Share';
 import { type HeadBadge, saveHeadBadge, useHeadBadge } from './headBadge';
+import { FEELS, type NavFeel, saveFeel, saveFeelBar, useFeel } from './navFeel';
 import { useRef, useState } from 'react';
 import { itemSortOf, setFavCount, setItemSort } from '../engine/catalog';
 import { pricesOn, setPricesOn } from '../engine/prices';
@@ -611,6 +612,23 @@ export function PhotoPicker({ photo, onChange, what = 'le chat' }: { photo: stri
 }
 
 /** Le signe posé sur le chat en haut de chaque page (le bouton des réglages). */
+/** L'arène « navigation » : choisir comment on passe d'une page ou d'un onglet à l'autre. */
+function NavFeelPanel() {
+  const { feel, bar } = useFeel();
+  const spec = FEELS.find((f) => f.id === feel)!;
+  return (
+    <div className="col tight">
+      <Choice<NavFeel> label="Style de navigation" value={feel} onChange={saveFeel} options={FEELS.map((f) => ({ value: f.id, label: f.id + ' · ' + f.name }))} />
+      <span className="hint">{spec.idea}</span>
+      <label className="check">
+        <input type="checkbox" checked={bar} onChange={(e) => saveFeelBar(e.target.checked)} />
+        <span>Afficher le sélecteur flottant (au-dessus du menu)</span>
+      </label>
+      <span className="hint">Essayez en balayant l'écran et en touchant les onglets. Le choix vaut pour cet appareil.</span>
+    </div>
+  );
+}
+
 function HeadBadgePanel() {
   const badge = useHeadBadge();
   return (
@@ -892,6 +910,8 @@ export function SettingsSheet({ state, today, tab: initialTab, open, close }: { 
           <h3>Cet appareil</h3>
           <SoundPrefsPanel />
           <HeadBadgePanel />
+          <h3>Arène · navigation</h3>
+          <NavFeelPanel />
           <h3>Rappels sur cet appareil</h3>
           <RemindersPanel />
         </>
