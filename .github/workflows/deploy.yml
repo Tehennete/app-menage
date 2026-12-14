@@ -29,7 +29,7 @@ jobs:
       # L'adresse et la clé publique de Supabase sont lues dans le fichier .env
       - run: npm run build
       - name: Vérifier que la synchronisation est bien incluse
-        run: grep -q "supabase.co" dist/assets/index-*.js || (echo "La configuration Supabase manque dans la version fabriquée" && exit 1)
+        run: grep -q "supabase.co" dist/assets/*.js || (echo "La configuration Supabase manque dans la version fabriquée" && exit 1)
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
