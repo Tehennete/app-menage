@@ -2,7 +2,7 @@
  * Catalogue de courses : sections (Alimentation), sous-sections (Fruits) et articles (Bananes).
  * Tout article saisi dans la liste y est enregistré, pour l'ajouter ensuite d'un toucher.
  */
-import type { AppState, CatItem, CatSection, PersonId, ShopItem } from './types';
+import type { AppState, CatItem, CatSection, PersonId, PricePoint, ShopItem } from './types';
 import { uid } from './actions';
 import { guessAisle, parseItem } from './together';
 
@@ -146,16 +146,89 @@ const openOf = (state: AppState, itemId: string): ShopItem | undefined => state.
 
 export const isOnList = (state: AppState, itemId: string): boolean => !!openOf(state, itemId);
 
+/** Les lignes de la liste (pas encore achetées) pour un article du catalogue : une par sorte. */
+export const openLinesOf = (state: AppState, itemId: string): ShopItem[] => state.shop.filter((x) => x.cat === itemId && !x.doneAt);
+
 const bump = (items: CatItem[], id: string, now: number) => items.map((i) => (i.id === id ? { ...i, uses: i.uses + 1, lastAt: now } : i));
 
-/** Met un article du catalogue sur la liste (rien ne change s'il y est déjà, sauf la quantité). */
-export function addFromCatalog(state: AppState, itemId: string, by: PersonId | null, now: number, qty?: string): AppState {
+const sameVariant = (a?: string, b?: string) => normName(a ?? '') === normName(b ?? '');
+
+/** Garde la sorte en tête des sortes connues de l'article (8 au plus). */
+function remember(items: CatItem[], id: string | undefined, variant: string | undefined): CatItem[] {
+  if (!id || !variant) return items;
+  return items.map((i) => (i.id === id ? { ...i, variants: [variant, ...(i.variants ?? []).filter((v) => !sameVariant(v, variant))].slice(0, 8) } : i));
+}
+
+/** Lit « steak végétal (falafels) » : l'article et la sorte entre parenthèses. */
+export function splitVariant(name: string): { name: string; variant?: string } {
+  const m = name.match(/^(.+?)\s*\(([^()]+)\)\s*$/);
+  return m ? { name: m[1].trim(), variant: m[2].trim() } : { name };
+}
+
+/**
+ * Met un article du catalogue sur la liste. Déjà sur la liste : seule la quantité change.
+ * Avec une sorte : la ligne de cette sorte, sinon une ligne encore sans sorte, sinon une nouvelle ligne.
+ */
+export function addFromCatalog(state: AppState, itemId: string, by: PersonId | null, now: number, qty?: string, variant?: string): AppState {
   const item = state.catItems.find((i) => i.id === itemId);
   if (!item) return state;
-  const open = openOf(state, itemId);
-  if (open) return qty && qty !== open.qty ? { ...state, shop: state.shop.map((x) => (x === open ? { ...x, qty } : x)) } : state;
-  const entry: ShopItem = { id: uid(), name: item.name, qty, aisle: 'autre', by, at: now, cat: item.id };
-  return { ...state, shop: [...state.shop, entry], catItems: bump(state.catItems, item.id, now) };
+  const v = variant?.trim() || undefined;
+  const lines = openLinesOf(state, itemId);
+  const open = v ? lines.find((x) => sameVariant(x.variant, v)) ?? lines.find((x) => !x.variant) : lines[0];
+  if (open) {
+    const patch: Partial<ShopItem> = {};
+    if (qty && qty !== open.qty) patch.qty = qty;
+    if (v && !open.variant) patch.variant = v;
+    if (!Object.keys(patch).length) return state;
+    return { ...state, shop: state.shop.map((x) => (x === open ? { ...x, ...patch } : x)), catItems: remember(state.catItems, itemId, v) };
+  }
+  const entry: ShopItem = { id: uid(), name: item.name, qty, aisle: 'autre', by, at: now, cat: item.id, ...(v ? { variant: v } : {}) };
+  // Une autre sorte d'un article déjà sur la liste ne compte pas deux fois pour les favoris
+  const catItems = lines.length ? state.catItems : bump(state.catItems, item.id, now);
+  return { ...state, shop: [...state.shop, entry], catItems: remember(catItems, itemId, v) };
+}
+
+/** Ajoute une autre sorte du même article, juste après la ligne donnée. Renvoie l'id de la nouvelle ligne. */
+export function addVariantLine(state: AppState, lineId: string, by: PersonId | null, now: number, variant?: string): { state: AppState; id: string | null } {
+  const line = state.shop.find((x) => x.id === lineId);
+  if (!line) return { state, id: null };
+  const v = variant?.trim() || undefined;
+  const entry: ShopItem = { id: uid(), name: line.name, aisle: line.aisle, by, at: now, ...(line.cat ? { cat: line.cat } : {}), ...(v ? { variant: v } : {}) };
+  const i = state.shop.indexOf(line);
+  const shop = [...state.shop.slice(0, i + 1), entry, ...state.shop.slice(i + 1)];
+  return { state: { ...state, shop, catItems: remember(state.catItems, line.cat, v) }, id: entry.id };
+}
+
+/** Change la sorte d'une ligne (vide : plus de sorte) ; le prix déjà noté suit. */
+export function setLineVariant(state: AppState, lineId: string, variant: string | undefined): AppState {
+  const line = state.shop.find((x) => x.id === lineId);
+  if (!line) return state;
+  const v = variant?.trim() || undefined;
+  if (sameVariant(v, line.variant) && v === line.variant) return state;
+  const shop = state.shop.map((x) => {
+    if (x.id !== lineId) return x;
+    const next: ShopItem = { ...x, variant: v };
+    if (!v) delete next.variant;
+    return next;
+  });
+  const catItems = remember(state.catItems, line.cat, v).map((i) => {
+    if (i.id !== line.cat || !i.prices?.some((p) => p.shop === lineId)) return i;
+    return {
+      ...i,
+      prices: i.prices.map((p) => {
+        if (p.shop !== lineId) return p;
+        const q: PricePoint = { ...p, var: v };
+        if (!v) delete q.var;
+        return q;
+      }),
+    };
+  });
+  return { ...state, shop, catItems };
+}
+
+/** Oublie une sorte proposée pour un article (les lignes et les prix ne changent pas). */
+export function forgetVariant(state: AppState, itemId: string, variant: string): AppState {
+  return { ...state, catItems: state.catItems.map((i) => (i.id === itemId ? { ...i, variants: (i.variants ?? []).filter((v) => v !== variant) } : i)) };
 }
 
 /** Retire de la liste un article du catalogue. */
@@ -177,13 +250,15 @@ export function addTyped(state: AppState, text: string, by: PersonId | null, now
   let s = ensureCatalog(state);
   const parts = text.split(/[\n,;]+/).map((p) => p.trim()).filter(Boolean);
   parts.forEach((p, i) => {
-    const { name, qty } = parseItem(p);
+    const parsed = parseItem(p);
+    const { name, variant } = splitVariant(parsed.name);
+    const qty = parsed.qty;
     let item = findItem(s, name);
     if (!item) {
       item = { id: 'ci-' + uid(), name: capital(name), section: section ?? guessSection(s, name), uses: 0 };
       s = { ...s, catItems: [...s.catItems, item] };
     }
-    s = addFromCatalog(s, item.id, by, now + i, qty);
+    s = addFromCatalog(s, item.id, by, now + i, qty, variant);
   });
   return s;
 }

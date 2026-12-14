@@ -107,6 +107,8 @@ export interface ShopItem {
   cat?: string;
   /** Prix payé pour cette ligne (toute la quantité), en centimes. */
   price?: number;
+  /** La sorte précise (marque, goût…) quand on prend plusieurs sortes du même article. */
+  variant?: string;
 }
 
 /** Une section du catalogue de courses (« Alimentation »), ou une sous-section (« Fruits »). */
@@ -133,6 +135,8 @@ export interface CatItem {
   order?: number;
   /** Les derniers prix notés (prix d'une unité, dans la devise du foyer). */
   prices?: PricePoint[];
+  /** Les sortes déjà prises (« Garden Gourmet », « falafels »), la plus récente d'abord. */
+  variants?: string[];
 }
 
 export interface PricePoint {
@@ -145,6 +149,8 @@ export interface PricePoint {
   at: number;
   /** L'article de la liste qui a donné ce prix (pour le corriger sans doublon). */
   shop?: string;
+  /** La sorte achetée, s'il y en avait une. */
+  var?: string;
 }
 
 export interface ShopPrefs {

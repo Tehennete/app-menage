@@ -22,10 +22,17 @@ export type PriceBasis = 'piece' | 'kg' | 'l';
 export const basisOf = (item: CatItem | undefined): PriceBasis => item?.per ?? 'piece';
 const pointBasis = (p: PricePoint): PriceBasis => p.per ?? 'piece';
 
-/** Le prix habituel d'un article (une pièce, un kilo ou un litre) : la médiane de ses derniers prix. */
-export function usualPrice(item: CatItem | undefined): number | null {
+const sameVar = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Le prix habituel d'un article (une pièce, un kilo ou un litre) : la médiane de ses derniers prix.
+ * Pour une sorte précise déjà achetée, ses prix à elle ; sinon tous les prix de l'article.
+ */
+export function usualPrice(item: CatItem | undefined, variant?: string): number | null {
   const b = basisOf(item);
-  const list = (item?.prices ?? []).filter((p) => pointBasis(p) === b).slice(-RECENT);
+  const all = (item?.prices ?? []).filter((p) => pointBasis(p) === b);
+  const own = variant ? all.filter((p) => p.var && sameVar(p.var, variant)) : [];
+  const list = (own.length ? own : all).slice(-RECENT);
   return list.length ? median(list.map((p) => p.v)) : null;
 }
 
@@ -122,7 +129,7 @@ export function setLinePrice(state: AppState, shopId: string, price: number | nu
       const q = parseQty(line.qty);
       const item: CatItem = !i.per && !i.prices?.length && q.basis !== 'piece' ? { ...i, per: q.basis as 'kg' | 'l' } : i;
       const u = paid ? unitOfLine(item, line.qty, paid) : null;
-      const point: PricePoint | null = u ? { v: u.v, at: line.doneAt ?? now, shop: shopId, ...(u.per !== 'piece' ? { per: u.per } : {}), ...(u.amt ? { amt: u.amt } : {}) } : null;
+      const point: PricePoint | null = u ? { v: u.v, at: line.doneAt ?? now, shop: shopId, ...(u.per !== 'piece' ? { per: u.per } : {}), ...(u.amt ? { amt: u.amt } : {}), ...(line.variant ? { var: line.variant } : {}) } : null;
       return withPoint(item, point, shopId);
     });
   }
@@ -168,7 +175,7 @@ function usualAmount(item: CatItem): number | null {
 export function linePrice(state: AppState, x: ShopItem): { v: number; paid: boolean } | null {
   if (x.price) return { v: x.price, paid: true };
   const item = state.catItems.find((i) => i.id === x.cat);
-  const u = usualPrice(item);
+  const u = usualPrice(item, x.variant);
   if (!u || !item) return null;
   const b = basisOf(item);
   const q = parseQty(x.qty);

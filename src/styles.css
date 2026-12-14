@@ -677,3 +677,9 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .monthnav .center { text-align: center; }
 .recrow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 0; background: none; border: 0; border-bottom: 1px solid var(--dash); color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .taggrid.small .tagbtn { padding: 4px; font-size: 11px; }
+
+/* Plusieurs sortes du même article */
+.variant { font-size: 12px; }
+.variantchip { display: inline-flex; }
+.variantchip .chip.forget { border-left: 0; padding-inline: 8px; }
+.catchip .kinds { opacity: .75; }
