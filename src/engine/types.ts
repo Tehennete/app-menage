@@ -107,8 +107,9 @@ export interface ShopItem {
   cat?: string;
   /** Prix payé pour cette ligne (toute la quantité), en centimes. */
   price?: number;
-  /** La sorte précise (marque, goût…) quand on prend plusieurs sortes du même article. */
-  variant?: string;
+  /** La sorte : son type (« falafels ») et sa marque (« Garden Gourmet »), quand on en prend plusieurs. */
+  type?: string;
+  brand?: string;
 }
 
 /** Une section du catalogue de courses (« Alimentation »), ou une sous-section (« Fruits »). */
@@ -135,8 +136,25 @@ export interface CatItem {
   order?: number;
   /** Les derniers prix notés (prix d'une unité, dans la devise du foyer). */
   prices?: PricePoint[];
-  /** Les sortes déjà prises (« Garden Gourmet », « falafels »), la plus récente d'abord. */
-  variants?: string[];
+  /** Les sortes déjà prises, la plus récente d'abord. */
+  sorts?: CatSort[];
+  /** Sa photo (id d'une photo du foyer). */
+  photo?: string;
+}
+
+/** Une sorte d'un article : un type (« falafels »), une marque (« Garden Gourmet »), ou les deux. */
+export interface CatSort {
+  type?: string;
+  brand?: string;
+  /** Sa photo (id d'une photo du foyer). */
+  photo?: string;
+}
+
+/** Une petite photo (vignette JPEG ou WebP en data URL), partagée dans le foyer. */
+export interface Photo {
+  id: string;
+  data: string;
+  at: number;
 }
 
 export interface PricePoint {
@@ -150,7 +168,8 @@ export interface PricePoint {
   /** L'article de la liste qui a donné ce prix (pour le corriger sans doublon). */
   shop?: string;
   /** La sorte achetée, s'il y en avait une. */
-  var?: string;
+  type?: string;
+  brand?: string;
 }
 
 export interface ShopPrefs {
@@ -444,6 +463,8 @@ export interface AppState {
   taxes: TaxYear[];
   /** Dépenses récurrentes. */
   recurring: RecurringExpense[];
+  /** Photos des articles de courses. */
+  photos?: Photo[];
   tags: Tag[];
   finance: FinanceSettings;
 }

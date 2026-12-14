@@ -1,25 +1,29 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import type { AppState, CatItem, CatSection, PersonId, ShopItem } from '../engine/types';
+import type { AppState, CatItem, CatSection, CatSort, PersonId, ShopItem } from '../engine/types';
 import {
   OTHER_SECTION, addCatalogItem, guessSection, addFromCatalog, addSection, addTyped, addVariantLine, deleteCatalogItem, deleteSection, ensureCatalog, favorites,
-  forgetVariant, isOnList, openLinesOf, setLineVariant, itemSortOf, moveCatItem, moveSection, sortCatItems, normName, removeFromList, renameSection, suggest, updateCatalogItem,
+  forgetSort, isOnList, openLinesOf, ownPhoto, photoOf, setLineSort, setPhoto, sortKey, sortLabel, sortsOf, itemSortOf, moveCatItem, moveSection, sortCatItems, normName, removeFromList, renameSection, suggest, updateCatalogItem,
 } from '../engine/catalog';
-import { clearBought, inCart, lastCheckout, removeShopItem, toggleBought } from '../engine/together';
+import { clearBought, inCart, lastCheckout, lineLabel, removeShopItem, toggleBought } from '../engine/together';
 import { formatMoney, homeAmount, moneyInput, parseMoney } from '../engine/finance';
-import { type PriceBasis, addCatPrice, basisOf, basisSuffix, estimate, linePrice, lineUnit, normalizeAmount, parseQty, pricesOn, removeCatPrice, setItemBasis, setLinePrice, setLineQty, usualPrice } from '../engine/prices';
+import { type PriceBasis, addCatPrice, basisOf, basisSuffix, estimate, linePrice, lineUnit, normalizeAmount, parseQty, pricesOn, removeCatPrice, setItemBasis, setLinePrice, setLineQty, unitOfLine, usualPrice } from '../engine/prices';
 import { formatShort } from '../engine/dates';
 import { update } from '../store';
 import { uid } from '../engine/actions';
 import { useMe } from '../sync/manager';
 import { PriceChart } from './PriceChart';
+import { PhotoButton, Thumb } from './photo';
 import { Avatar, Choice, HeadCat, useLongPress, useWide, type Modal, peopleOf, personOf } from './common';
 import { BlinkCat, Icon } from './sprites';
 import { playSound } from './sounds';
 
 type Part = 'liste' | 'catalogue';
 
-/** Le nom d'une ligne, avec sa sorte : « Steak végétal (falafels) ». */
-const lineLabel = (x: ShopItem) => (x.variant ? `${x.name} (${x.variant})` : x.name);
+/** La vignette d'une ligne : la photo de sa sorte, sinon celle de l'article. */
+function LineThumb({ state, x }: { state: AppState; x: ShopItem }) {
+  const src = photoOf(state, x.cat, x);
+  return src ? <Thumb src={src} size={36} /> : null;
+}
 
 const tops = (state: AppState) => state.catSections.filter((s) => s.parent === null).sort((a, b) => a.order - b.order);
 const subsOf = (state: AppState, id: string) => state.catSections.filter((s) => s.parent === id).sort((a, b) => a.order - b.order);
@@ -173,11 +177,12 @@ function ListView({ state, me, goCatalog, openModal }: { state: AppState; me: Pe
                       <button type="button" className="checkbtn" aria-label={'Acheté : ' + lineLabel(x)} onClick={() => { playSound('grelot', false); update((s) => toggleBought(s, x.id, me, Date.now())); }}>
                         <span className="box" />
                       </button>
+                      <LineThumb state={state} x={x} />
                       <button type="button" className="row-main" onClick={() => setEditing(x.id)}>
                         <span className="px row-name">{x.name}{x.qty ? <span className="qty"> {x.qty}</span> : null}</span>
-                        {x.variant ? <span className="sub variant">{x.variant}</span> : null}
+                        {sortLabel(x) ? <span className="sub variant">{sortLabel(x)}</span> : null}
                       </button>
-                      {withPrices && linePrice(state, x) ? <span className="sub nowrap shopprice">≈ {formatMoney(linePrice(state, x)!.v, home)}</span> : null}
+                      {withPrices ? <PriceTag state={state} x={x} /> : null}
                       {several && x.by ? <Avatar person={personOf(state, x.by)} size={22} /> : null}
                     </div>
                   ),
@@ -216,9 +221,10 @@ function ListView({ state, me, goCatalog, openModal }: { state: AppState; me: Pe
               <button type="button" className="checkbtn" aria-label={'Remettre sur la liste : ' + lineLabel(x)} onClick={() => update((s) => toggleBought(s, x.id, me, Date.now()))}>
                 <span className="box on"><Icon name="paw" size={16} /></span>
               </button>
+              <LineThumb state={state} x={x} />
               <button type="button" className="row-main" aria-label={'Modifier : ' + lineLabel(x)} onClick={() => setEditing(x.id)}>
                 <span className="px row-name done">{x.name}{x.qty ? ` ${x.qty}` : ''}</span>
-                {x.variant ? <span className="sub variant">{x.variant}</span> : null}
+                {sortLabel(x) ? <span className="sub variant">{sortLabel(x)}</span> : null}
                 {withPrices ? <UnitHint state={state} item={x} /> : null}
               </button>
               {withPrices ? <AmountInput state={state} item={x} /> : null}
@@ -243,14 +249,40 @@ function ListView({ state, me, goCatalog, openModal }: { state: AppState; me: Pe
 }
 
 function ListItemEditor({ state, me, item, done }: { state: AppState; me: PersonId | null; item: ShopItem; done: (next?: string) => void }) {
-  const [qty, setQty] = useState(item.qty ?? '');
-  const [variant, setVariant] = useState(item.variant ?? '');
+  const home = state.finance.currency;
+  const withPrices = pricesOn(state);
   const cat = state.catItems.find((i) => i.id === item.cat);
+  const b = basisOf(cat);
+  const [qty, setQty] = useState(item.qty ?? '');
+  const [type, setType] = useState(item.type ?? '');
+  const [brand, setBrand] = useState(item.brand ?? '');
+  const [priceText, setPriceText] = useState(item.price ? moneyInput(item.price, home) : '');
+  // undefined : photo inchangée ; null : à enlever
+  const [photo, setPhotoDraft] = useState<string | null | undefined>(undefined);
+  const sort = { type, brand };
+  const withSortNow = !!(type.trim() || brand.trim());
+  const own = photo !== undefined ? photo : ownPhoto(state, item.cat, sort);
+  const fallback = !own && withSortNow ? photoOf(state, item.cat) : null;
+  const parsed = priceText.trim() ? parseMoney(priceText, home) : null;
+  const price = parsed !== null && !Number.isNaN(parsed) && parsed > 0 ? parsed : null;
   // Les sortes déjà prises, sauf celles qui sont déjà sur la liste
-  const taken = new Set(openLinesOf(state, item.cat ?? '').filter((x) => x.id !== item.id).map((x) => normName(x.variant ?? '')));
-  const known = (cat?.variants ?? []).filter((v) => !taken.has(normName(v)));
-  // setLineQty recalcule le prix à l'unité d'un article déjà payé (au panier)
-  const save = (s: AppState) => setLineVariant(setLineQty(s, item.id, qty.trim() || undefined, Date.now()), item.id, variant);
+  const taken = new Set(openLinesOf(state, item.cat ?? '').filter((x) => x.id !== item.id).map((x) => sortKey(x)));
+  const known = sortsOf(state, item.cat).filter((x) => !taken.has(sortKey(x)));
+  const types = [...new Set(sortsOf(state, item.cat).map((x) => x.type).filter(Boolean) as string[])];
+  const brands = [...new Set(state.catItems.flatMap((i) => (i.sorts ?? []).map((x) => x.brand)).filter(Boolean) as string[])].sort((x, y) => x.localeCompare(y, 'fr'));
+  const draft: ShopItem = { ...item, qty: qty.trim() || undefined, type: type.trim() || undefined, brand: brand.trim() || undefined, price: price ?? undefined };
+  const unit = price ? unitOfLine(cat, draft.qty, price) : null;
+  const guess = !price && withPrices ? linePrice(state, { ...draft, price: undefined }) : null;
+  const usualUnit = !price && withPrices && b !== 'piece' ? usualPrice(cat, draft) : null;
+
+  const save = (s0: AppState) => {
+    const now = Date.now();
+    // setLineQty recalcule le prix à l'unité d'un article déjà payé (au panier)
+    let s = setLineSort(setLineQty(s0, item.id, draft.qty, now), item.id, sort);
+    if ((price ?? 0) !== (item.price ?? 0) && (price !== null || !priceText.trim())) s = setLinePrice(s, item.id, price, now);
+    if (photo !== undefined && item.cat) s = setPhoto(s, item.cat, sort, photo, now);
+    return s;
+  };
   const another = () => {
     let id: string | null = null;
     update((s) => {
@@ -260,30 +292,105 @@ function ListItemEditor({ state, me, item, done }: { state: AppState; me: Person
     });
     done(id ?? undefined);
   };
+  const pick = (x: CatSort) => {
+    const on = sortKey(x) === sortKey(sort);
+    setType(on ? '' : x.type ?? '');
+    setBrand(on ? '' : x.brand ?? '');
+    setPhotoDraft(undefined);
+  };
   return (
-    <div className="card col">
-      <span className="px">{item.name}</span>
-      <input className="input" aria-label="Quantité" placeholder="Quantité (2, 1kg, x3...)" value={qty} onChange={(e) => setQty(e.target.value)} />
-      <input className="input" aria-label="Sorte" placeholder="Sorte : marque, goût… (facultatif)" value={variant} onChange={(e) => setVariant(e.target.value)} />
+    <div className="card col lineeditor">
+      <div className="hstack">
+        {own || fallback ? <Thumb src={(own || fallback)!} size={56} faded={!own} alt={'Photo : ' + item.name} /> : null}
+        <span className="px grow">{item.name}</span>
+      </div>
+      <input className="input" aria-label="Quantité" placeholder={b === 'kg' ? 'Poids (500 g, 1,2 kg…)' : b === 'l' ? 'Volume (75 cl, 1 l…)' : 'Quantité (2, x3…)'} value={qty} onChange={(e) => setQty(e.target.value)} />
+      <div className="grid2">
+        <input className="input" aria-label="Type" placeholder="Type (falafels…)" list={'dl-type-' + item.id} value={type} onChange={(e) => { setType(e.target.value); setPhotoDraft(undefined); }} />
+        <input className="input" aria-label="Marque" placeholder="Marque" list="dl-brands" value={brand} onChange={(e) => { setBrand(e.target.value); setPhotoDraft(undefined); }} />
+        <datalist id={'dl-type-' + item.id}>{types.map((t) => <option key={t} value={t} />)}</datalist>
+        <datalist id="dl-brands">{brands.map((t) => <option key={t} value={t} />)}</datalist>
+      </div>
       {known.length ? (
         <div className="chips" role="group" aria-label="Sortes déjà prises">
-          {known.map((v) => (
-            <span key={v} className="variantchip">
-              <button type="button" className={'chip big' + (normName(v) === normName(variant) ? ' on' : '')} aria-pressed={normName(v) === normName(variant)} onClick={() => setVariant(normName(v) === normName(variant) ? '' : v)}>{v}</button>
-              <button type="button" className="chip big forget" aria-label={'Ne plus proposer ' + v} onClick={() => update((s) => forgetVariant(s, cat!.id, v))}>×</button>
-            </span>
-          ))}
+          {known.map((x) => {
+            const k = sortKey(x);
+            const on = k === sortKey(sort);
+            const ph = x.photo ? state.photos?.find((p) => p.id === x.photo)?.data : null;
+            return (
+              <span key={k} className="variantchip">
+                <button type="button" className={'chip big' + (on ? ' on' : '')} aria-pressed={on} onClick={() => pick(x)}>
+                  {ph ? <Thumb src={ph} size={20} /> : null}
+                  {sortLabel(x)}
+                </button>
+                <button type="button" className="chip big forget" aria-label={'Ne plus proposer ' + sortLabel(x)} onClick={() => update((s) => forgetSort(s, cat!.id, x))}>×</button>
+              </span>
+            );
+          })}
         </div>
+      ) : null}
+      {cat ? (
+        <div className="hstack wrap">
+          <PhotoButton label={own ? 'Changer la photo' : withSortNow ? 'Photo de cette sorte' : 'Prendre une photo'} onPhoto={(d) => setPhotoDraft(d)} />
+          {own ? <button type="button" className="btn small" onClick={() => setPhotoDraft(null)}>Enlever la photo</button> : null}
+        </div>
+      ) : null}
+      {withPrices && cat ? (
+        <>
+          <Choice<PriceBasis>
+            label="Compter le prix"
+            value={b}
+            onChange={(v) => update((s) => setItemBasis(s, cat.id, v))}
+            options={[{ value: 'piece', label: 'À la pièce' }, { value: 'kg', label: 'Au kilo' }, { value: 'l', label: 'Au litre' }]}
+          />
+          <input
+            className="input"
+            inputMode="decimal"
+            aria-label="Prix de la ligne"
+            placeholder={guess ? `Prix (≈ ${moneyInput(guess.v, home)} d’habitude)` : `Prix payé ou vu en rayon (${home})`}
+            value={priceText}
+            onChange={(e) => setPriceText(e.target.value)}
+          />
+          <span className="hint" role="status">
+            {price
+              ? unit
+                ? `Soit ${formatMoney(unit.v, home)}${unit.per === 'piece' ? ' la pièce' : basisSuffix(unit.per)}.`
+                : b === 'kg'
+                  ? 'Indiquez le poids (500 g…) pour voir le prix au kilo.'
+                  : 'Indiquez le volume (75 cl…) pour voir le prix au litre.'
+              : usualUnit
+                ? `D’habitude ${formatMoney(usualUnit, home)}${basisSuffix(b)}.`
+                : b === 'piece'
+                  ? 'Le prix de toute la ligne : divisé par la quantité, il donne le prix à la pièce.'
+                  : `Tapez le prix du paquet et son ${b === 'kg' ? 'poids' : 'volume'} : le prix ${b === 'kg' ? 'au kilo' : 'au litre'} est calculé.`}
+          </span>
+        </>
       ) : null}
       <div className="grid3">
         <button type="button" className="btn small primary" onClick={() => { update(save); done(); }}>OK</button>
         <button type="button" className="btn small" onClick={() => done()}>Annuler</button>
         <button type="button" className="btn small danger" onClick={() => { update((s) => removeShopItem(setLinePrice(s, item.id, null, Date.now()), item.id)); done(); }}>Retirer</button>
       </div>
-      {item.doneAt ? <span className="hint">Déjà dans le panier : la quantité et la sorte se corrigent ici, le prix payé reste à côté de la ligne.</span> : null}
       <button type="button" className="btn small" onClick={another}>+ Une autre sorte de {item.name.toLowerCase()}</button>
-      <span className="hint">Plusieurs sortes du même article (deux marques de steak végétal…) : une ligne chacune, avec sa quantité et son prix. On peut aussi taper « steak végétal (falafels) x2 ». Pour renommer l'article ou changer son rayon : appui long dessus dans le catalogue.</span>
+      <span className="hint">Plusieurs sortes du même article : une ligne chacune, avec sa quantité, son prix et sa photo. On peut aussi taper « steak végétal (falafels / Garden Gourmet) x2 ». Pour renommer l'article ou changer son rayon : appui long dessus dans le catalogue.</span>
     </div>
+  );
+}
+
+/** Le prix d'une ligne de la liste, et son prix au kilo ou au litre quand il compte. */
+function PriceTag({ state, x }: { state: AppState; x: ShopItem }) {
+  const home = state.finance.currency;
+  const p = linePrice(state, x);
+  if (!p) return null;
+  const cat = state.catItems.find((i) => i.id === x.cat);
+  const b = basisOf(cat);
+  const paidUnit = x.price ? lineUnit(state, x) : null;
+  const unit = paidUnit ?? (b !== 'piece' ? (() => { const v = usualPrice(cat, x); return v ? { v, per: b } : null; })() : null);
+  return (
+    <span className="col tight shopprice">
+      <span className="sub nowrap">{p.paid ? '' : '≈ '}{formatMoney(p.v, home)}</span>
+      {unit && unit.per !== 'piece' ? <span className="sub nowrap unitprice">{formatMoney(unit.v, home)}{basisSuffix(unit.per)}</span> : null}
+    </span>
   );
 }
 
@@ -317,7 +424,7 @@ function CatalogView({ state, me }: { state: AppState; me: PersonId | null }) {
     ) : pressed === place + ':' + i.id ? (
       <CatItemChip key={i.id} state={state} item={i} move={null} startOpen onClose={() => setPressed(null)} />
     ) : (
-      <CatChip key={i.id} item={i} on={on} kinds={kinds} toggle={() => toggle(i)} edit={() => setPressed(place + ':' + i.id)} />
+      <CatChip key={i.id} item={i} photo={photoOf(state, i.id)} on={on} kinds={kinds} toggle={() => toggle(i)} edit={() => setPressed(place + ':' + i.id)} />
     );
   };
 
@@ -478,6 +585,7 @@ function CatItemChip({ state, item, move, startOpen = false, onClose }: { state:
           </optgroup>
         ))}
       </select>
+      <ItemPhotos state={state} item={state.catItems.find((i) => i.id === item.id) ?? item} />
       {pricesOn(state) ? (
         <>
           <Choice<PriceBasis>
@@ -499,14 +607,52 @@ function CatItemChip({ state, item, move, startOpen = false, onClose }: { state:
 }
 
 /** Un article du catalogue : un toucher le met sur la liste (ou l'en retire), un appui long l'ouvre pour le modifier. */
-function CatChip({ item, on, kinds, toggle, edit }: { item: CatItem; on: boolean; kinds: number; toggle: () => void; edit: () => void }) {
+function CatChip({ item, photo, on, kinds, toggle, edit }: { item: CatItem; photo: string | null; on: boolean; kinds: number; toggle: () => void; edit: () => void }) {
   const press = useLongPress(edit, toggle);
   return (
-    <button type="button" className={'catchip' + (on ? ' on' : '')} aria-pressed={on} title="Appui long : modifier" {...press}>
+    <button type="button" className={'catchip' + (on ? ' on' : '') + (photo ? ' withphoto' : '')} aria-pressed={on} title="Appui long : modifier" {...press}>
+      {photo ? <Thumb src={photo} size={32} /> : null}
       {on ? <Icon name="check" size={10} /> : null}
       {item.name}
       {kinds > 1 ? <span className="kinds"> ×{kinds}</span> : null}
     </button>
+  );
+}
+
+/** Dans la fiche d'un article : sa photo, et ses sortes (type, marque) avec leur photo et leur prix. */
+function ItemPhotos({ state, item }: { state: AppState; item: CatItem }) {
+  const home = state.finance.currency;
+  const own = photoOf(state, item.id);
+  const b = basisOf(item);
+  const now = () => Date.now();
+  return (
+    <div className="col tight">
+      <div className="hstack wrap">
+        {own ? <Thumb src={own} size={56} alt={'Photo : ' + item.name} /> : null}
+        <PhotoButton label={own ? 'Changer la photo' : 'Ajouter une photo'} onPhoto={(d) => update((s) => setPhoto(s, item.id, undefined, d, now()))} />
+        {own ? <button type="button" className="btn small" onClick={() => update((s) => setPhoto(s, item.id, undefined, null, now()))}>Enlever</button> : null}
+      </div>
+      {item.sorts?.length ? (
+        <div className="col tight sortlist" role="list" aria-label="Sortes">
+          <span className="sub">Sortes déjà prises</span>
+          {item.sorts.map((x) => {
+            const ph = ownPhoto(state, item.id, x);
+            const usual = pricesOn(state) ? usualPrice(item, x) : null;
+            return (
+              <div key={sortKey(x)} className="hstack sortrow" role="listitem">
+                {ph ? <Thumb src={ph} size={36} /> : <span className="thumb empty" />}
+                <span className="col tight grow">
+                  <span>{sortLabel(x)}</span>
+                  {usual ? <span className="sub">≈ {formatMoney(usual, home)}{b === 'piece' ? ' la pièce' : basisSuffix(b)}</span> : null}
+                </span>
+                <PhotoButton label={ph ? 'Photo ✓' : 'Photo'} className="btn small" onPhoto={(d) => update((s) => setPhoto(s, item.id, x, d, now()))} />
+                <button type="button" className="btn small" aria-label={'Oublier ' + sortLabel(x)} onClick={() => update((s) => forgetSort(s, item.id, x))}>×</button>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
   );
 }
 

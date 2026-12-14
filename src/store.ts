@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { AppState, PersonId, Chrono } from './engine/types';
 import { emptyState, ensureWeek } from './engine/actions';
+import { migrateSorts } from './engine/catalog';
 import { todayISO } from './engine/dates';
 
 /**
@@ -35,7 +36,7 @@ const write = (key: string, value: string | null) => {
 };
 
 /** Complète un état venu d'une version précédente de l'app. */
-export const normalize = (s: AppState): AppState => ({
+export const normalize = (s: AppState): AppState => migrateSorts({
   ...s,
   home: s.home ?? { name: 'Notre foyer', kind: s.people.length === 1 ? 'seul' : s.people.length === 2 ? 'couple' : 'coloc' },
   absences: s.absences ?? [],
@@ -58,6 +59,7 @@ export const normalize = (s: AppState): AppState => ({
   recurring: s.recurring ?? [],
   // Avant : un seul chrono
   chronos: s.chronos ?? legacyChrono(s),
+  photos: s.photos ?? [],
 });
 
 function legacyChrono(s: AppState): Chrono[] {

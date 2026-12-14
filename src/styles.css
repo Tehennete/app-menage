@@ -684,3 +684,16 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .variantchip .chip.forget { border-left: 0; padding-inline: 8px; }
 .catchip .kinds { opacity: .75; }
 .catchip { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+
+/* Photos des articles */
+.thumb { flex: none; object-fit: cover; border: 2px solid var(--line); background: var(--bg); image-rendering: auto; }
+.thumb.faded { opacity: .55; }
+.thumb.empty { display: inline-block; width: 36px; height: 36px; border-style: dashed; border-color: var(--dash); }
+.catchip.withphoto { display: inline-flex; align-items: center; gap: 6px; padding-left: 3px; }
+.catchip .thumb { border-width: 1px; }
+.chip .thumb { width: 20px; height: 20px; border-width: 1px; margin-right: 4px; vertical-align: middle; }
+.shopprice { align-items: flex-end; }
+.shopprice .unitprice { font-size: 11px; }
+.sortrow { align-items: center; }
+.hstack { display: flex; align-items: center; gap: 8px; }
+.hstack.wrap { flex-wrap: wrap; }

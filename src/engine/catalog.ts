@@ -2,7 +2,7 @@
  * Catalogue de courses : sections (Alimentation), sous-sections (Fruits) et articles (Bananes).
  * Tout article saisi dans la liste y est enregistré, pour l'ajouter ensuite d'un toucher.
  */
-import type { AppState, CatItem, CatSection, PersonId, PricePoint, ShopItem } from './types';
+import type { AppState, CatItem, CatSection, CatSort, PersonId, PricePoint, ShopItem } from './types';
 import { uid } from './actions';
 import { guessAisle, parseItem } from './together';
 
@@ -151,84 +151,200 @@ export const openLinesOf = (state: AppState, itemId: string): ShopItem[] => stat
 
 const bump = (items: CatItem[], id: string, now: number) => items.map((i) => (i.id === id ? { ...i, uses: i.uses + 1, lastAt: now } : i));
 
-const sameVariant = (a?: string, b?: string) => normName(a ?? '') === normName(b ?? '');
+/* ---------- Les sortes (type et marque) ---------- */
 
-/** Garde la sorte en tête des sortes connues de l'article (8 au plus). */
-function remember(items: CatItem[], id: string | undefined, variant: string | undefined): CatItem[] {
-  if (!id || !variant) return items;
-  return items.map((i) => (i.id === id ? { ...i, variants: [variant, ...(i.variants ?? []).filter((v) => !sameVariant(v, variant))].slice(0, 8) } : i));
+/** Une sorte : un type, une marque, ou les deux (chaînes vides : pas de sorte). */
+export interface SortInput {
+  type?: string;
+  brand?: string;
 }
 
-/** Lit « steak végétal (falafels) » : l'article et la sorte entre parenthèses. */
-export function splitVariant(name: string): { name: string; variant?: string } {
+const clean = (v?: string) => v?.trim().replace(/\s+/g, ' ') || undefined;
+const cleanSort = (x?: SortInput): SortInput => ({ type: clean(x?.type), brand: clean(x?.brand) });
+
+/** La clé d'une sorte, pour retrouver « Falafels / garden gourmet » et « falafels / Garden Gourmet ». */
+export const sortKey = (x?: SortInput): string => normName(x?.type ?? '') + '|' + normName(x?.brand ?? '');
+const hasSort = (x?: SortInput) => !!(x?.type?.trim() || x?.brand?.trim());
+const sameSort = (a?: SortInput, b?: SortInput) => sortKey(a) === sortKey(b);
+const withSort = <T extends object>(o: T, x: SortInput): T => {
+  const out = { ...o, type: x.type, brand: x.brand } as T & SortInput;
+  if (!x.type) delete out.type;
+  if (!x.brand) delete out.brand;
+  return out;
+};
+
+/** Garde la sorte en tête des sortes connues de l'article (12 au plus), avec sa photo s'il en avait une. */
+function remember(items: CatItem[], id: string | undefined, sort: SortInput): CatItem[] {
+  if (!id || !hasSort(sort)) return items;
+  return items.map((i) => {
+    if (i.id !== id) return i;
+    const old = (i.sorts ?? []).find((x) => sameSort(x, sort));
+    const next: CatSort = withSort(old?.photo ? { photo: old.photo } : {}, sort);
+    return { ...i, sorts: [next, ...(i.sorts ?? []).filter((x) => !sameSort(x, sort))].slice(0, 12) };
+  });
+}
+
+/**
+ * Lit « steak végétal (falafels) » ou « steak végétal (falafels / Garden Gourmet) » :
+ * l'article, puis le type et la marque entre parenthèses.
+ */
+export function splitVariant(name: string): { name: string } & SortInput {
   const m = name.match(/^(.+?)\s*\(([^()]+)\)\s*$/);
-  return m ? { name: m[1].trim(), variant: m[2].trim() } : { name };
+  if (!m) return { name };
+  const [type, brand] = m[2].split('/').map((x) => x.trim());
+  return { name: m[1].trim(), ...cleanSort({ type, brand }) };
 }
 
 /**
  * Met un article du catalogue sur la liste. Déjà sur la liste : seule la quantité change.
  * Avec une sorte : la ligne de cette sorte, sinon une ligne encore sans sorte, sinon une nouvelle ligne.
  */
-export function addFromCatalog(state: AppState, itemId: string, by: PersonId | null, now: number, qty?: string, variant?: string): AppState {
+export function addFromCatalog(state: AppState, itemId: string, by: PersonId | null, now: number, qty?: string, sort?: SortInput): AppState {
   const item = state.catItems.find((i) => i.id === itemId);
   if (!item) return state;
-  const v = variant?.trim() || undefined;
+  const v = cleanSort(sort);
   const lines = openLinesOf(state, itemId);
-  const open = v ? lines.find((x) => sameVariant(x.variant, v)) ?? lines.find((x) => !x.variant) : lines[0];
+  const open = hasSort(v) ? lines.find((x) => sameSort(x, v)) ?? lines.find((x) => !hasSort(x)) : lines[0];
   if (open) {
-    const patch: Partial<ShopItem> = {};
-    if (qty && qty !== open.qty) patch.qty = qty;
-    if (v && !open.variant) patch.variant = v;
-    if (!Object.keys(patch).length) return state;
-    return { ...state, shop: state.shop.map((x) => (x === open ? { ...x, ...patch } : x)), catItems: remember(state.catItems, itemId, v) };
+    let next: ShopItem = open;
+    if (qty && qty !== open.qty) next = { ...next, qty };
+    if (hasSort(v) && !hasSort(open)) next = withSort(next, v);
+    if (next === open) return state;
+    return { ...state, shop: state.shop.map((x) => (x === open ? next : x)), catItems: remember(state.catItems, itemId, v) };
   }
-  const entry: ShopItem = { id: uid(), name: item.name, qty, aisle: 'autre', by, at: now, cat: item.id, ...(v ? { variant: v } : {}) };
+  const entry: ShopItem = withSort({ id: uid(), name: item.name, qty, aisle: 'autre', by, at: now, cat: item.id }, v);
+  if (!qty) delete entry.qty;
   // Une autre sorte d'un article déjà sur la liste ne compte pas deux fois pour les favoris
   const catItems = lines.length ? state.catItems : bump(state.catItems, item.id, now);
   return { ...state, shop: [...state.shop, entry], catItems: remember(catItems, itemId, v) };
 }
 
 /** Ajoute une autre sorte du même article, juste après la ligne donnée. Renvoie l'id de la nouvelle ligne. */
-export function addVariantLine(state: AppState, lineId: string, by: PersonId | null, now: number, variant?: string): { state: AppState; id: string | null } {
+export function addVariantLine(state: AppState, lineId: string, by: PersonId | null, now: number, sort?: SortInput): { state: AppState; id: string | null } {
   const line = state.shop.find((x) => x.id === lineId);
   if (!line) return { state, id: null };
-  const v = variant?.trim() || undefined;
-  const entry: ShopItem = { id: uid(), name: line.name, aisle: line.aisle, by, at: now, ...(line.cat ? { cat: line.cat } : {}), ...(v ? { variant: v } : {}) };
+  const v = cleanSort(sort);
+  const entry: ShopItem = withSort({ id: uid(), name: line.name, aisle: line.aisle, by, at: now, ...(line.cat ? { cat: line.cat } : {}) }, v);
   const i = state.shop.indexOf(line);
   const shop = [...state.shop.slice(0, i + 1), entry, ...state.shop.slice(i + 1)];
   return { state: { ...state, shop, catItems: remember(state.catItems, line.cat, v) }, id: entry.id };
 }
 
 /** Change la sorte d'une ligne (vide : plus de sorte) ; le prix déjà noté suit. */
-export function setLineVariant(state: AppState, lineId: string, variant: string | undefined): AppState {
+export function setLineSort(state: AppState, lineId: string, sort: SortInput): AppState {
   const line = state.shop.find((x) => x.id === lineId);
   if (!line) return state;
-  const v = variant?.trim() || undefined;
-  if (sameVariant(v, line.variant) && v === line.variant) return state;
-  const shop = state.shop.map((x) => {
-    if (x.id !== lineId) return x;
-    const next: ShopItem = { ...x, variant: v };
-    if (!v) delete next.variant;
-    return next;
-  });
+  const v = cleanSort(sort);
+  if (v.type === line.type && v.brand === line.brand) return state;
+  const shop = state.shop.map((x) => (x.id === lineId ? withSort(x, v) : x));
   const catItems = remember(state.catItems, line.cat, v).map((i) => {
     if (i.id !== line.cat || !i.prices?.some((p) => p.shop === lineId)) return i;
-    return {
-      ...i,
-      prices: i.prices.map((p) => {
-        if (p.shop !== lineId) return p;
-        const q: PricePoint = { ...p, var: v };
-        if (!v) delete q.var;
-        return q;
-      }),
-    };
+    return { ...i, prices: i.prices.map((p) => (p.shop === lineId ? withSort(p, v) : p)) };
   });
   return { ...state, shop, catItems };
 }
 
 /** Oublie une sorte proposée pour un article (les lignes et les prix ne changent pas). */
-export function forgetVariant(state: AppState, itemId: string, variant: string): AppState {
-  return { ...state, catItems: state.catItems.map((i) => (i.id === itemId ? { ...i, variants: (i.variants ?? []).filter((v) => v !== variant) } : i)) };
+export function forgetSort(state: AppState, itemId: string, sort: SortInput): AppState {
+  const s = { ...state, catItems: state.catItems.map((i) => (i.id === itemId ? { ...i, sorts: (i.sorts ?? []).filter((x) => !sameSort(x, sort)) } : i)) };
+  return dropUnusedPhotos(s);
+}
+
+/** Les sortes proposées pour un article. */
+export const sortsOf = (state: AppState, itemId: string | undefined): CatSort[] => state.catItems.find((i) => i.id === itemId)?.sorts ?? [];
+
+/** « falafels · Garden Gourmet » */
+export const sortLabel = (x?: SortInput): string => [x?.type, x?.brand].filter(Boolean).join(' · ');
+
+/** Avant : une seule « sorte » en texte libre ; elle devient le type. */
+export function migrateSorts(state: AppState): AppState {
+  type Old = { variant?: string; variants?: string[]; var?: string };
+  const oldLine = (x: ShopItem) => (x as ShopItem & Old).variant !== undefined;
+  const oldItem = (i: CatItem) => (i as CatItem & Old).variants !== undefined || (i.prices ?? []).some((p) => (p as PricePoint & Old).var !== undefined);
+  if (!state.shop.some(oldLine) && !state.catItems.some(oldItem)) return state;
+  const shop = state.shop.map((x) => {
+    if (!oldLine(x)) return x;
+    const { variant, ...rest } = x as ShopItem & Old;
+    return variant && !rest.type ? { ...rest, type: variant } : rest;
+  });
+  const catItems = state.catItems.map((i) => {
+    if (!oldItem(i)) return i;
+    const { variants, ...rest } = i as CatItem & Old;
+    const sorts = [...(rest.sorts ?? [])];
+    for (const v of variants ?? []) if (!sorts.some((x) => sameSort(x, { type: v }))) sorts.push({ type: v });
+    const prices = rest.prices?.map((p) => {
+      const { var: v, ...q } = p as PricePoint & Old;
+      return v && !q.type ? { ...q, type: v } : q;
+    });
+    const out: CatItem = { ...rest, ...(prices ? { prices } : {}) };
+    if (sorts.length) out.sorts = sorts.slice(0, 12);
+    return out;
+  });
+  return { ...state, shop, catItems };
+}
+
+/* ---------- Les photos ---------- */
+
+/** La photo d'une ligne ou d'une sorte : celle de la sorte, sinon celle de l'article. */
+export function photoOf(state: AppState, itemId: string | undefined, sort?: SortInput): string | null {
+  const item = state.catItems.find((i) => i.id === itemId);
+  if (!item) return null;
+  const own = hasSort(sort) ? item.sorts?.find((x) => sameSort(x, sort))?.photo : undefined;
+  const id = own ?? item.photo;
+  return (id && state.photos?.find((p) => p.id === id)?.data) || null;
+}
+
+/** Le propriétaire d'une photo précise : la sorte si elle en a une, sinon l'article. */
+export function ownPhoto(state: AppState, itemId: string | undefined, sort?: SortInput): string | null {
+  const item = state.catItems.find((i) => i.id === itemId);
+  if (!item) return null;
+  const id = hasSort(sort) ? item.sorts?.find((x) => sameSort(x, sort))?.photo : item.photo;
+  return (id && state.photos?.find((p) => p.id === id)?.data) || null;
+}
+
+/** Les photos que plus rien n'utilise disparaissent (pour ne pas alourdir la synchronisation). */
+function dropUnusedPhotos(state: AppState): AppState {
+  if (!state.photos?.length) return state;
+  const used = new Set<string>();
+  for (const i of state.catItems) {
+    if (i.photo) used.add(i.photo);
+    for (const x of i.sorts ?? []) if (x.photo) used.add(x.photo);
+  }
+  const photos = state.photos.filter((p) => used.has(p.id));
+  return photos.length === state.photos.length ? state : { ...state, photos };
+}
+
+/**
+ * Met une photo (data URL) sur un article, ou sur une de ses sortes ; `null` l'enlève.
+ * Une sorte encore inconnue est ajoutée aux sortes de l'article.
+ */
+export function setPhoto(state: AppState, itemId: string, sort: SortInput | undefined, data: string | null, now: number, id = 'ph-' + uid()): AppState {
+  const v = cleanSort(sort);
+  let s = hasSort(v) ? { ...state, catItems: remember(state.catItems, itemId, v) } : state;
+  // remember met la sorte en tête : on la remet où elle était si elle existait déjà
+  if (hasSort(v)) {
+    const before = state.catItems.find((i) => i.id === itemId)?.sorts ?? [];
+    if (before.some((x) => sameSort(x, v))) s = { ...state };
+  }
+  const photos = data ? [...(s.photos ?? []), { id, data, at: now }] : s.photos ?? [];
+  const catItems = s.catItems.map((i) => {
+    if (i.id !== itemId) return i;
+    if (!hasSort(v)) {
+      const out: CatItem = { ...i, photo: data ? id : undefined };
+      if (!data) delete out.photo;
+      return out;
+    }
+    return {
+      ...i,
+      sorts: (i.sorts ?? []).map((x) => {
+        if (!sameSort(x, v)) return x;
+        const out: CatSort = { ...x, photo: data ? id : undefined };
+        if (!data) delete out.photo;
+        return out;
+      }),
+    };
+  });
+  return dropUnusedPhotos({ ...s, photos, catItems });
 }
 
 /** Retire de la liste un article du catalogue. */
@@ -251,14 +367,14 @@ export function addTyped(state: AppState, text: string, by: PersonId | null, now
   const parts = text.split(/[\n,;]+/).map((p) => p.trim()).filter(Boolean);
   parts.forEach((p, i) => {
     const parsed = parseItem(p);
-    const { name, variant } = splitVariant(parsed.name);
+    const { name, ...sort } = splitVariant(parsed.name);
     const qty = parsed.qty;
     let item = findItem(s, name);
     if (!item) {
       item = { id: 'ci-' + uid(), name: capital(name), section: section ?? guessSection(s, name), uses: 0 };
       s = { ...s, catItems: [...s.catItems, item] };
     }
-    s = addFromCatalog(s, item.id, by, now + i, qty, variant);
+    s = addFromCatalog(s, item.id, by, now + i, qty, sort);
   });
   return s;
 }
@@ -366,5 +482,5 @@ export function updateCatalogItem(state: AppState, id: string, patch: Partial<Pi
 }
 
 export function deleteCatalogItem(state: AppState, id: string): AppState {
-  return { ...state, catItems: state.catItems.filter((i) => i.id !== id), shop: state.shop.filter((x) => !(x.cat === id && !x.doneAt)) };
+  return dropUnusedPhotos({ ...state, catItems: state.catItems.filter((i) => i.id !== id), shop: state.shop.filter((x) => !(x.cat === id && !x.doneAt)) });
 }

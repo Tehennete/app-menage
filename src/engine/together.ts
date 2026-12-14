@@ -43,6 +43,12 @@ export function parseItem(text: string): { name: string; qty?: string } {
   return { name: t };
 }
 
+/** Le nom d'une ligne, avec sa sorte : « Steak végétal (falafels, Garden Gourmet) ». */
+export const lineLabel = (x: ShopItem): string => {
+  const sort = [x.type, x.brand].filter(Boolean).join(', ');
+  return sort ? `${x.name} (${sort})` : x.name;
+};
+
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** Ajoute des articles (un par ligne ou séparés par des virgules). Un article déjà sur la liste n'est pas doublé. */
@@ -86,7 +92,7 @@ export function cartSummary(state: AppState, now: number): { items: string[]; li
   const count = new Map<PersonId, number>();
   for (const x of cart) if (x.doneBy) count.set(x.doneBy, (count.get(x.doneBy) ?? 0) + 1);
   const buyer = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-  return { items: cart.map((x) => `${x.name}${x.variant ? ` (${x.variant})` : ''}${x.qty ? ` ${x.qty}` : ''}`), lines: cart.map((x) => x.id), buyer };
+  return { items: cart.map((x) => `${lineLabel(x)}${x.qty ? ` ${x.qty}` : ''}`), lines: cart.map((x) => x.id), buyer };
 }
 
 /** La dernière dépense faite depuis le panier. */

@@ -1,4 +1,4 @@
-import type { Absence, Animal, HealthEntry, Income, TaxYear, RecurringExpense, CatItem, CatSection, Expense, FinanceSettings, Tag, Note, ShopItem, ShopPrefs, Wish, AppState, Caps, Chrono, Home, LogEntry, Person, Room, Rules, Swap, Task } from '../engine/types';
+import type { Absence, Animal, HealthEntry, Income, TaxYear, RecurringExpense, CatItem, Photo, CatSection, Expense, FinanceSettings, Tag, Note, ShopItem, ShopPrefs, Wish, AppState, Caps, Chrono, Home, LogEntry, Person, Room, Rules, Swap, Task } from '../engine/types';
 
 /**
  * Pour la synchronisation, l'état de l'app est découpé en petites entités indépendantes
@@ -43,6 +43,7 @@ export function toEntities(s: AppState): EntityMap {
   for (const x of s.incomes ?? []) m.set('income:' + x.id, x);
   for (const x of s.taxes ?? []) m.set('tax:' + x.id, x);
   for (const x of s.recurring ?? []) m.set('recur:' + x.id, x);
+  for (const x of s.photos ?? []) m.set('photo:' + x.id, x);
   return m;
 }
 
@@ -68,6 +69,7 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
   const incomes: Income[] = [];
   const taxes: TaxYear[] = [];
   const recurring: RecurringExpense[] = [];
+  const photos: Photo[] = [];
   for (const [key, data] of m) {
     if (key.startsWith('absence:')) absences.push(data as Absence);
     else if (key.startsWith('swap:')) swaps.push(data as Swap);
@@ -83,6 +85,7 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
     else if (key.startsWith('income:')) incomes.push(data as Income);
     else if (key.startsWith('tax:')) taxes.push(data as TaxYear);
     else if (key.startsWith('recur:')) recurring.push(data as RecurringExpense);
+    else if (key.startsWith('photo:')) photos.push(data as Photo);
     else if (key.startsWith('person:')) people.push(data as Person);
     else if (key.startsWith('room:')) rooms.push(data as Room);
     else if (key.startsWith('task:')) tasks.push(data as Task);
@@ -123,6 +126,7 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
     incomes: incomes.sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0)),
     taxes,
     recurring: recurring.sort((a, b) => a.at - b.at),
+    photos: photos.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
     health: health.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.at - b.at)),
   };
 }
