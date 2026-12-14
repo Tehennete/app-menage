@@ -175,19 +175,19 @@ export function useSwipe(pages: SwipePages, enabled: boolean) {
       setStyle(g.els, `translateX(${-step * w * 0.45}px)`, '0', `transform 110ms ease-in, opacity 110ms ease-in`);
       window.setTimeout(() => {
         // …puis le suivant arrive de l'autre côté
-        document.documentElement.classList.add('swipe-nav');
+        // La page suivante arrive de plus loin qu'en touchant un onglet (sans relancer d'animation ensuite)
+        document.documentElement.style.setProperty('--page-from', IN_FROM + 'px');
         // Rendu tout de suite : pas d'image intermédiaire avec l'ancien contenu remis en place
         flushSync(() => {
           if (g.zone === 'tabs' && g.bar) g.bar.tabs[g.bar.cur + step].click();
           else cb.current.go(step);
         });
-        requestAnimationFrame(() => {
-          clear(g.els);
-          // Les onglets dans la page (Courses, Finances…) : leur contenu n'est pas une nouvelle page
-          if (g.zone === 'tabs' && g.bar && g.bar.list.closest('.page')) slideIn(belowBar(g.bar.list), step);
-          busy = false;
-          window.setTimeout(() => document.documentElement.classList.remove('swipe-nav'), 220);
-        });
+        // Tout de suite après le rendu, avant que l'écran ne se redessine : pas d'image intermédiaire
+        clear(g.els);
+        // Les onglets dans la page (Courses, Finances…) : leur contenu n'est pas une nouvelle page
+        if (g.zone === 'tabs' && g.bar && g.bar.list.closest('.page')) slideIn(belowBar(g.bar.list), step);
+        busy = false;
+        window.setTimeout(() => document.documentElement.style.removeProperty('--page-from'), 400);
       }, 110);
     };
 
