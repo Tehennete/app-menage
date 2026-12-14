@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { AppState, PersonId, Chrono } from './engine/types';
 import { emptyState, ensureWeek } from './engine/actions';
 import { migrateSorts } from './engine/catalog';
+import { copyPhotos, onPhotoStoreFail, photosIn, storePhotos } from './photoStore';
 import { todayISO } from './engine/dates';
 
 /**
@@ -77,13 +78,27 @@ function load(scope: Scope): AppState | null {
   if (!raw) return null;
   try {
     const s = JSON.parse(raw);
-    return isState(s) ? ensureWeek(normalize(s), todayISO()) : null;
+    if (!isState(s)) return null;
+    // Les photos sont rangées à part (IndexedDB) ; celles d'avant, encore avec les données, sont gardées
+    const stored = photosIn(scope);
+    if (stored.length) {
+      const inline = s.photos ?? [];
+      const ids = new Set(inline.map((p) => p.id));
+      s.photos = [...inline, ...stored.filter((p) => !ids.has(p.id))];
+    }
+    return ensureWeek(normalize(s), todayISO());
   } catch {
     return null;
   }
 }
 
-const save = (scope: Scope, s: AppState) => write(stateKey(scope), JSON.stringify(s));
+/** Écrit un foyer : les photos dans IndexedDB quand c'est possible, le reste dans la mémoire habituelle. */
+function save(scope: Scope, s: AppState) {
+  if (storePhotos(scope, s.photos ?? [])) {
+    const { photos: _photos, ...rest } = s;
+    write(stateKey(scope), JSON.stringify(rest));
+  } else write(stateKey(scope), JSON.stringify(s));
+}
 
 /*
  * Écriture groupée : tout le foyer est réécrit d'un coup (plusieurs centaines de Ko avec un gros historique).
@@ -111,6 +126,8 @@ if (typeof window !== 'undefined') {
 }
 
 let scope: Scope = read(SCOPE_KEY) ?? LOCAL;
+// IndexedDB a refusé une écriture : on réécrit le foyer avec ses photos dans la mémoire habituelle
+onPhotoStoreFail(() => save(scope, state));
 let loaded = load(scope);
 if (!loaded && scope !== LOCAL) {
   scope = LOCAL;
@@ -191,6 +208,7 @@ export function copyScope(from: Scope, to: Scope) {
   flushSave();
   const raw = read(stateKey(from));
   if (raw) write(stateKey(to), raw);
+  copyPhotos(from, to);
 }
 
 /** Lit une sauvegarde exportée. Renvoie null si le fichier n'est pas reconnu. */
