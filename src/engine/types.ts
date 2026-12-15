@@ -412,9 +412,11 @@ export interface LogEntry {
   at: number;
   /** Une personne, ou les deux si la tâche a été faite à deux. */
   by: PersonId[];
-  /** Points au total, partagés à parts égales entre les personnes de `by`. */
+  /** Points au total, partagés à parts égales entre les personnes de `by`. Avec un chrono : selon le temps réel. */
   points: number;
   minutes: number | null;
+  /** Avec un chrono : ce que la tâche pesait au moment de la cocher (son estimation d'alors). */
+  est?: number;
   /** Imprévu déclaré après coup, hors planning. */
   oneOff: boolean;
   /** Entrée créée automatiquement parce qu'une tâche globale a été faite. */

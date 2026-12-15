@@ -38,6 +38,10 @@ export function checkTask(
 ): AppState {
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task || by.length === 0) return state;
+  // Avec un chrono, les points suivent le temps réellement passé (plus vite : moins de points, et de la place en plus)
+  const est = taskWeight(task);
+  const timed = minutes !== null && minutes > 0;
+  const points = timed ? weight(minutes, task.hardness) : est;
   const entry: LogEntry = {
     id: uid(),
     taskId,
@@ -46,10 +50,11 @@ export function checkTask(
     date: today,
     at: now,
     by,
-    points: taskWeight(task),
+    points,
     minutes,
     oneOff: false,
     coveredBy: null,
+    ...(timed ? { est } : {}),
   };
   const added: LogEntry[] = [entry];
   for (const sid of task.covers) {

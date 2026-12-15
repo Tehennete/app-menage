@@ -341,7 +341,11 @@ export function App() {
       <UpdateBar />
 
       <nav className="nav" aria-label="Navigation" style={{ '--i': Math.max(0, TABS.findIndex((t) => t.id === tab)) } as CSSProperties}>
-        <span className="navears" aria-hidden="true" />
+        <span className="navears" aria-hidden="true">
+          {/* Recréées à chaque changement de page : elles se dressent en arrivant */}
+          <i key={tab + '-g'} className="ear l" />
+          <i key={tab + '-d'} className="ear r" />
+        </span>
         {TABS.map((t) => (
           <button type="button" key={t.id} className={'navbtn' + (t.id === tab ? ' on' : '')} aria-current={t.id === tab ? 'page' : undefined} onClick={() => setTab(t.id)}>
             <Icon name={t.icon} size={24} />

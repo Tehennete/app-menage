@@ -208,10 +208,11 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 		const sorted = [...pool].sort((a, b) => ratio(a) - ratio(b) || ids.indexOf(a) - ids.indexOf(b));
 		return sorted.find((p) => planned[p] + w <= capToday(p)) ?? sorted[0];
 	};
+	const w0 = (t) => entriesOn(idx, t.id, today).find((e) => !e.coveredBy)?.est ?? taskWeight(t);
 	const rank = (t) => t.assign.kind === "fixed" ? 0 : t.assign.kind === "alternate" ? 1 : 2;
 	const steady = (t) => !!t.time || (cycleLength(t.cycle) ?? 99) <= 1;
 	const spread = state.rules?.spread !== false;
-	const order = [...due.values()].sort((a, b) => Number(steady(b.task)) - Number(steady(a.task)) || (spread ? (cycleLength(a.task.cycle) ?? 99) - (cycleLength(b.task.cycle) ?? 99) : 0) || rank(a.task) - rank(b.task) || b.late - a.late || taskWeight(b.task) - taskWeight(a.task) || (a.task.id < b.task.id ? -1 : 1));
+	const order = [...due.values()].sort((a, b) => Number(steady(b.task)) - Number(steady(a.task)) || (spread ? (cycleLength(a.task.cycle) ?? 99) - (cycleLength(b.task.cycle) ?? 99) : 0) || rank(a.task) - rank(b.task) || b.late - a.late || w0(b.task) - w0(a.task) || (a.task.id < b.task.id ? -1 : 1));
 	const max = state.rules?.maxPerDay ?? null;
 	/**
 	* Tant qu'il reste de la place dans la journée de quelqu'un, une tâche en retard peut encore lui aller,
@@ -221,8 +222,12 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 	const postponed = [];
 	const spreadOut = [];
 	const rows = [];
+	/** Les tâches qui comptent dans la journée prévue de quelqu'un. */
+	const counted = /* @__PURE__ */ new Set();
+	/** Les tâches en retard faites alors que la journée était pleine. */
+	const anyway = [];
 	for (const { task, due: d, late, urgent } of order) {
-		const w = taskWeight(task);
+		const w = w0(task);
 		const pool = candidates(task);
 		let assigned;
 		if (task.assign.kind === "fixed" && pool.includes(task.assign.person)) assigned = task.assign.person;
@@ -247,15 +252,18 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 			const free = pool.filter((p) => p !== assigned && roomFor(p, w));
 			if (task.assign.kind !== "fixed" && !(swap && swap.status === "accepted") && free.length) assigned = pickAuto(w, free);
 			else if (done) {
-				rows.push({
+				const row = {
 					task,
-					points: w,
+					points: done.coveredBy ? w : done.points,
+					planned: w,
 					due: d,
 					late,
 					urgent,
 					assigned: done.by[0] ?? assigned,
 					done
-				});
+				};
+				rows.push(row);
+				anyway.push(row);
 				continue;
 			} else {
 				spreadOut.push(task);
@@ -268,9 +276,11 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 		}
 		if (!task.time) count[assigned]++;
 		planned[assigned] += w;
+		counted.add(task.id);
 		rows.push({
 			task,
 			points: w,
+			planned: w,
 			due: d,
 			late,
 			urgent,
@@ -278,12 +288,68 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 			done
 		});
 	}
+	const gained = zeros(ids);
+	const used = { ...planned };
+	const gainOf = (e) => e.est === void 0 ? 0 : Math.max(0, e.est - e.points);
+	const roomOf = (p) => capToday(p) - (used[p] ?? 0);
+	const anywayIds = new Set(anyway.map((r) => r.task.id));
+	for (const e of state.log) {
+		if (e.date !== today || e.coveredBy || e.taskId && (counted.has(e.taskId) || anywayIds.has(e.taskId))) continue;
+		for (const p of e.by) if (p in used) used[p] += share(e, p);
+	}
+	for (const r of rows) {
+		const e = r.done;
+		if (!e || e.coveredBy || !counted.has(r.task.id) || !e.by.includes(r.assigned)) continue;
+		const gain = gainOf(e);
+		if (gain <= 0) continue;
+		gained[r.assigned] = (gained[r.assigned] ?? 0) + gain;
+		used[r.assigned] -= gain;
+	}
+	const fits = (p, w) => (gained[p] ?? 0) > 0 && roomOf(p) >= w / 2;
+	for (const r of [...anyway].sort((a, b) => a.done.at - b.done.at)) {
+		const e = r.done;
+		const p = r.assigned;
+		if (!e.coveredBy && p in planned && e.by.includes(p) && fits(p, r.planned)) {
+			r.bonus = true;
+			counted.add(r.task.id);
+			planned[p] += e.points;
+			used[p] += e.points;
+			gained[p] += gainOf(e);
+		} else for (const q of e.by) if (q in used) used[q] += share(e, q);
+	}
+	if (spread && Object.values(gained).some((g) => g > 0)) for (const task of [...spreadOut]) {
+		const w = taskWeight(task);
+		const free = candidates(task).filter((p) => task.assign.kind !== "fixed" || p === task.assign.person).filter((p) => fits(p, w) && (max === null || !!task.time || count[p] < max)).sort((a, b) => roomOf(b) - roomOf(a) || ids.indexOf(a) - ids.indexOf(b));
+		if (!free.length) continue;
+		const assigned = free[0];
+		const info = due.get(task.id);
+		spreadOut.splice(spreadOut.indexOf(task), 1);
+		used[assigned] += w;
+		planned[assigned] += w;
+		if (!task.time) count[assigned]++;
+		rows.push({
+			task,
+			points: w,
+			planned: w,
+			due: info.due,
+			late: info.late,
+			urgent: info.urgent,
+			assigned,
+			done: null,
+			bonus: true
+		});
+	}
+	for (const r of rows) {
+		if (!r.done || r.done.coveredBy || r.points === r.done.points) continue;
+		if (counted.has(r.task.id) && r.assigned in planned) planned[r.assigned] += r.done.points - r.points;
+		r.points = r.done.points;
+	}
 	rows.sort((a, b) => {
 		if (a.task.time || b.task.time) {
 			if (a.task.time && b.task.time) return a.task.time < b.task.time ? -1 : a.task.time > b.task.time ? 1 : 0;
 			return a.task.time ? -1 : 1;
 		}
-		return b.late - a.late || b.points - a.points;
+		return b.late - a.late || b.planned - a.planned;
 	});
 	const inRows = new Set(rows.map((r) => r.task.id));
 	const extras = [];
@@ -302,7 +368,8 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 		skipped,
 		extras,
 		planned,
-		done
+		done,
+		gained
 	};
 }
 // src/engine/actions.ts

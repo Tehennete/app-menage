@@ -535,3 +535,86 @@ describe('foyers de toutes tailles', () => {
     }
   });
 });
+
+describe('chrono : les points suivent le temps réel', () => {
+  const fixed = (p: string): Assign => ({ kind: 'fixed', person: p });
+  const late = { cycle: { kind: 'interval', every: 120 } as Cycle, startOn: '2026-10-01' };
+
+  it('une tâche chronométrée compte pour le temps passé, pas pour son estimation', () => {
+    let s = stateWith([task('a', { minutes: 15 }), task('b', { minutes: 15 })]);
+    const who = dayPlan(s, MON).rows.map((r) => [r.task.id, r.assigned]);
+    s = checkTask(s, 'a', ['p1'], MON, 1, 5);
+    expect(s.log[0]).toMatchObject({ points: weight(5, 3), est: weight(15, 3), minutes: 5 });
+    const plan = dayPlan(s, MON);
+    const row = plan.rows.find((r) => r.task.id === 'a')!;
+    expect(row.points).toBe(6);
+    expect(plan.done.p1).toBe(6);
+    // Le total prévu suit : tout cocher fait 100 %
+    expect(plan.planned[row.assigned]).toBe(plan.rows.filter((r) => r.assigned === row.assigned).reduce((a, r) => a + r.points, 0));
+    // La répartition ne bouge pas, même si l'estimation de la tâche a changé
+    expect(plan.rows.map((r) => [r.task.id, r.assigned])).toEqual(who);
+    // Sans chrono : les points de l'estimation, comme avant
+    s = checkTask(s, 'b', ['p2'], MON, 2);
+    expect(s.log[1].points).toBe(weight(15, 3));
+    expect(s.log[1].est).toBeUndefined();
+    // Moins vite que prévu : plus de points
+    const slow = checkTask(stateWith([task('a', { minutes: 15 })]), 'a', ['p1'], MON, 1, 30);
+    expect(slow.log[0]).toMatchObject({ points: weight(30, 3), est: 16 });
+  });
+
+  it('plus vite que prévu : une tâche qui attendait un jour moins chargé rejoint la journée', () => {
+    // Hugo a 20 points par jour : sa cuisine du jour les prend tous, deux tâches en retard attendent
+    const tasks = [
+      task('cuisine', { minutes: 19, cycle: { kind: 'interval', every: 1 }, assign: fixed('p1') }),
+      task('four', { minutes: 9, ...late, assign: fixed('p1') }),
+      task('frigo', { minutes: 9, ...late, assign: fixed('p1') }),
+    ];
+    let s = stateWith(tasks);
+    const before = dayPlan(s, MON);
+    expect(before.rows.map((r) => r.task.id)).toEqual(['cuisine']);
+    expect(before.spread.map((t) => t.id)).toEqual(['four', 'frigo']);
+    expect(before.gained.p1).toBe(0);
+    // La cuisine en 9 minutes au lieu de 19 : 10 points gagnés, le four revient (et lui seul)
+    s = checkTask(s, 'cuisine', ['p1'], MON, 1, 9);
+    let plan = dayPlan(s, MON);
+    expect(plan.gained.p1).toBe(10);
+    expect(plan.rows.map((r) => [r.task.id, r.points, r.planned, !!r.bonus, r.assigned])).toEqual([['four', 10, 10, true, 'p1'], ['cuisine', 10, 20, false, 'p1']]);
+    expect(plan.spread.map((t) => t.id)).toEqual(['frigo']);
+    expect(plan.planned.p1).toBe(20);
+    expect(plan.done.p1).toBe(10);
+    // Cocher la tâche ajoutée n'en fait pas venir une autre : la place gagnée est prise
+    s = checkTask(s, 'four', ['p1'], MON, 2);
+    plan = dayPlan(s, MON);
+    expect(plan.rows.map((r) => [r.task.id, !!r.done, !!r.bonus]).sort()).toEqual([['cuisine', true, false], ['four', true, true]]);
+    expect(plan.spread.map((t) => t.id)).toEqual(['frigo']);
+    // Elle fait partie de la journée : tout est fait, 20 points sur 20
+    expect([plan.done.p1, plan.planned.p1]).toEqual([20, 20]);
+    // Faite au chrono elle aussi, encore plus vite : le temps gagné s'ajoute, le frigo peut venir
+    const fast = dayPlan(checkTask(removeEntry(s, s.log[1].id), 'four', ['p1'], MON, 2, 2), MON);
+    expect(fast.gained.p1).toBe(17);
+    expect(fast.rows.filter((r) => r.bonus).map((r) => [r.task.id, !!r.done])).toEqual([['four', true], ['frigo', false]]);
+    // Décocher la tâche rapide : plus de temps gagné, donc plus de tâche « ajoutée »
+    const undone = removeEntry(removeEntry(s, s.log[1].id), s.log[0].id);
+    const back = dayPlan(undone, MON);
+    expect(back.gained.p1).toBe(0);
+    expect(back.rows.some((r) => r.bonus)).toBe(false);
+  });
+
+  it('pas de tâche ajoutée sans vrai gain', () => {
+    const tasks = [
+      task('cuisine', { minutes: 19, cycle: { kind: 'interval', every: 1 }, assign: fixed('p1') }),
+      task('four', { minutes: 39, ...late, assign: fixed('p1') }),
+    ];
+    const base = stateWith(tasks);
+    // Moins vite que prévu, ou sans chrono : rien ne bouge
+    expect(dayPlan(checkTask(base, 'cuisine', ['p1'], MON, 1, 30), MON).rows.map((r) => r.task.id)).toEqual(['cuisine']);
+    expect(dayPlan(checkTask(base, 'cuisine', ['p1'], MON, 1), MON).rows.map((r) => r.task.id)).toEqual(['cuisine']);
+    // Un petit gain (2 points) ne fait pas venir une tâche de 40 points
+    expect(dayPlan(checkTask(base, 'cuisine', ['p1'], MON, 1, 17), MON).rows.map((r) => r.task.id)).toEqual(['cuisine']);
+    // C'est Jennifer qui a fait la tâche d'Hugo : pas de place gagnée pour Hugo
+    expect(dayPlan(checkTask(base, 'cuisine', ['p2'], MON, 1, 5), MON).rows.map((r) => r.task.id)).toEqual(['cuisine']);
+    // La règle d'étalement coupée : tout est déjà là, rien à ajouter
+    const all = dayPlan(checkTask({ ...base, rules: { maxPerDay: null, spread: false } }, 'cuisine', ['p1'], MON, 1, 5), MON);
+    expect(all.rows.some((r) => r.bonus)).toBe(false);
+  });
+});

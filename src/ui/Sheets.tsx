@@ -7,7 +7,7 @@ import { itemSortOf, setFavCount, setItemSort } from '../engine/catalog';
 import { pricesOn, setPricesOn } from '../engine/prices';
 import { CURRENCIES, setHomeCurrency } from '../engine/finance';
 import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task } from '../engine/types';
-import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, cycleLabel, dayPlan, everyWords, gauge, isAbsent, lastEntry, monthsLabel, neverOf, swapFor, weight } from '../engine/engine';
+import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, cycleLabel, dayPlan, everyWords, gauge, isAbsent, lastEntry, monthsLabel, neverOf, swapFor, taskWeight, weight } from '../engine/engine';
 import {
   HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
   addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, setSpread, uid, setPerson, startChrono, stopChrono, updateTask,
@@ -15,7 +15,7 @@ import {
 import { DAY_LETTERS, DAY_NAMES, addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { isStorageOk, parseBackup, replaceState, setDeviceMe, update, useNow, useStoreInfo } from '../store';
 import {
-  AnimalAvatar, Avatar, Bar, Choice, Field, HardnessPicker, PickOrAdd, peopleOf, namesOf, LEVEL_COLOR, LEVEL_LABEL, type Modal, type SettingsTab, Sheet, useLeave, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
+  AnimalAvatar, Avatar, Bar, Choice, Field, HardnessPicker, PickOrAdd, peopleOf, namesOf, LEVEL_COLOR, LEVEL_LABEL, type Modal, type SettingsTab, Sheet, useLeave, WhoButtons, chronoMinutes, formatClock, formatTime, personOf, pts,
 } from './common';
 import { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS, Cat, Icon } from './sprites';
 import { SOUNDS, type SoundPrefs, loadPrefs, playSound, savePrefs } from './sounds';
@@ -132,6 +132,9 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
         </div>
         {chrono ? (
           <>
+            <span className="sub" role="status">
+              Pour l'instant : <b>{weight(chronoMinutes(chrono.startedAt, now), task.hardness)} pts</b> (prévu {taskWeight(task)}). Les points suivent le temps passé.
+            </span>
             <span className="sub">Cochez la tâche ci-dessous pour arrêter le chrono et enregistrer la durée.</span>
             <button type="button" className="btn" onClick={() => update((s) => stopChrono(s, chrono.id))}>Annuler le chrono</button>
           </>
@@ -142,7 +145,10 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
 
       {entry ? (
         <div className="col">
-          <span className="sub">Faite aujourd'hui par {entry.by.map((p) => personOf(state, p).name).join(' et ')}.</span>
+          <span className="sub">
+            Faite aujourd'hui par {entry.by.map((p) => personOf(state, p).name).join(' et ')}.
+            {entry.minutes && entry.est !== undefined ? ` ${entry.minutes} min au chrono : ${pts(entry.points)} pts${entry.est !== entry.points ? ` au lieu de ${pts(entry.est)}` : ''}.` : ''}
+          </span>
           <button type="button" className="btn" onClick={() => { update((s) => removeEntry(s, entry.id)); close(); }}>Décocher</button>
         </div>
       ) : (

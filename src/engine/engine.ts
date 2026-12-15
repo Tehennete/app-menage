@@ -302,13 +302,18 @@ export function capsFor(state: AppState, date: ISODate): Caps {
 
 export interface PlanRow {
   task: Task;
+  /** Les points de la tâche : son estimation, ou les points réels une fois faite avec un chrono. */
   points: number;
+  /** Ce qu'elle pesait dans le plan de la journée (son estimation en début de journée). */
+  planned: number;
   due: ISODate;
   /** Jours de retard (0 = à faire aujourd'hui). */
   late: number;
   urgent: boolean;
   assigned: PersonId;
   done: LogEntry | null;
+  /** Ajoutée en cours de journée : une tâche chronométrée faite plus vite que prévu a libéré de la place. */
+  bonus?: boolean;
 }
 
 export interface DayPlan {
@@ -325,6 +330,8 @@ export interface DayPlan {
   extras: LogEntry[];
   planned: Record<PersonId, number>;
   done: Record<PersonId, number>;
+  /** Points gagnés aujourd'hui en allant plus vite que prévu (tâches chronométrées). */
+  gained: Record<PersonId, number>;
 }
 
 /**
@@ -400,6 +407,9 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     const sorted = [...pool].sort((a, b) => ratio(a) - ratio(b) || ids.indexOf(a) - ids.indexOf(b));
     return sorted.find((p) => planned[p] + w <= capToday(p)) ?? sorted[0];
   };
+  // Le poids d'une tâche en début de journée : un chrono change son estimation au moment de cocher,
+  // mais ni l'ordre ni la répartition ne doivent bouger pour autant
+  const w0 = (t: Task): number => entriesOn(idx, t.id, today).find((e) => !e.coveredBy)?.est ?? taskWeight(t);
   const rank = (t: Task) => (t.assign.kind === 'fixed' ? 0 : t.assign.kind === 'alternate' ? 1 : 2);
   // Ne s'étalent jamais : les tâches à heure fixe et celles de tous les jours
   const steady = (t: Task) => !!t.time || (cycleLength(t.cycle) ?? 99) <= 1;
@@ -411,7 +421,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     (a, b) =>
       Number(steady(b.task)) - Number(steady(a.task)) ||
       (spread ? (cycleLength(a.task.cycle) ?? 99) - (cycleLength(b.task.cycle) ?? 99) : 0) ||
-      rank(a.task) - rank(b.task) || b.late - a.late || taskWeight(b.task) - taskWeight(a.task) || (a.task.id < b.task.id ? -1 : 1),
+      rank(a.task) - rank(b.task) || b.late - a.late || w0(b.task) - w0(a.task) || (a.task.id < b.task.id ? -1 : 1),
   );
   const max = state.rules?.maxPerDay ?? null;
   /**
@@ -422,8 +432,12 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
   const postponed: Task[] = [];
   const spreadOut: Task[] = [];
   const rows: PlanRow[] = [];
+  /** Les tâches qui comptent dans la journée prévue de quelqu'un. */
+  const counted = new Set<string>();
+  /** Les tâches en retard faites alors que la journée était pleine. */
+  const anyway: PlanRow[] = [];
   for (const { task, due: d, late, urgent } of order) {
-    const w = taskWeight(task);
+    const w = w0(task);
     const pool = candidates(task);
     let assigned: PersonId;
     if (task.assign.kind === 'fixed' && pool.includes(task.assign.person)) {
@@ -458,7 +472,9 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
       if (task.assign.kind !== 'fixed' && !(swap && swap.status === 'accepted') && free.length) assigned = pickAuto(w, free);
       else if (done) {
         // Faite quand même : elle s'affiche, sans prendre la place des suivantes
-        rows.push({ task, points: w, due: d, late, urgent, assigned: done.by[0] ?? assigned, done });
+        const row: PlanRow = { task, points: done.coveredBy ? w : done.points, planned: w, due: d, late, urgent, assigned: done.by[0] ?? assigned, done };
+        rows.push(row);
+        anyway.push(row);
         continue;
       } else {
         spreadOut.push(task);
@@ -471,7 +487,70 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     }
     if (!task.time) count[assigned]++;
     planned[assigned] += w;
-    rows.push({ task, points: w, due: d, late, urgent, assigned, done });
+    counted.add(task.id);
+    rows.push({ task, points: w, planned: w, due: d, late, urgent, assigned, done });
+  }
+
+  // 4 bis. Du temps gagné : une tâche chronométrée faite plus vite que prévu libère de la place dans la
+  // journée de qui l'a faite, et une tâche qui attendait un jour moins chargé peut revenir.
+  // (Aller moins vite que prévu n'enlève rien : la journée prévue reste la même.)
+  const gained = zeros(ids);
+  const used: Record<PersonId, number> = { ...planned };
+  const gainOf = (e: LogEntry) => (e.est === undefined ? 0 : Math.max(0, e.est - e.points));
+  const roomOf = (p: PersonId) => capToday(p) - (used[p] ?? 0);
+  // Ce qui a été fait aujourd'hui en plus du plan (imprévus, tâches faites en avance) prend aussi de la place
+  const anywayIds = new Set(anyway.map((r) => r.task.id));
+  for (const e of state.log) {
+    if (e.date !== today || e.coveredBy || (e.taskId && (counted.has(e.taskId) || anywayIds.has(e.taskId)))) continue;
+    for (const p of e.by) if (p in used) used[p] += share(e, p);
+  }
+  for (const r of rows) {
+    const e = r.done;
+    if (!e || e.coveredBy || !counted.has(r.task.id) || !e.by.includes(r.assigned)) continue;
+    const gain = gainOf(e);
+    if (gain <= 0) continue;
+    gained[r.assigned] = (gained[r.assigned] ?? 0) + gain;
+    used[r.assigned] -= gain;
+  }
+  // Il faut avoir gagné du temps, et que la tâche tienne au moins à moitié dans la place libérée
+  const fits = (p: PersonId, w: number) => (gained[p] ?? 0) > 0 && roomOf(p) >= w / 2;
+  // Les tâches en retard déjà faites aujourd'hui : dans la place gagnée, elles font partie de la journée
+  // (la place est prise, une autre ne viendra pas à leur suite) ; sinon, c'est du travail en plus
+  for (const r of [...anyway].sort((a, b) => a.done!.at - b.done!.at)) {
+    const e = r.done!;
+    const p = r.assigned;
+    if (!e.coveredBy && p in planned && e.by.includes(p) && fits(p, r.planned)) {
+      r.bonus = true;
+      counted.add(r.task.id);
+      planned[p] += e.points;
+      used[p] += e.points;
+      gained[p] += gainOf(e);
+    } else {
+      for (const q of e.by) if (q in used) used[q] += share(e, q);
+    }
+  }
+  if (spread && Object.values(gained).some((g) => g > 0)) {
+    for (const task of [...spreadOut]) {
+      const w = taskWeight(task);
+      const pool = candidates(task).filter((p) => task.assign.kind !== 'fixed' || p === task.assign.person);
+      const free = pool
+        .filter((p) => fits(p, w) && (max === null || !!task.time || count[p] < max))
+        .sort((a, b) => roomOf(b) - roomOf(a) || ids.indexOf(a) - ids.indexOf(b));
+      if (!free.length) continue;
+      const assigned = free[0];
+      const info = due.get(task.id)!;
+      spreadOut.splice(spreadOut.indexOf(task), 1);
+      used[assigned] += w;
+      planned[assigned] += w;
+      if (!task.time) count[assigned]++;
+      rows.push({ task, points: w, planned: w, due: info.due, late: info.late, urgent: info.urgent, assigned, done: null, bonus: true });
+    }
+  }
+  // Une tâche faite compte pour ses points réels (chrono) : le total prévu suit, et « tout fait » fait 100 %
+  for (const r of rows) {
+    if (!r.done || r.done.coveredBy || r.points === r.done.points) continue;
+    if (counted.has(r.task.id) && r.assigned in planned) planned[r.assigned] += r.done.points - r.points;
+    r.points = r.done.points;
   }
 
   // 5. Ordre d'affichage : heures fixes d'abord, puis les plus en retard, puis les plus lourdes
@@ -480,7 +559,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
       if (a.task.time && b.task.time) return a.task.time < b.task.time ? -1 : a.task.time > b.task.time ? 1 : 0;
       return a.task.time ? -1 : 1;
     }
-    return b.late - a.late || b.points - a.points;
+    return b.late - a.late || b.planned - a.planned;
   });
 
   const inRows = new Set(rows.map((r) => r.task.id));
@@ -492,7 +571,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     if (!e.coveredBy && (!e.taskId || !inRows.has(e.taskId))) extras.push(e);
   }
   extras.sort((a, b) => a.at - b.at);
-  return { rows, waiting, postponed, spread: spreadOut, skipped, extras, planned, done };
+  return { rows, waiting, postponed, spread: spreadOut, skipped, extras, planned, done, gained };
 }
 
 /* ---------- Besoin de la semaine ---------- */

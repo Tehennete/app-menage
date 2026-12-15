@@ -2,7 +2,7 @@ import { BackupReminder } from './Backup';
 import { IncomeReminderCard } from './Share';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Chrono, ISODate, LogEntry, PersonId, Task } from '../engine/types';
-import { type LogIndex, type PlanRow, absenceOn, dayPlan, lastEntry, sinceLabel, taskCycleShort } from '../engine/engine';
+import { type LogIndex, type PlanRow, absenceOn, dayPlan, lastEntry, sinceLabel, taskCycleShort, taskWeight, weight } from '../engine/engine';
 import { answerSwap, cancelSwap, checkTask, chronoOf, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
@@ -121,7 +121,9 @@ export function Today({ state, today, idx, open }: Props) {
     update((s) => checkTask(s, row.task.id, [doer], today, Date.now(), minutes));
     playSound(personOf(state, doer).sound ?? 'grelot');
     const id = row.task.id;
-    setRecent((r) => ({ ...r, [id]: row.points }));
+    // Avec un chrono, les points gagnés sont ceux du temps réellement passé
+    const earned = minutes ? weight(minutes, row.task.hardness) : row.points;
+    setRecent((r) => ({ ...r, [id]: earned }));
     setTimeout(() => setRecent((r) => {
       const next = { ...r };
       delete next[id];
@@ -282,7 +284,10 @@ export function Today({ state, today, idx, open }: Props) {
               <span className="sub">Chrono en cours</span>
               <span className="px">{task.name}</span>
             </button>
-            <span className="px chrono-time">{formatClock(now - c.startedAt)}</span>
+            <span className="col tight chrono-live">
+              <span className="px chrono-time">{formatClock(now - c.startedAt)}</span>
+              <span className="sub nowrap">≈ {weight(chronoMinutes(c.startedAt, now), task.hardness)} pts · prévu {taskWeight(task)}</span>
+            </span>
             <button type="button" className="btn small" onClick={() => update((s) => stopChrono(s, c.id))}>Annuler</button>
           </section>
         );
@@ -317,6 +322,15 @@ export function Today({ state, today, idx, open }: Props) {
             <button type="button" className="sq small" aria-label="Compris" onClick={() => { seenWhenHint(); setWhenHint(false); }}><Icon name="close" size={12} /></button>
           </div>
         ) : null}
+        {people.filter((p) => (plan.gained[p.id] ?? 0) >= 1).map((p) => {
+          const added = plan.rows.filter((r) => r.bonus && r.assigned === p.id);
+          return (
+            <p className="note gained" role="status" key={p.id}>
+              <b>{p.id === me ? 'Vous avez' : p.name + ' a'} gagné {pts(plan.gained[p.id])} pts</b> en allant plus vite que prévu.
+              {added.length ? ` ${added.length === 1 ? `« ${added[0].task.name} » rejoint` : `${added.length} tâches rejoignent`} ${p.id === me ? 'votre' : 'sa'} journée.` : ''}
+            </p>
+          );
+        })}
         {nothing ? (
           <div className="card cat-scene">
             <Cat fur="gris" mood="sleep" size={56} />
@@ -339,8 +353,11 @@ export function Today({ state, today, idx, open }: Props) {
           const doers = row.done ? row.done.by : [row.assigned];
           const burst = recent[row.task.id];
           const pending = state.swaps.some((s) => s.taskId === row.task.id && s.date === today && s.status === 'pending');
+          const running = row.done ? null : chronos.find((c) => c.taskId === row.task.id) ?? null;
+          const live = running ? weight(chronoMinutes(running.startedAt, now), row.task.hardness) : null;
+          const timed = row.done && !row.done.coveredBy && row.done.est !== undefined && row.done.est !== row.done.points ? row.done.est : null;
           return (
-            <div className={'row' + (burst ? ' just-done' : '')} key={row.task.id}>
+            <div className={'row' + (burst ? ' just-done' : '') + (row.bonus ? ' bonus-row' : '')} key={row.task.id}>
               <CheckButton row={row} onToggle={() => toggle(row)} onLong={() => { seenWhenHint(); setWhenHint(false); open({ kind: 'when', id: row.task.id }); }} />
               <button type="button" className="row-main" onClick={() => open({ kind: 'task', id: row.task.id })}>
                 <span className={'px row-name' + (row.done ? ' done' : '')}>
@@ -357,7 +374,9 @@ export function Today({ state, today, idx, open }: Props) {
                 <span className="row-meta">
                   <b style={{ color: c.color }}>{c.text}</b> · {roomName(row.task.roomId)}
                   {pending ? ' · échange proposé' : ''}
+                  {row.done?.minutes && timed !== null ? ` · ${row.done.minutes} min au chrono` : ''}
                 </span>
+                {row.bonus ? <span className="row-bonus with-icon"><Icon name="paw" size={12} /> Ajoutée : du temps gagné aujourd'hui</span> : null}
                 {!row.done ? (
                   <span className="row-cycle">
                     {taskCycleShort(row.task)} · {sinceLabel(lastEntry(idx, row.task.id, today, true)?.date ?? null, today)}
@@ -367,7 +386,8 @@ export function Today({ state, today, idx, open }: Props) {
               {row.done && !row.done.coveredBy ? <ThanksButton state={state} entry={row.done} me={me} /> : null}
               <div className="row-side">
                 <span className="hop"><Cats state={state} ids={doers} size={doers.length > 1 ? 18 : 24} /></span>
-                <span className="px row-pts">{row.done ? '+' + pts(row.done.points) : row.points + ' pts'}</span>
+                <span className={'px row-pts' + (live !== null ? ' live' : '')}>{row.done ? '+' + pts(row.done.points) : live !== null ? '≈ ' + live + ' pts' : row.points + ' pts'}</span>
+                {timed !== null ? <span className="row-was">au lieu de {pts(timed)}</span> : live !== null ? <span className="row-was">prévu {row.points}</span> : null}
               </div>
               {burst ? <Burst points={burst} /> : null}
             </div>
