@@ -739,3 +739,6 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .whenchip.on .sub { color: var(--line); }
 .hintcard { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
 .btn.center { justify-content: center; }
+
+/* Les animaux se rangent par profondeur dans leur pièce seulement : jamais par-dessus la barre d'onglets ou le menu */
+.aptile-art { isolation: isolate; }
