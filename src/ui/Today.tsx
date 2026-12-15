@@ -3,7 +3,7 @@ import { IncomeReminderCard } from './Share';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Chrono, ISODate, LogEntry, PersonId, Task } from '../engine/types';
 import { type LogIndex, type PlanRow, absenceOn, dayPlan, lastEntry, sinceLabel, taskCycleShort, taskWeight, weight } from '../engine/engine';
-import { answerSwap, cancelSwap, checkTask, chronoOf, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
+import { answerSwap, cancelSwap, checkTask, chronoOf, pullTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
 import { Avatar, Bar, Cats, type Modal, chronoMinutes, clockOf, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar, HeadCat, WhoButtons, useLongPress } from './common';
@@ -45,14 +45,26 @@ function Burst({ points }: { points: number }) {
 
 /** Pluie de pattes et de cœurs quand toute la journée est faite. */
 /** Le retard étalé sur les jours suivants, replié par défaut. */
-function SpreadNote({ tasks }: { tasks: Task[] }) {
+/** Les tâches qui attendent un autre jour : on peut les lire, et en prendre une pour aujourd'hui. */
+function WaitingNote({ lead, tasks, roomName, onPull }: { lead: string; tasks: Task[]; roomName: (id: string | null) => string; onPull: (t: Task) => void }) {
   const [open, setOpen] = useState(false);
   return (
-    <p className="note">
-      {tasks.length === 1 ? '1 tâche en retard attend' : `${tasks.length} tâches en retard attendent`} un jour moins chargé, la journée de chacun étant déjà pleine.{' '}
-      <button type="button" className="linkbtn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Masquer' : 'Voir lesquelles'}</button>
-      {open ? <span className="spread-list">{tasks.map((t) => t.name).join(', ')}.</span> : null}
-    </p>
+    <div className="note waitnote">
+      <p>
+        {lead}{' '}
+        <button type="button" className="linkbtn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Masquer' : tasks.length === 1 ? 'Voir laquelle' : 'Voir lesquelles'}</button>
+      </p>
+      {open ? (
+        <ul className="waitlist">
+          {tasks.map((t) => (
+            <li key={t.id}>
+              <span className="grow">{t.name} <span className="muted">· {roomName(t.roomId)}</span></span>
+              <button type="button" className="btn small" aria-label={`Ajouter « ${t.name} » à aujourd'hui`} onClick={() => onPull(t)}>+ Aujourd'hui</button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
@@ -149,6 +161,12 @@ export function Today({ state, today, idx, open }: Props) {
       delete next[id];
       return next;
     }), 1200);
+  };
+
+  /** Prendre pour aujourd'hui une tâche qui attendait : pour soi quand on a un compte, sinon pour la personne prévue. */
+  const pull = (t: Task) => {
+    update((s) => pullTask(s, t.id, today, me ?? null, Date.now()));
+    playSound(personOf(state, me ?? people[0]?.id ?? '').sound ?? 'grelot');
   };
 
   const chip = (row: PlanRow): { text: string; color: string } => {
@@ -380,7 +398,7 @@ export function Today({ state, today, idx, open }: Props) {
           const live = running ? weight(chronoMinutes(running.startedAt, now), row.task.hardness) : null;
           const timed = row.done && !row.done.coveredBy && row.done.est !== undefined && row.done.est !== row.done.points ? row.done.est : null;
           return (
-            <div className={'row' + (burst ? ' just-done' : '') + (row.bonus ? ' bonus-row' : '')} key={row.task.id}>
+            <div className={'row' + (burst ? ' just-done' : '') + (row.bonus || row.pulled ? ' bonus-row' : '')} key={row.task.id}>
               <CheckButton row={row} onToggle={() => toggle(row)} onLong={() => { seenWhenHint(); setWhenHint(false); open({ kind: 'when', id: row.task.id }); }} />
               <button type="button" className="row-main" onClick={() => open({ kind: 'task', id: row.task.id })}>
                 <span className={'px row-name' + (row.done ? ' done' : '')}>
@@ -404,6 +422,7 @@ export function Today({ state, today, idx, open }: Props) {
                     <Icon name="paw" size={12} /> {row.early ? `Prévue ${formatRelative(row.due, today) === formatShort(row.due) ? 'le ' + formatShort(row.due) : formatRelative(row.due, today)}, avancée grâce au temps gagné` : "Ajoutée : du temps gagné aujourd'hui"}
                   </span>
                 ) : null}
+                {row.pulled && !row.done ? <span className="row-bonus with-icon"><Icon name="paw" size={12} /> Ajoutée à la main</span> : null}
                 {!row.done ? (
                   <span className="row-cycle">
                     {taskCycleShort(row.task, state.tasks)} · {sinceLabel(lastEntry(idx, row.task.id, today, true)?.date ?? null, today)}
@@ -429,11 +448,21 @@ export function Today({ state, today, idx, open }: Props) {
         </p>
       ) : null}
       {plan.postponed.length ? (
-        <p className="note">
-          Reportées à demain, le maximum de {state.rules.maxPerDay} tâches par personne étant atteint : {plan.postponed.map((t) => t.name).join(', ')}.
-        </p>
+        <WaitingNote
+          lead={`${plan.postponed.length === 1 ? '1 tâche est reportée' : `${plan.postponed.length} tâches sont reportées`} à demain, le maximum de ${state.rules.maxPerDay} tâches par personne étant atteint.`}
+          tasks={plan.postponed}
+          roomName={roomName}
+          onPull={pull}
+        />
       ) : null}
-      {plan.spread.length ? <SpreadNote tasks={plan.spread} /> : null}
+      {plan.spread.length ? (
+        <WaitingNote
+          lead={`${plan.spread.length === 1 ? '1 tâche en retard attend' : `${plan.spread.length} tâches en retard attendent`} un jour moins chargé, la journée de chacun étant déjà pleine.`}
+          tasks={plan.spread}
+          roomName={roomName}
+          onPull={pull}
+        />
+      ) : null}
 
       {skippedGroups.map((g) => (
         <p className="note" key={g.by.id}>

@@ -401,6 +401,8 @@ export interface Task {
   measures: number[];
   /** Condition : jamais pour ces personnes (une seule dans les anciennes données). */
   never?: PersonId[] | PersonId | null;
+  /** Ajoutée à la main à la journée de ce jour-là (elle attendait un jour moins chargé), et par qui. */
+  pulled?: { date: ISODate; by: PersonId | null } | null;
   /** Condition : seulement une fois cette autre tâche faite (depuis la dernière fois). */
   after?: string | null;
   /** Saison : mois où la tâche est active (0 = janvier). Hors saison, elle est en pause. */

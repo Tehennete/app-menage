@@ -80,7 +80,18 @@ export function checkTask(
     const avg = Math.max(1, Math.round(pool.reduce((a, b) => a + b, 0) / pool.length));
     tasks = tasks.map((t) => (t.id === taskId ? { ...t, measures, minutes: avg, updatedAt: now } : t));
   }
+  // Faite : elle n'a plus besoin d'être « prise pour aujourd'hui »
+  if (task.pulled) tasks = tasks.map((t) => (t.id === taskId ? { ...t, pulled: null, updatedAt: now } : t));
   return { ...state, tasks, log: [...state.log, ...added], chronos: state.chronos.filter((c) => c.taskId !== taskId) };
+}
+
+/** Prendre pour aujourd'hui une tâche qui attendait un jour moins chargé (ou la remettre à plus tard). */
+export function pullTask(state: AppState, taskId: string, date: ISODate, by: PersonId | null, now: number): AppState {
+  return { ...state, tasks: state.tasks.map((t) => (t.id === taskId ? { ...t, pulled: { date, by }, updatedAt: now } : t)) };
+}
+
+export function unpullTask(state: AppState, taskId: string, now: number): AppState {
+  return { ...state, tasks: state.tasks.map((t) => (t.id === taskId && t.pulled ? { ...t, pulled: null, updatedAt: now } : t)) };
 }
 
 /** Retire une entrée du journal, et celles qu'elle avait entraînées. */

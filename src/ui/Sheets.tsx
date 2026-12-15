@@ -10,7 +10,7 @@ import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task
 import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, chainDue, cycleLabel, cycleShort, dayPlan, delayText, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, neverOf, swapFor, taskWeight, weight } from '../engine/engine';
 import {
   HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
-  addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, setSpread, uid, setPerson, startChrono, stopChrono, updateTask,
+  addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, setSpread, uid, setPerson, startChrono, stopChrono, updateTask, pullTask, unpullTask,
 } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { isStorageOk, parseBackup, replaceState, setDeviceMe, update, useNow, useStoreInfo } from '../store';
@@ -74,7 +74,11 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
     close();
   };
   // Échange : seulement pour une tâche prévue aujourd'hui et pas encore faite
-  const row = entry ? null : dayPlan(state, today, idx).rows.find((r) => r.task.id === id) ?? null;
+  const me = useMe();
+  const plan = entry ? null : dayPlan(state, today, idx);
+  const row = plan?.rows.find((r) => r.task.id === id) ?? null;
+  // En attente d'un jour moins chargé : on peut la prendre pour aujourd'hui (et la remettre à plus tard)
+  const waits = !!plan && (plan.spread.some((t) => t.id === id) || plan.postponed.some((t) => t.id === id));
   const swap = row ? swapFor(state, id, today) : null;
   // À la suite d'une autre tâche : quand elle est (ou sera) à faire ; et les tâches qui suivent celle-ci
   const chain = chainDue(task, idx, today);
@@ -173,6 +177,16 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
       <button type="button" className="btn with-icon center" onClick={() => open({ kind: 'when', id })}>
         <Icon name="week" size={16} /> Faite un autre jour…
       </button>
+      {waits ? (
+        <button type="button" className="btn" onClick={() => { update((s) => pullTask(s, id, today, me ?? null, Date.now())); close(); }}>
+          + Ajouter à aujourd'hui
+        </button>
+      ) : null}
+      {row?.pulled && !row.done ? (
+        <button type="button" className="btn" onClick={() => { update((s) => unpullTask(s, id, Date.now())); close(); }}>
+          Remettre à plus tard
+        </button>
+      ) : null}
 
       {row ? (
         swap && swap.status === 'pending' ? (
@@ -320,6 +334,19 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const toggleDay = (d: number) => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort((a, b) => a - b));
   const toggleCover = (tid: string) => setCovers(covers.includes(tid) ? covers.filter((x) => x !== tid) : [...covers, tid]);
 
+  // Les réglages avancés sont repliés : on dit lesquels servent déjà pour cette tâche
+  const advSet = [
+    group.trim() ? 'groupe' : '',
+    kind !== 'after' && time !== null ? 'heure fixe' : '',
+    kind !== 'once' && kind !== 'ondemand' && months.length && months.length < 12 ? 'saison' : '',
+    animals.length ? 'animaux' : '',
+    never.length ? 'jamais pour' : '',
+    kind !== 'after' && after ? 'condition' : '',
+    room === null && covers.length ? 'tâches englobées' : '',
+  ].filter(Boolean);
+  const advCount = advSet.length;
+  const [advOpen, setAdvOpen] = useState(false);
+
   // Modifications non enregistrées : on propose d'enregistrer avant de quitter (retour, croix, fond)
   const snapshot = JSON.stringify({ name, room, group, minutes, hardness, kind, days, everyN, everyUnit, months, date, startOn, time, assign, covers, never, after, animals, chainTask, delay });
   const initial = useRef(snapshot);
@@ -359,41 +386,23 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       <Field label="Nom">
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Par exemple : passer l'aspirateur" />
       </Field>
-      <div className="grid2">
-        <Field label="Pièce">
-          <PickOrAdd
-            label="Pièce"
-            value={room ?? ''}
-            onChange={(v) => setRoom(v || null)}
-            options={[{ value: '', label: GLOBAL_NAME }, ...state.rooms.map((r) => ({ value: r.id, label: r.name }))]}
-            addLabel="+ Nouvelle pièce..."
-            placeholder="Nom de la pièce"
-            onAdd={(n) => {
-              const existingRoom = state.rooms.find((r) => r.name.toLowerCase() === n.toLowerCase());
-              if (existingRoom) return existingRoom.id;
-              const rid = uid();
-              update((s) => addRoom(s, n, rid));
-              return rid;
-            }}
-          />
-        </Field>
-        <Field label="Groupe">
-          <PickOrAdd
-            label="Groupe"
-            value={group}
-            onChange={setGroup}
-            options={[{ value: '', label: 'Aucun' }, ...groups.map((g) => ({ value: g, label: g }))]}
-            addLabel="+ Nouveau groupe..."
-            placeholder="Nom du groupe"
-            onAdd={(n) => {
-              const found = groups.find((g) => g.toLowerCase() === n.toLowerCase());
-              if (found) return found;
-              update((s) => addGroup(s, n));
-              return n;
-            }}
-          />
-        </Field>
-      </div>
+      <Field label="Pièce">
+        <PickOrAdd
+          label="Pièce"
+          value={room ?? ''}
+          onChange={(v) => setRoom(v || null)}
+          options={[{ value: '', label: GLOBAL_NAME }, ...state.rooms.map((r) => ({ value: r.id, label: r.name }))]}
+          addLabel="+ Nouvelle pièce..."
+          placeholder="Nom de la pièce"
+          onAdd={(n) => {
+            const existingRoom = state.rooms.find((r) => r.name.toLowerCase() === n.toLowerCase());
+            if (existingRoom) return existingRoom.id;
+            const rid = uid();
+            update((s) => addRoom(s, n, rid));
+            return rid;
+          }}
+        />
+      </Field>
 
       <Field label="Durée estimée" hint={existing?.measures.length ? `Dernières mesures au chrono : ${existing.measures.join(', ')} min.` : 'Le chrono pourra l\'affiner ensuite.'}>
         <Minutes value={minutes} onChange={setMinutes} />
@@ -481,6 +490,48 @@ export function TaskEditor({ state, today, id, roomId, close }: {
           <input className="input" type="date" aria-label="Date" value={date} onChange={(e) => setDate(e.target.value || today)} />
         </Field>
       ) : null}
+
+      <Field label="Attribution" hint="Automatique : l'app répartit selon les points que chacun prend dans la semaine.">
+        <Choice<string>
+          label="Attribution"
+          value={assignValue}
+          onChange={(v) => setAssign(v === 'auto' ? { kind: 'auto' } : v === 'alternate' ? { kind: 'alternate' } : v === 'same' ? { kind: 'same' } : { kind: 'fixed', person: v })}
+          options={[
+            { value: 'auto', label: 'Automatique' },
+            ...(kind === 'after' && people.length > 1 ? [{ value: 'same', label: 'Qui a fait la tâche d’avant' }] : []),
+            ...(people.length > 1 ? [{ value: 'alternate', label: people.length > 2 ? 'Chacun son tour' : 'Alternance' }] : []),
+            ...people.map((p) => ({ value: p.id, label: p.name })),
+          ]}
+        />
+      </Field>
+
+      <button type="button" className="kindtoggle advtoggle" aria-expanded={advOpen} onClick={() => setAdvOpen(!advOpen)}>
+        <span className="field-label grow">Avancé{advCount ? ` · ${advCount} réglage${advCount > 1 ? 's' : ''}` : ''}</span>
+        <span className="muted">{advOpen ? 'Fermer ▾' : 'Ouvrir ▸'}</span>
+      </button>
+      {!advOpen ? (
+        <span className="hint">
+          {advCount ? `Déjà réglé : ${advSet.join(', ')}.` : `Groupe, heure fixe, saison, condition, personnes exclues${state.animals.length ? ', animaux' : ''}.`}
+        </span>
+      ) : null}
+      {advOpen ? (
+      <div className="col advanced">
+      <Field label="Groupe">
+        <PickOrAdd
+          label="Groupe"
+          value={group}
+          onChange={setGroup}
+          options={[{ value: '', label: 'Aucun' }, ...groups.map((g) => ({ value: g, label: g }))]}
+          addLabel="+ Nouveau groupe..."
+          placeholder="Nom du groupe"
+          onAdd={(n) => {
+            const found = groups.find((g) => g.toLowerCase() === n.toLowerCase());
+            if (found) return found;
+            update((s) => addGroup(s, n));
+            return n;
+          }}
+        />
+      </Field>
       {kind === 'interval' || kind === 'weekdays' ? (
         <Field label="Première fois à partir du" hint="Sert tant que la tâche n'a jamais été cochée.">
           <input className="input" type="date" aria-label="Première fois à partir du" value={startOn} onChange={(e) => setStartOn(e.target.value || today)} />
@@ -529,20 +580,6 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       </Field>
       )}
 
-      <Field label="Attribution" hint="Automatique : l'app répartit selon les points que chacun prend dans la semaine.">
-        <Choice<string>
-          label="Attribution"
-          value={assignValue}
-          onChange={(v) => setAssign(v === 'auto' ? { kind: 'auto' } : v === 'alternate' ? { kind: 'alternate' } : v === 'same' ? { kind: 'same' } : { kind: 'fixed', person: v })}
-          options={[
-            { value: 'auto', label: 'Automatique' },
-            ...(kind === 'after' && people.length > 1 ? [{ value: 'same', label: 'Qui a fait la tâche d’avant' }] : []),
-            ...(people.length > 1 ? [{ value: 'alternate', label: people.length > 2 ? 'Chacun son tour' : 'Alternance' }] : []),
-            ...people.map((p) => ({ value: p.id, label: p.name })),
-          ]}
-        />
-      </Field>
-
       {people.length > 1 ? (
         <Field label="Jamais pour" hint="Même en automatique, à tour de rôle ou pendant une absence, elle ira à quelqu'un d'autre.">
           <div className="choice" role="group" aria-label="Jamais pour">
@@ -584,6 +621,8 @@ export function TaskEditor({ state, today, id, roomId, close }: {
             ))}
           </div>
         </Field>
+      ) : null}
+      </div>
       ) : null}
 
       {needsBefore ? <p className="note" role="status">Choisissez la tâche d’avant (dans « À la suite de ») pour enregistrer.</p> : null}

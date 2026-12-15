@@ -498,6 +498,12 @@ span.thanks { cursor: default; }
 .roomhead h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .roombig { display: flex; flex-direction: column; gap: 6px; }
 .roombig .aptile-art { border: 2px solid var(--line); box-shadow: 3px 3px 0 var(--line); }
+.advtoggle { border-top: 2px solid var(--line); padding-top: 12px; margin-top: 4px; }
+.advanced { gap: 14px; }
+.waitnote p { margin: 0; }
+.waitlist { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.waitlist li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px dashed var(--line); }
+.waitlist li .btn { flex: none; }
 .kindgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
 .kindbtn { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 4px; background: var(--bg); border: 2px solid var(--line); color: var(--text); font-size: 11px; text-align: center; }
 .kindbtn.on { border-color: var(--accent); box-shadow: 3px 3px 0 var(--accent); }

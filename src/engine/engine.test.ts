@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
 import { ageLabel, careLevel, careOf, chainDue, cycleLabel, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, nextDue, roomsState, stats, taskCycleShort, typicalWeekNeed, weekNeed, weight } from './engine';
-import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, checkTask, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPerson, setupState, toggleThanks } from './actions';
+import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, pullTask, unpullTask, checkTask, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPerson, setupState, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
 const THU = '2026-12-10';
@@ -753,5 +753,53 @@ describe('tâches à la suite d’une autre', () => {
     // Supprimer la machine : la suite passe « à la demande »
     const gone = deleteTask(s, 'lancer');
     expect(gone.tasks.find((t) => t.id === 'etendre')!.cycle).toEqual({ kind: 'ondemand' });
+  });
+});
+
+describe('prendre pour aujourd’hui une tâche qui attend', () => {
+  const full = () =>
+    stateWith([
+      task('cuisine', { minutes: 19, cycle: { kind: 'interval', every: 1 }, assign: { kind: 'fixed', person: 'p1' } }),
+      task('four', { minutes: 9, cycle: { kind: 'interval', every: 120 }, startOn: '2026-10-01', assign: { kind: 'fixed', person: 'p1' } }),
+      task('frigo', { minutes: 9, cycle: { kind: 'interval', every: 120 }, startOn: '2026-10-01', assign: { kind: 'fixed', person: 'p1' } }),
+    ]);
+
+  it('elle rejoint la journée sans déplacer les autres, et se remet à plus tard', () => {
+    let s = full();
+    const before = dayPlan(s, MON);
+    expect(before.rows.map((r) => r.task.id)).toEqual(['cuisine']);
+    expect(before.spread.map((t) => t.id).sort()).toEqual(['four', 'frigo']);
+    s = pullTask(s, 'four', MON, 'p1', 1);
+    let plan = dayPlan(s, MON);
+    expect(plan.rows.map((r) => [r.task.id, !!r.pulled]).sort()).toEqual([['cuisine', false], ['four', true]]);
+    expect(plan.spread.map((t) => t.id)).toEqual(['frigo']);
+    // La journée grandit d'autant : 20 + 10 points
+    expect(plan.planned.p1).toBe(before.planned.p1 + weight(9, 3));
+    // Le lendemain, la marque ne vaut plus : elle attend de nouveau
+    expect(dayPlan(s, addDays(MON, 1)).rows.some((r) => r.task.id === 'four' && r.pulled)).toBe(false);
+    // Remise à plus tard
+    expect(dayPlan(unpullTask(s, 'four', 2), MON).spread.map((t) => t.id).sort()).toEqual(['four', 'frigo']);
+    // Cochée : comptée dans la journée, et la marque s'efface
+    s = checkTask(s, 'four', ['p1'], MON, 3);
+    plan = dayPlan(s, MON);
+    expect(plan.rows.find((r) => r.task.id === 'four')!.done).not.toBeNull();
+    expect(plan.done.p1).toBe(weight(9, 3));
+    expect(s.tasks.find((t) => t.id === 'four')!.pulled).toBeNull();
+  });
+
+  it('prise par quelqu’un d’autre que la personne prévue, et au-delà du maximum par jour', () => {
+    let s = stateWith([
+      task('a', { cycle: { kind: 'interval', every: 1 } }),
+      task('b', { cycle: { kind: 'interval', every: 1 } }),
+      task('c', { cycle: { kind: 'interval', every: 7 }, assign: { kind: 'fixed', person: 'p1' } }),
+    ]);
+    s = setMaxPerDay(s, 1);
+    const plan = dayPlan(s, MON);
+    expect(plan.postponed.map((t) => t.id)).toEqual(['c']);
+    const pulled = dayPlan(pullTask(s, 'c', MON, 'p2', 1), MON);
+    expect(pulled.postponed).toEqual([]);
+    expect(pulled.rows.find((r) => r.task.id === 'c')).toMatchObject({ assigned: 'p2', pulled: true });
+    // Sans compte sur l'appareil : elle va à la personne prévue
+    expect(dayPlan(pullTask(s, 'c', MON, null, 1), MON).rows.find((r) => r.task.id === 'c')).toMatchObject({ assigned: 'p1', pulled: true });
   });
 });

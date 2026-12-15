@@ -337,6 +337,7 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 	const roomFor = (p, _w) => planned[p] < capToday(p);
 	const postponed = [];
 	const spreadOut = [];
+	const pulledPts = {};
 	const rows = [];
 	/** Les tâches qui comptent dans la journée prévue de quelqu'un. */
 	const counted = /* @__PURE__ */ new Set();
@@ -357,9 +358,11 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 		} else assigned = pickAuto(w, pool);
 		const swap = swapFor(state, task.id, today);
 		if (swap && swap.status === "accepted" && !away[swap.to]) assigned = swap.to;
+		const pull = task.pulled && task.pulled.date === today ? task.pulled : null;
+		if (pull?.by && pool.includes(pull.by)) assigned = pull.by;
 		const todays = entriesOn(idx, task.id, today);
 		const done = chain ? null : todays.find((e) => !e.coveredBy) ?? todays[0] ?? null;
-		if (max !== null && !timed(task) && !done && (count[assigned] ?? 0) >= max) {
+		if (max !== null && !timed(task) && !done && !pull && (count[assigned] ?? 0) >= max) {
 			const free = pool.filter((p) => p !== assigned && count[p] < max);
 			if (task.assign.kind !== "fixed" && free.length) assigned = pickAuto(w, free);
 			else {
@@ -367,7 +370,7 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 				continue;
 			}
 		}
-		if (spread && late > 0 && !steady(task) && !roomFor(assigned, w)) {
+		if (spread && late > 0 && !steady(task) && !pull && !roomFor(assigned, w)) {
 			const free = pool.filter((p) => p !== assigned && roomFor(p, w));
 			if (task.assign.kind !== "fixed" && !(swap && swap.status === "accepted") && free.length) assigned = pickAuto(w, free);
 			else if (done) {
@@ -394,9 +397,25 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 			planned[assigned] = 0;
 			count[assigned] = 0;
 		}
+		counted.add(task.id);
+		if (pull) {
+			pulledPts[assigned] = (pulledPts[assigned] ?? 0) + w;
+			rows.push({
+				task,
+				points: w,
+				planned: w,
+				due: d,
+				late,
+				urgent,
+				assigned,
+				done,
+				at,
+				pulled: true
+			});
+			continue;
+		}
 		if (!timed(task)) count[assigned]++;
 		planned[assigned] += w;
-		counted.add(task.id);
 		rows.push({
 			task,
 			points: w,
@@ -409,6 +428,7 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 			at
 		});
 	}
+	for (const p of Object.keys(pulledPts)) planned[p] = (planned[p] ?? 0) + pulledPts[p];
 	const gained = zeros(ids);
 	const used = { ...planned };
 	const gainOf = (e) => e.est === void 0 ? 0 : Math.max(0, e.est - e.points);

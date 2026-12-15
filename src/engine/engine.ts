@@ -397,6 +397,8 @@ export interface PlanRow {
   bonus?: boolean;
   /** Ajoutée en avance : elle n'était prévue que dans les jours suivants (`due`). */
   early?: boolean;
+  /** Ajoutée à la main : elle attendait un jour moins chargé, quelqu'un l'a prise pour aujourd'hui. */
+  pulled?: boolean;
 }
 
 export interface DayPlan {
@@ -531,6 +533,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
   const roomFor = (p: PersonId, _w: number) => planned[p] < capToday(p);
   const postponed: Task[] = [];
   const spreadOut: Task[] = [];
+  const pulledPts: Record<PersonId, number> = {};
   const rows: PlanRow[] = [];
   /** Les tâches qui comptent dans la journée prévue de quelqu'un. */
   const counted = new Set<string>();
@@ -559,11 +562,14 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     // Échange accepté pour aujourd'hui
     const swap = swapFor(state, task.id, today);
     if (swap && swap.status === 'accepted' && !away[swap.to]) assigned = swap.to;
+    // Prise à la main pour aujourd'hui : elle y est, quoi qu'en dise la charge de la journée
+    const pull = task.pulled && task.pulled.date === today ? task.pulled : null;
+    if (pull?.by && pool.includes(pull.by)) assigned = pull.by;
     const todays = entriesOn(idx, task.id, today);
     // Une suite de nouveau déclenchée (deux machines dans la journée) est de nouveau à faire
     const done = chain ? null : todays.find((e) => !e.coveredBy) ?? todays[0] ?? null;
     // Maximum de tâches par jour : on passe à quelqu'un qui a de la place, sinon on reporte
-    if (max !== null && !timed(task) && !done && (count[assigned] ?? 0) >= max) {
+    if (max !== null && !timed(task) && !done && !pull && (count[assigned] ?? 0) >= max) {
       const free = pool.filter((p) => p !== assigned && count[p] < max);
       if (task.assign.kind !== 'fixed' && free.length) assigned = pickAuto(w, free);
       else {
@@ -573,7 +579,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     }
     // Journée trop chargée : la tâche passe à quelqu'un qui a de la place, sinon elle attend un autre jour
     // (décidé sans regarder ce qui est déjà coché, pour que la répartition ne bouge pas quand on coche)
-    if (spread && late > 0 && !steady(task) && !roomFor(assigned, w)) {
+    if (spread && late > 0 && !steady(task) && !pull && !roomFor(assigned, w)) {
       const free = pool.filter((p) => p !== assigned && roomFor(p, w));
       if (task.assign.kind !== 'fixed' && !(swap && swap.status === 'accepted') && free.length) assigned = pickAuto(w, free);
       else if (done) {
@@ -591,11 +597,18 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
       planned[assigned] = 0;
       count[assigned] = 0;
     }
+    counted.add(task.id);
+    if (pull) {
+      // Elle s'ajoute à la journée sans prendre la place des tâches qui suivent
+      pulledPts[assigned] = (pulledPts[assigned] ?? 0) + w;
+      rows.push({ task, points: w, planned: w, due: d, late, urgent, assigned, done, at, pulled: true });
+      continue;
+    }
     if (!timed(task)) count[assigned]++;
     planned[assigned] += w;
-    counted.add(task.id);
     rows.push({ task, points: w, planned: w, due: d, late, urgent, assigned, done, at });
   }
+  for (const p of Object.keys(pulledPts)) planned[p] = (planned[p] ?? 0) + pulledPts[p];
 
   // 4 bis. Du temps gagné : une tâche chronométrée faite plus vite que prévu libère de la place dans la
   // journée de qui l'a faite, et une tâche qui attendait un jour moins chargé peut revenir.
