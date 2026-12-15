@@ -625,7 +625,13 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .amountinput { width: 74px; flex: none; }
 .amountinput.bad { border-color: var(--urgent); }
 
-.updatebar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(72px + env(safe-area-inset-bottom)); width: calc(100% - 24px); max-width: 456px; z-index: 40; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--card); border: 2px solid var(--accent); box-shadow: 3px 3px 0 var(--line); font-size: 13px; }
+.updatebar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(72px + env(safe-area-inset-bottom)); width: calc(100% - 24px); max-width: 456px; z-index: 40; display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; background: var(--card); border: 2px solid var(--accent); box-shadow: 3px 3px 0 var(--line); font-size: 13px; }
+.updatebar-row { display: flex; align-items: center; gap: 8px; }
+.updatenews { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow-y: auto; padding-bottom: 8px; border-bottom: 2px solid var(--line); }
+.newslist { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; line-height: 1.35; }
+.infobtn { width: 36px; height: 36px; border: 2px solid var(--line); border-radius: 50%; color: var(--accent); font-size: 18px; }
+.infobtn.on { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.newsdate { color: var(--muted); font-size: 12px; margin-top: 6px; }
 
 .undobar { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 5; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--card); border: 2px solid var(--accent); box-shadow: 3px 3px 0 var(--line); font-size: 13px; }
 

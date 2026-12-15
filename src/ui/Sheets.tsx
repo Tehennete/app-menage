@@ -2,6 +2,8 @@ import { exportBackup } from './Backup';
 import { RecurringPanel, RulePanel } from './Share';
 import { type HeadBadge, saveHeadBadge, useHeadBadge } from './headBadge';
 import { requestTour } from './tour';
+import { NewsList } from './UpdateBar';
+import { NOTES } from './news';
 import { useRef, useState } from 'react';
 import { itemSortOf, setFavCount, setItemSort } from '../engine/catalog';
 import { pricesOn, setPricesOn } from '../engine/prices';
@@ -50,6 +52,28 @@ function Minutes({ value, onChange }: { value: number; onChange: (v: number) => 
 
 const assignLabel = (state: AppState, a: Assign): string =>
   a.kind === 'fixed' ? 'Toujours ' + personOf(state, a.person).name : a.kind === 'alternate' ? 'En alternance' : a.kind === 'same' ? 'La personne qui a fait la tâche d’avant' : 'Automatique, selon la charge de chacun';
+
+/** Réglages : ce que les dernières versions ont apporté (la version installée). */
+function NewsPanel() {
+  const [open, setOpen] = useState(false);
+  if (!NOTES.length) return null;
+  const days = [...new Set(NOTES.map((r) => r.date))];
+  return (
+    <>
+      <button type="button" className="btn with-icon center" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="heart" size={16} /> Nouveautés de l'app
+      </button>
+      {open
+        ? days.map((d) => (
+            <div key={d} className="col tight">
+              <span className="newsdate">{formatLong(d)}</span>
+              <NewsList releases={NOTES.filter((r) => r.date === d)} />
+            </div>
+          ))
+        : null}
+    </>
+  );
+}
 
 /* ---------- Fiche d'une tâche ---------- */
 
@@ -1075,6 +1099,7 @@ export function SettingsSheet({ state, today, tab: initialTab, open, close }: { 
           <button type="button" className="btn with-icon center" onClick={() => { close(); requestTour(); }}>
             <Icon name="paw" size={16} /> Revoir la visite guidée
           </button>
+          <NewsPanel />
           <h3>Rappels sur cet appareil</h3>
           <RemindersPanel />
         </>

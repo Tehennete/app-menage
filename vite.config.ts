@@ -13,6 +13,13 @@ export default defineConfig({
   define: { __ROOM_ART__: JSON.stringify(ROOM_ART) },
   plugins: [
     react(),
+    // La liste des nouveautés est aussi publiée à côté de l'app : la version installée la lit avant de recharger
+    {
+      name: 'nouveautes',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'nouveautes.json', source: readFileSync(new URL('./src/nouveautes.json', import.meta.url)) });
+      },
+    },
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: null, // enregistrement fait à la main dans src/main.tsx

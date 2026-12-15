@@ -166,6 +166,12 @@ Dans l'app : Réglages > Rappels sur cet appareil > Activer, puis « Envoyer un 
 - **Pièces et groupes** : choisis dans des menus, avec « + Nouvelle pièce » ou « + Nouveau
   groupe » en bas ; ajout, renommage et suppression dans les réglages.
 
+## Nouveautés affichées dans l'app
+
+Quand une nouvelle version est en ligne, le bandeau « Nouvelle version prête » a un bouton « i » qui dit ce qui change avant de recharger. La liste est aussi dans Réglages, onglet Moi.
+
+Elle vient de `src/nouveautes.json`, la plus récente en premier. **À chaque mise en ligne qui change quelque chose de visible, ajouter une entrée en tête** : un `id` plus grand que le précédent (date du jour et numéro, par exemple `2026-12-16-1`), la `date`, et une à trois phrases courtes dans `items`. Sans nouvelle entrée, le « i » affiche « Des corrections et de petites améliorations ».
+
 ## Ce qui n'est pas encore fait
 
 - Quitter un foyer depuis l'app.
