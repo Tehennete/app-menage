@@ -8,12 +8,18 @@ import { AnimalAvatar, Field, LEVEL_COLOR, type Modal, Sheet, formatTime, namesO
 import { ACCESSORIES, ACCESSORY_IDS, BlinkCat, COATS, COAT_IDS, Cat, moodOf } from './sprites';
 import { PhotoPicker } from './Sheets';
 import { ActivitiesPanel, type Editing, HealthEditor, HealthPanel, OutingsPanel } from './Health';
-import { formatWeight, outingsWeek, reminders, weightTrend } from '../engine/health';
+import { SPECIES, formatWeight, outingsWeek, reminders, speciesLabel, weightTrend } from '../engine/health';
 
-const SPECIES: { id: Species; label: string }[] = [
-  { id: 'chat', label: 'Chat' },
-  { id: 'chien', label: 'Chien' },
-];
+const HINT_WORDS: Record<Species, string> = {
+  chat: 'de chats (repas, litière, fontaine)',
+  chien: 'de chien (promenade, gamelle)',
+  lapin: 'de lapin (clapier, foin)',
+  rongeur: 'de hamster ou de cochon d’Inde',
+  oiseau: "d'oiseau (volière, graines, mangeoire)",
+  tortue: 'de tortue (terrarium)',
+};
+
+
 
 const hourOf = (at: number): string => {
   const d = new Date(at);
@@ -127,7 +133,7 @@ function AnimalView({ state, today, idx, animal, open, edit, close }: {
         <div className="col tight">
           <span className="px big">{animal.name}</span>
           <span className="sub">
-            {[animal.species === 'chien' ? 'Chien' : 'Chat', coat, age].filter(Boolean).join(' · ')}
+            {[speciesLabel(animal.species), coat, age].filter(Boolean).join(' · ')}
           </span>
         </div>
       </div>
@@ -228,7 +234,7 @@ function AnimalEditor({ state, animal, onDone, close }: { state: AppState; anima
   const [notes, setNotes] = useState(animal?.notes ?? '');
   const [confirm, setConfirm] = useState(false);
   const persist = (): string | undefined => {
-    const data = { name: name.trim() || (species === 'chien' ? 'Le chien' : 'Le chat'), species, fur, acc, photo, born: born || null, notes: notes.trim() };
+    const data = { name: name.trim() || (SPECIES.find((x) => x.id === species)?.fallback ?? 'Mon animal'), species, fur, acc, photo, born: born || null, notes: notes.trim() };
     if (animal) {
       update((s) => updateAnimal(s, animal.id, data));
       return undefined;
@@ -283,7 +289,7 @@ function AnimalEditor({ state, animal, onDone, close }: { state: AppState; anima
       <Field label="Notes" hint="Croquettes, vétérinaire, vaccins, petites manies...">
         <textarea className="input notes-input" aria-label="Notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </Field>
-      {!animal ? <span className="hint">Les tâches qui parlent {species === 'chien' ? 'de chien (promenade, gamelle)' : 'de chats (repas, litière, fontaine)'} lui seront reliées toutes seules.</span> : null}
+      {!animal ? <span className="hint">Les tâches qui parlent {HINT_WORDS[species]} lui seront reliées toutes seules.</span> : null}
       <button type="button" className="btn primary" onClick={save}>{animal ? 'Enregistrer' : 'Ajouter'}</button>
       {animal ? (
         confirm ? (

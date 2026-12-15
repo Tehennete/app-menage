@@ -6,7 +6,9 @@ export type ISODate = string;
 
 /** Pelage du chat qui représente la personne. */
 export type Coat = 'roux' | 'blanc' | 'noir' | 'gris' | 'smoking' | 'calico' | 'siamois' | 'ecaille' | 'bleu' | 'creme' | 'brun';
-export type Accessory = 'aucun' | 'noeud' | 'lunettes' | 'couronne' | 'fleur' | 'foulard' | 'bonnet';
+export type Accessory =
+  | 'aucun' | 'noeud' | 'lunettes' | 'couronne' | 'fleur' | 'foulard' | 'bonnet'
+  | 'casque' | 'soleil' | 'casquette' | 'hautdeforme' | 'papillon' | 'paille' | 'aureole' | 'pirate' | 'sorcier' | 'beret';
 /** Son joué quand la personne valide une tâche. */
 export type SoundId = 'aucun' | 'grelot' | 'clochette' | 'mrrp' | 'miaou' | 'ronron';
 /** Ancien nom, gardé pour les données déjà enregistrées. */
@@ -31,7 +33,7 @@ export interface Home {
   kind: HomeKind;
 }
 
-export type Species = 'chat' | 'chien';
+export type Species = 'chat' | 'chien' | 'lapin' | 'rongeur' | 'oiseau' | 'tortue';
 
 /** Un animal du foyer, avec sa fiche. */
 export interface Animal {

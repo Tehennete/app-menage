@@ -3,7 +3,7 @@
  * (un caractère = un pixel) et une palette. Le visage de base est le même pour tous,
  * le pelage ajoute ses motifs, l'humeur change les yeux et la bouche, l'accessoire se pose par-dessus.
  */
-import type { Accessory, Coat } from '../engine/types';
+import type { Accessory, Coat, Species } from '../engine/types';
 
 export type Palette = Record<string, string>;
 export type Mood = 'normal' | 'ok' | 'todo' | 'urgent' | 'sleep';
@@ -155,11 +155,80 @@ export const ACCESSORIES: Record<Accessory, AccDef> = {
     pal: { r: '#FF6B6B', d: '#C94545' },
     cells: cellsOf({ 13: run(4, 19, 'r'), 14: [...run(5, 18, 'r')], 15: [...run(9, 14, 'd')] }),
   },
+  casque: {
+    label: 'Casque audio',
+    pal: { k: '#3A3550', c: '#E5484D', p: '#8A2A30' },
+    cells: cellsOf({
+      2: run(8, 15, 'k'),
+      3: [[6, 'k'], [7, 'k'], [16, 'k'], [17, 'k']],
+      4: [[4, 'k'], [5, 'k'], [18, 'k'], [19, 'k']],
+      5: [[2, 'k'], [3, 'k'], [20, 'k'], [21, 'k']],
+      6: [...run(1, 3, 'c'), ...run(20, 22, 'c')],
+      7: [...run(0, 2, 'c'), [3, 'p'], [20, 'p'], ...run(21, 23, 'c')],
+      8: [...run(0, 2, 'c'), [3, 'p'], [20, 'p'], ...run(21, 23, 'c')],
+      9: [...run(0, 2, 'c'), [3, 'p'], [20, 'p'], ...run(21, 23, 'c')],
+      10: [...run(1, 3, 'c'), ...run(20, 22, 'c')],
+    }),
+  },
+  soleil: {
+    label: 'Lunettes de soleil',
+    pal: { s: '#1A1626', w: '#8FE0FF' },
+    cells: cellsOf({
+      6: [...run(5, 8, 's'), ...run(15, 18, 's')],
+      7: [[3, 's'], [4, 's'], ...run(5, 18, 's'), [19, 's'], [20, 's'], [6, 'w'], [16, 'w']],
+      8: [...run(5, 8, 's'), ...run(15, 18, 's'), [7, 'w'], [17, 'w']],
+      9: [...run(6, 7, 's'), ...run(16, 17, 's')],
+    }),
+  },
+  casquette: {
+    label: 'Casquette',
+    pal: { c: '#4F8FE0', d: '#2F5FA8', w: '#FFFFFF' },
+    cells: cellsOf({ 1: run(9, 14, 'c'), 2: run(8, 15, 'c'), 3: [...run(7, 16, 'c'), [11, 'w'], [12, 'w']], 4: run(7, 16, 'c'), 5: run(5, 18, 'd') }),
+  },
+  hautdeforme: {
+    label: 'Haut-de-forme',
+    pal: { k: '#2A2640', h: '#5A5478', r: '#E5484D' },
+    cells: cellsOf({ 0: [...run(8, 15, 'k'), [9, 'h']], 1: [...run(8, 15, 'k'), [9, 'h']], 2: run(8, 15, 'k'), 3: run(8, 15, 'r'), 4: run(5, 18, 'k') }),
+  },
+  papillon: {
+    label: 'Nœud papillon',
+    pal: { a: '#E5484D', b: '#8A2A30' },
+    cells: cellsOf({
+      13: [[8, 'a'], [9, 'a'], [14, 'a'], [15, 'a']],
+      14: [...run(8, 10, 'a'), [11, 'b'], [12, 'b'], ...run(13, 15, 'a')],
+      15: [[8, 'a'], [9, 'a'], [14, 'a'], [15, 'a']],
+    }),
+  },
+  paille: {
+    label: 'Chapeau de paille',
+    pal: { y: '#F2D08A', o: '#D9B25F', r: '#6FD3A8' },
+    cells: cellsOf({ 1: run(9, 14, 'y'), 2: [...run(8, 15, 'y'), [10, 'o'], [13, 'o']], 3: run(8, 15, 'r'), 4: run(3, 20, 'y'), 5: run(5, 18, 'o') }),
+  },
+  aureole: {
+    label: 'Auréole',
+    pal: { y: '#FFE066', o: '#E8B84A' },
+    cells: cellsOf({ 0: run(9, 14, 'y'), 1: [[7, 'y'], [8, 'y'], [15, 'y'], [16, 'y']], 2: run(9, 14, 'o') }),
+  },
+  pirate: {
+    label: 'Cache-œil',
+    pal: { k: '#1A1626' },
+    cells: cellsOf({ 5: run(3, 11, 'k'), 6: [...run(11, 18, 'k'), [19, 'k'], [20, 'k']], 7: run(15, 18, 'k'), 8: run(15, 18, 'k'), 9: run(16, 17, 'k') }),
+  },
+  sorcier: {
+    label: 'Chapeau de sorcier',
+    pal: { v: '#7C6CF0', d: '#5546C0', s: '#FFE066' },
+    cells: cellsOf({ 0: run(12, 14, 'v'), 1: run(10, 13, 'v'), 2: [...run(9, 14, 'v'), [11, 's']], 3: run(8, 15, 'd'), 4: run(4, 19, 'v') }),
+  },
+  beret: {
+    label: 'Béret',
+    pal: { r: '#E5484D', d: '#B83237' },
+    cells: cellsOf({ 1: [[12, 'd']], 2: run(9, 15, 'r'), 3: run(7, 17, 'r'), 4: run(7, 16, 'd') }),
+  },
 };
 
 export const ACCESSORY_IDS = Object.keys(ACCESSORIES) as Accessory[];
 
-const BASE: Palette = { K: '#0F0D1A', S: '#FFFFFF', N: '#FF8FA3', M: '#1A1626', B: '#FF9FB5', H: '#D9D3EE' };
+const BASE: Palette = { K: '#0F0D1A', S: '#FFFFFF', N: '#FF8FA3', M: '#1A1626', B: '#FF9FB5', H: '#D9D3EE', Y: '#F2994A', y: '#C96F23' };
 
 /* Le chien : pas d'oreilles pointues ni de moustaches, des oreilles qui tombent et une truffe plus large. */
 const DOG_TOP = [
@@ -179,11 +248,37 @@ const DOG_EAR: [number, number, string][] = [
   [9, 1, 'K'], [9, 2, 'K'],
 ];
 
-/** Grille et palette d'un chat (ou d'un chien). */
-export function catArt(coat: Coat, mood: Mood = 'normal', acc: Accessory = 'aucun', species: 'chat' | 'chien' = 'chat', closed = false): { rows: string[]; pal: Palette } {
+/* Le lapin : deux grandes oreilles droites. Le rongeur : de petites oreilles rondes. L'oiseau et la tortue : une tête ronde, sans oreilles. */
+const RABBIT_TOP = [
+  '......KKK......KKK......',
+  '.....KFIFK....KFIFK.....',
+  '.....KFIFK....KFIFK.....',
+  '.....KFIFK....KFIFK.....',
+  '..KKKKFIFFKKKKFFIFKKKK..',
+];
+const RODENT_TOP = [
+  '........................',
+  '........................',
+  '...KKK............KKK...',
+  '..KFIFKKKKKKKKKKKKFIFK..',
+  '..KFFFFFFFFFFFFFFFFFFK..',
+];
+const ROUND_TOP = [
+  '........................',
+  '.......KKKKKKKKKK.......',
+  '.....KKFFFFFFFFFFKK.....',
+  '...KKFFFFFFFFFFFFFFKK...',
+  '..KFFFFFFFFFFFFFFFFFFK..',
+];
+const TOPS: Partial<Record<Species, string[]>> = { chien: DOG_TOP, lapin: RABBIT_TOP, rongeur: RODENT_TOP, oiseau: ROUND_TOP, tortue: ROUND_TOP };
+const WHISKERS: ReadonlySet<Species> = new Set<Species>(['chat', 'lapin', 'rongeur']);
+
+/** Grille et palette d'un chat (ou d'un autre animal : même visage, autres oreilles). */
+export function catArt(coat: Coat, mood: Mood = 'normal', acc: Accessory = 'aucun', species: Species = 'chat', closed = false): { rows: string[]; pal: Palette } {
   const def = COATS[coat] ?? COATS.gris;
   const dog = species === 'chien';
-  const g = HEAD.map((r, i) => (dog && i <= 4 ? DOG_TOP[i] : r).split('').map((ch) => (dog && ch === 'H' ? '.' : ch)));
+  const top = TOPS[species];
+  const g = HEAD.map((r, i) => (top && i <= 4 ? top[i] : r).split('').map((ch) => (!WHISKERS.has(species) && ch === 'H' ? '.' : ch)));
   // Ombre douce sur le bas des joues, contre le contour
   for (let r = 11; r <= 14; r++) {
     for (let c = 1; c < WIDTH - 1; c++) {
@@ -213,6 +308,25 @@ export function catArt(coat: Coat, mood: Mood = 'normal', acc: Accessory = 'aucu
     g[9][13] = 'N';
     g[10][11] = 'N';
     g[10][12] = 'N';
+  }
+  if (species === 'lapin') {
+    // Les deux dents de devant
+    g[12][11] = 'W';
+    g[12][12] = 'W';
+  }
+  if (species === 'oiseau') {
+    // Un bec à la place de la truffe et de la bouche
+    for (let c = 10; c <= 13; c++) {
+      g[9][c] = 'Y';
+      g[10][c] = 'Y';
+      g[11][c] = c === 10 || c === 13 ? 'F' : 'y';
+    }
+  }
+  if (species === 'tortue') {
+    // Deux narines, pas de truffe
+    for (let c = 10; c <= 13; c++) if (g[9][c] === 'N') g[9][c] = 'F';
+    g[9][10] = 'M';
+    g[9][13] = 'M';
   }
   // Accessoire
   const a = ACCESSORIES[acc] ?? ACCESSORIES.aucun;

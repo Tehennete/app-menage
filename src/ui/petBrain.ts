@@ -10,6 +10,9 @@ import type { WordStyle } from './pixelWords';
 import { FLOOR_WALK, type Perch } from './roomHD';
 import type { Species } from './petSmall';
 
+/** Ce que chacun dit quand il est fâché. */
+const ANGRY: Record<Species, string> = { chat: 'pfff !', chien: 'grrr', lapin: 'tap tap !', rongeur: 'couic !', oiseau: 'cui !', tortue: '...' };
+
 export interface Sound {
   text: string;
   style: WordStyle;
@@ -80,6 +83,17 @@ export class Brain {
     this.dir = rand() < 0.5 ? 1 : -1;
   }
 
+  /** Grimpe partout (chat, oiseau) ; les autres restent au sol ou sur les meubles bas. */
+  private get climber(): boolean {
+    return this.species === 'chat' || this.species === 'oiseau';
+  }
+
+  /** Ce meuble lui est-il accessible ? (La tortue et le hamster restent par terre.) */
+  private canUse(p: Perch): boolean {
+    if (this.species === 'tortue' || this.species === 'rongeur') return false;
+    return this.climber || p.dog;
+  }
+
   setWorld(w: World) {
     const changed = w.level !== this.world.level || w.night !== this.world.night;
     this.world = w;
@@ -109,7 +123,7 @@ export class Brain {
     if (this.step?.t === 'jump') return;
     this.queue = [];
     this.step = null;
-    const dog = this.species === 'chien';
+    const dog = !this.climber;
     if (this.sleeping) {
       this.sleeping = false;
       this.plan([
@@ -198,7 +212,7 @@ export class Brain {
           const dx = s.to[0] - this.x;
           const dy = s.to[1] - this.y;
           this.dist = Math.hypot(dx, dy);
-          const speed = s.run ? 38 : s.sniff ? 7 : 13 + this.rand() * 3;
+          const speed = (s.run ? 38 : s.sniff ? 7 : 13 + this.rand() * 3) * (this.species === 'tortue' ? 0.35 : 1);
           // Un peu plus long que la vitesse de croisière : on démarre et on s'arrête en douceur
           this.dur = (this.dist / speed) * 1000 * (s.run ? 1.15 : 1.3);
           if (Math.abs(dx) > 0.5) this.dir = dx > 0 ? 1 : -1;
@@ -294,7 +308,7 @@ export class Brain {
   private next() {
     this.sinceDecision++;
     const w = this.world;
-    const dog = this.species === 'chien';
+    const dog = !this.climber;
     const sleepy = w.night || w.level === null;
     this.sleeping = false;
     if (sleepy) return this.plan(this.goSleep());
@@ -430,7 +444,7 @@ export class Brain {
 
   /** Monter sur un meuble : marcher jusqu'en dessous, se ramasser, sauter. */
   private climb(): Step[] {
-    const ok = this.world.perches.map((p, i) => ({ p, i })).filter(({ p }) => this.species === 'chat' || p.dog);
+    const ok = this.world.perches.map((p, i) => ({ p, i })).filter(({ p }) => this.canUse(p));
     if (!ok.length) return this.wander();
     const { p, i } = ok[Math.floor(this.rand() * ok.length)];
     const x = Math.round(this.between(p.x0, p.x1));
@@ -463,7 +477,7 @@ export class Brain {
 
   private hiss(): Step[] {
     return [
-      { t: 'anim', frames: [['herisse', 0, 260], ['herisse', 1, 900]], sound: this.species === 'chat' ? { text: 'pfff !', style: 'colere' } : { text: 'grrr', style: 'colere' }, soundFrom: 1 },
+      { t: 'anim', frames: [['herisse', 0, 260], ['herisse', 1, 900]], sound: { text: ANGRY[this.species], style: 'colere' }, soundFrom: 1 },
       { t: 'anim', frames: [['herisse', 1, 300], ['herisse', 1, 300], ['herisse', 1, 300]], back: 4 },
       { t: 'anim', frames: [['debout', 2, 300]] },
     ];
@@ -471,7 +485,7 @@ export class Brain {
 
   private goSleep(): Step[] {
     this.sleeping = true;
-    const cozy = this.world.perches.map((p, i) => ({ p, i })).filter(({ p }) => p.cozy && (this.species === 'chat' || p.dog));
+    const cozy = this.world.perches.map((p, i) => ({ p, i })).filter(({ p }) => p.cozy && this.canUse(p));
     const pre: Step[] = [];
     if (this.perch === null && cozy.length && this.rand() < 0.7) pre.push(...this.climb().slice(0, 3));
     return [...pre, { t: 'anim', frames: [['pain', 0, 800]] }, { t: 'anim', frames: this.loop([['dodo', 0, 1100], ['dodo', 1, 1100]], 12), sound: { text: 'zzZ', style: 'dodo' }, soundFrom: 1 }];

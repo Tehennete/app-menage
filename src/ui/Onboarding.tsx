@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import type { AppState, HomeKind, PersonId } from '../engine/types';
-import { HOME_KINDS, type Pet, setupState } from '../engine/actions';
+import { HOME_KINDS, setupState } from '../engine/actions';
+
+/** Au démarrage, on ne propose que chats et chien ; les autres animaux s'ajoutent ensuite dans Foyer. */
+type StartPet = 'chat' | 'chien';
 import { todayISO } from '../engine/dates';
 import { Field } from './common';
 import { Cat, Icon } from './sprites';
@@ -27,9 +30,9 @@ export function Onboarding({ onDone, onJoin, onCancel }: {
   const [kind, setKind] = useState<HomeKind>('couple');
   const [home, setHome] = useState('');
   const [names, setNames] = useState<string[]>(['', '']);
-  const [pets, setPets] = useState<Pet[]>([]);
+  const [pets, setPets] = useState<StartPet[]>([]);
   const [examples, setExamples] = useState(true);
-  const [petNames, setPetNames] = useState<Record<Pet, string>>({ chat: '', chien: '' });
+  const [petNames, setPetNames] = useState<Record<StartPet, string>>({ chat: '', chien: '' });
   const mine = names[0]?.trim() ?? '';
   const filled = names.map((n) => n.trim()).filter(Boolean);
 
@@ -39,7 +42,7 @@ export function Onboarding({ onDone, onJoin, onCancel }: {
     setHome(k === 'seul' ? 'Chez moi' : k === 'coloc' ? 'La coloc' : k === 'famille' ? 'La maison' : 'Notre foyer');
     setStep(1);
   };
-  const togglePet = (p: Pet) => setPets(pets.includes(p) ? pets.filter((x) => x !== p) : [...pets, p]);
+  const togglePet = (p: StartPet) => setPets(pets.includes(p) ? pets.filter((x) => x !== p) : [...pets, p]);
   const finish = () => {
     const animals = pets.flatMap((sp) => petNames[sp].split(/[,;]| et /).map((n) => n.trim()).filter(Boolean).map((name) => ({ name, species: sp })));
     const state = setupState(todayISO(), { kind, name: home, people: filled, pets, animals, examples });
@@ -123,7 +126,7 @@ export function Onboarding({ onDone, onJoin, onCancel }: {
         <>
           <p className="sub">Des animaux à nourrir ou promener ? On ajoutera leurs tâches.</p>
           <div className="grid2">
-            {(['chat', 'chien'] as Pet[]).map((p) => (
+            {(['chat', 'chien'] as StartPet[]).map((p) => (
               <button key={p} type="button" className={'btn' + (pets.includes(p) ? ' picked' : '')} aria-pressed={pets.includes(p)} onClick={() => togglePet(p)}>
                 <Cat fur={p === 'chat' ? 'gris' : 'roux'} species={p} size={26} />
                 <span>{p === 'chat' ? 'Des chats' : 'Un chien'}</span>

@@ -39,7 +39,47 @@ export const ACTIVITY_IDEAS: Record<Species, { name: string; every: number | nul
     { name: 'Laver le panier', every: 30 },
     { name: 'Éducation', every: null },
   ],
+  lapin: [
+    { name: 'Couper les griffes', every: 45 },
+    { name: 'Brossage', every: 7 },
+    { name: 'Nettoyer le clapier', every: 7 },
+    { name: 'Changer la litière', every: 3 },
+    { name: 'Vérifier les dents', every: 30 },
+    { name: 'Sortie en liberté', every: null },
+  ],
+  rongeur: [
+    { name: 'Nettoyer la cage', every: 7 },
+    { name: 'Changer la litière', every: 3 },
+    { name: 'Laver le biberon', every: 7 },
+    { name: 'Couper les griffes', every: 45 },
+    { name: 'Vérifier les dents', every: 30 },
+  ],
+  oiseau: [
+    { name: 'Nettoyer la cage', every: 7 },
+    { name: 'Changer le fond de cage', every: 2 },
+    { name: 'Laver les mangeoires', every: 3 },
+    { name: 'Bain', every: 7 },
+    { name: 'Sortie en liberté', every: null },
+  ],
+  tortue: [
+    { name: 'Nettoyer le terrarium', every: 14 },
+    { name: "Changer l'eau", every: 2 },
+    { name: 'Bain tiède', every: 7 },
+    { name: 'Vérifier la lampe', every: 30 },
+    { name: 'Pesée', every: 30 },
+  ],
 };
+
+/** Le nom de chaque espèce, et le prénom par défaut d'un animal sans nom. */
+export const SPECIES: { id: Species; label: string; fallback: string }[] = [
+  { id: 'chat', label: 'Chat', fallback: 'Le chat' },
+  { id: 'chien', label: 'Chien', fallback: 'Le chien' },
+  { id: 'lapin', label: 'Lapin', fallback: 'Le lapin' },
+  { id: 'rongeur', label: 'Hamster, cochon d’Inde', fallback: 'Le hamster' },
+  { id: 'oiseau', label: 'Oiseau', fallback: "L'oiseau" },
+  { id: 'tortue', label: 'Tortue', fallback: 'La tortue' },
+];
+export const speciesLabel = (sp: Species): string => SPECIES.find((x) => x.id === sp)?.label ?? 'Animal';
 
 /** Vaccins courants, et le délai habituel avant le rappel (en mois). */
 export const VACCINS: Record<Species, { name: string; months: number }[]> = {
@@ -55,6 +95,13 @@ export const VACCINS: Record<Species, { name: string; months: number }[]> = {
     { name: 'Rage', months: 12 },
     { name: 'Toux du chenil', months: 12 },
   ],
+  lapin: [
+    { name: 'Myxomatose', months: 12 },
+    { name: 'VHD (maladie hémorragique)', months: 12 },
+  ],
+  rongeur: [],
+  oiseau: [],
+  tortue: [],
 };
 
 /** Traitements courants, avec leur rythme habituel (en mois, 0 : pas de rappel). */
@@ -69,6 +116,10 @@ export const VETO_REASONS = ['Contrôle', 'Vaccins', 'Malade', 'Blessure', 'Dent
 export const OUTING_PLACES: Record<Species, string[]> = {
   chat: ['Jardin', 'Balcon', 'En harnais', 'Dans le quartier'],
   chien: ['Promenade', 'Parc', 'Forêt', 'Plage', 'Course'],
+  lapin: ['Jardin', 'Enclos', 'En liberté dans la maison'],
+  rongeur: ['Parc de jeu', 'En liberté surveillée'],
+  oiseau: ['En liberté dans la pièce', 'Volière'],
+  tortue: ['Jardin', 'Enclos', 'Balcon'],
 };
 
 /** Un mois plus tard, à la même date (fin de mois gérée). */

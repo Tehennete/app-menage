@@ -3,7 +3,7 @@
  * Un chat fait environ 16 pixels de long. Chaque image est construite à partir d'une pose
  * (corps, tête dessinée à la main, pattes et queue tracées), puis le pelage et un contour coloré.
  */
-import type { Coat } from '../engine/types';
+import type { Coat, Species } from '../engine/types';
 import { COATS, type Palette } from './catArt';
 
 export const SW = 26; // largeur d'une image, contour compris
@@ -64,9 +64,36 @@ const DOG_FACES: Record<Face, string[]> = {
   haut: ['...HHH..', '..dHHHHH', '.ddHHHEH', '..dHHHHN', '...HHHH.'],
 };
 
+/* Lapin et rongeur : le corps du chat, une autre tête (les oreilles du lapin sont ajoutées au dessin). */
+const sameFace = (open: string[], shut: string[]): Record<Face, string[]> => ({ neutre: open, cligne: shut, miaou: open, langue: open, crache: open, dort: shut, haut: open });
+const RABBIT_FACES = sameFace(['......', '.HHHH.', 'HHHEHH', 'HHHHHN', '.HHHH.'], ['......', '.HHHH.', 'HHbbHH', 'HHHHHN', '.HHHH.']);
+const RODENT_FACES = sameFace(['.HH...', '.HHHH.', 'HHHEHH', 'HHHHHN', '.HHHH.'], ['.HH...', '.HHHH.', 'HHbbHH', 'HHHHHN', '.HHHH.']);
+const FACES: Record<'chat' | 'chien' | 'lapin' | 'rongeur', Record<Face, string[]>> = { chat: CAT_FACES, chien: DOG_FACES, lapin: RABBIT_FACES, rongeur: RODENT_FACES };
+
+/* Oiseau et tortue : quelques images toutes faites (debout, un pas, endormi) plutôt que des poses articulées. */
+const BIRD = ['.....HHH.', '....HHEHN', '....HHHH.', 'Q..BBBBB.', 'QQBBBBBB.', '.QBbBBBb.', '...bbbb..', '....L.L..', '...LL.LL.'];
+const BIRD_HOP = [...BIRD.slice(0, 7), '....L.L..', '.........'];
+const BIRD_SLEEP = ['..BBBBB..', 'QBBHbbBB.', 'QQBBBBBB.', '..bbbbbb.'];
+const TURTLE = ['...SSSSSS......', '..SBBSBBSS.....', '.SBBSBBBSBS.HH.', '.BSBBBSBBBBHHEH', 'QbbbbbbbbbbHHHH', '..LL.....LL....', '..LL.....LL....'];
+const TURTLE_STEP = [...TURTLE.slice(0, 5), '.LL.......LL...', '.LL.......LL...'];
+const TURTLE_SLEEP = ['...SSSSSS..', '..SBBSBBSS.', '.SBBSBBBSBS', '.BSBBBSBBBB', '.bbbbbbbbbb'];
+const RESTING = new Set(['dodo', 'pain', 'dos']);
+
+function simplePet(species: 'oiseau' | 'tortue', name: string, k: number): Grid {
+  const g = blank();
+  const rest = RESTING.has(name);
+  const step = k % 2 === 1 && name !== 'assis' && name !== 'debout';
+  if (species === 'oiseau') {
+    if (rest) paste(g, BIRD_SLEEP, 8, 12);
+    else paste(g, step ? BIRD_HOP : BIRD, 8, step ? 6 : 7);
+  } else if (rest) paste(g, TURTLE_SLEEP, 6, 11);
+  else paste(g, step ? TURTLE_STEP : TURTLE, 5, 9);
+  return g;
+}
+
 /* ---------- Les poses ---------- */
 
-export type Species = 'chat' | 'chien';
+export type { Species } from '../engine/types';
 
 interface Leg {
   hip: P;
@@ -226,12 +253,15 @@ export function pose(name: string, k: number, species: Species): Pose {
 /** Dessine une pose (avant pelage). */
 function draw(p: Pose, species: Species): Grid {
   const g = blank();
-  const faces = species === 'chien' ? DOG_FACES : CAT_FACES;
+  const faces = FACES[species === 'oiseau' || species === 'tortue' ? 'chat' : species];
+  const small = species === 'lapin' || species === 'rongeur';
   for (const l of p.legs.filter((x) => !x.near)) {
     line(g, l.hip, l.foot, 'l');
     put(g, l.foot[0] + 1, l.foot[1], 'l');
   }
-  poly(g, p.tail, 'Q', p.puff || species === 'chien' ? 2 : 1);
+  // Le lapin a un pompon blanc, le hamster presque pas de queue
+  if (!small) poly(g, p.tail, 'Q', p.puff || species === 'chien' ? 2 : 1);
+  else if (species === 'lapin') for (const [dx, dy] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) put(g, p.tail[0][0] + dx, p.tail[0][1] + dy, 'W');
   for (const [cx, cy, rx, ry] of p.body) ell(g, cx, cy, rx, ry);
   // Le ventre, dans l'ombre
   for (let x = 0; x < W; x++) {
@@ -246,6 +276,13 @@ function draw(p: Pose, species: Species): Grid {
   }
   if (p.puff) for (let x = 6; x <= 16; x++) for (let y = 0; y < H; y++) if (g[y][x] === 'B') { if ((x + y) % 2 === 0) put(g, x, y - 1, 'B'); break; }
   paste(g, faces[p.face], p.head[0], p.head[1]);
+  if (species === 'lapin' && !p.belly) {
+    // Les grandes oreilles, couchées quand il dort
+    const [hx, hy] = p.head;
+    const flat = p.face === 'dort';
+    for (let i = 1; i <= 3; i++) put(g, flat ? hx + 1 - i : hx + 1, flat ? hy + 1 : hy + 1 - i, 'H');
+    for (let i = 1; i <= 2; i++) put(g, flat ? hx + 3 - i : hx + 3, flat ? hy : hy + 1 - i, 'H');
+  }
   for (const l of p.legs.filter((x) => x.near)) {
     line(g, l.hip, l.foot, 'L');
     put(g, l.foot[0] + 1, l.foot[1], 'L');
@@ -266,7 +303,7 @@ const SHADE = '#2e2350';
 
 /** Une image prête à afficher : lignes de couleurs (« » = transparent), contour coloré compris. */
 export function smallPet(fur: Coat, name: string, k: number, species: Species): string[][] {
-  const g = draw(pose(name, k, species), species);
+  const g = species === 'oiseau' || species === 'tortue' ? simplePet(species, name, k) : draw(pose(name, k, species), species);
   const def = COATS[fur] ?? COATS.gris;
   const p = def.pal;
   const F = p.F;
@@ -276,7 +313,8 @@ export function smallPet(fur: Coat, name: string, k: number, species: Species): 
   const color = (c: string, x: number, y: number): string | null => {
     if (c === '.') return null;
     if (c === 'E') return p.E && fur !== 'roux' && fur !== 'gris' && fur !== 'blanc' && fur !== 'creme' && fur !== 'calico' ? p.E : '#1a1626';
-    if (c === 'N') return species === 'chien' ? '#2a2236' : '#ff8fb0';
+    if (c === 'N') return species === 'chien' ? '#2a2236' : species === 'oiseau' ? '#f2994a' : '#ff8fb0';
+    if (c === 'S') return D;
     if (c === 'M') return '#7a2a3a';
     if (c === 'T') return '#ff8fb0';
     if (c === 'W') return '#f7f3ff';

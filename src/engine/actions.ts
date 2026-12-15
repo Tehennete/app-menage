@@ -439,6 +439,10 @@ export type Pet = Species;
 const ANIMAL_WORDS: Record<Species, RegExp> = {
   chat: /\b(chats?|chatons?|minettes?|chatchats?|liti[eè]res?|fontaine|arbre à chat|griffoir|croquettes|p[aâ]t[ée]e)\b/i,
   chien: /\b(chiens?|chiots?|promener|promenade|balade|gamelle|croquettes)\b/i,
+  lapin: /\b(lapins?|lapines?|clapier|foin)\b/i,
+  rongeur: /\b(hamsters?|cochons? d'inde|rongeurs?|gerbilles?|souris|rats?|chinchillas?|foin)\b/i,
+  oiseau: /\b(oiseaux?|perruches?|perroquets?|canaris?|voli[eè]re|mangeoires?|graines)\b/i,
+  tortue: /\b(tortues?|terrarium)\b/i,
 };
 
 /** La tâche parle-t-elle de ce genre d'animal (repas, litière, promenade...) ? */

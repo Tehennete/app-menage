@@ -7,7 +7,7 @@ import {
 import { update } from '../store';
 import { useMe } from '../sync/manager';
 import { AnimalAvatar, Avatar, Cats, HeadCat, type Modal, namesOf, peopleOf, personOf, useWide } from './common';
-import { activityStatus, dueText, formatWeight, reminderLabel, reminders, weightTrend } from '../engine/health';
+import { activityStatus, dueText, formatWeight, reminderLabel, reminders, speciesLabel, weightTrend } from '../engine/health';
 import { ageLabel } from '../engine/engine';
 import { BlinkCat, Icon } from './sprites';
 import { playSound } from './sounds';
@@ -103,7 +103,7 @@ function AnimalsPart({ state, today, open }: { state: AppState; today: ISODate; 
             <AnimalAvatar animal={a} size={56} />
             <span className="col tight grow">
               <span className="px big">{a.name}</span>
-              <span className="sub">{[a.species === 'chien' ? 'Chien' : 'Chat', age, w ? formatWeight(w.last) : ''].filter(Boolean).join(' · ')}</span>
+              <span className="sub">{[speciesLabel(a.species), age, w ? formatWeight(w.last) : ''].filter(Boolean).join(' · ')}</span>
               {acts.length ? <span className="sub due">À faire : {acts.map((x) => x.activity.name.toLowerCase()).join(', ')}</span> : null}
               {rem && rem.days <= 14 ? <span className={'sub ' + (rem.days <= 0 ? 'due' : 'soon')}>{reminderLabel(rem.entry)} : {dueText(rem.days)}</span> : null}
             </span>
@@ -111,7 +111,7 @@ function AnimalsPart({ state, today, open }: { state: AppState; today: ISODate; 
         );
       })}
       <button type="button" className="btn" onClick={() => open({ kind: 'animal', id: null })}>+ Ajouter un animal</button>
-      {state.animals.length ? <span className="hint">Touchez un animal pour sa fiche : activités, santé, sorties.</span> : <span className="hint">Chat, chien... Ajoutez vos animaux pour suivre leurs soins, leur santé et les voir vivre dans l'appartement.</span>}
+      {state.animals.length ? <span className="hint">Touchez un animal pour sa fiche : activités, santé, sorties.</span> : <span className="hint">Chat, chien, lapin, hamster, oiseau, tortue... Ajoutez vos animaux pour suivre leurs soins, leur santé et les voir vivre dans l'appartement.</span>}
     </div>
   );
 }

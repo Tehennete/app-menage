@@ -1,5 +1,5 @@
 import { type CSSProperties, useState } from 'react';
-import type { Accessory, Coat, Level } from '../engine/types';
+import type { Accessory, Coat, Level, Species } from '../engine/types';
 import { type Mood, type Palette, catArt, coatUi, medalArt } from './catArt';
 import { TAG_ICONS } from './tagIcons';
 
@@ -65,7 +65,7 @@ export type Fur = Coat;
 /** Couleur d'une personne dans l'interface (barres, prénoms), tirée de son chat. */
 export const furColor = (fur: Coat): string => coatUi(fur);
 
-interface CatProps { fur: Coat; acc?: Accessory; mood?: Mood; size?: number; label?: string; species?: 'chat' | 'chien'; closed?: boolean }
+interface CatProps { fur: Coat; acc?: Accessory; mood?: Mood; size?: number; label?: string; species?: Species; closed?: boolean }
 
 export function Cat({ fur, acc = 'aucun', mood = 'normal', size = 24, label, species = 'chat', closed = false }: CatProps) {
   return <Pixels id={`${species}-${fur}-${mood}-${acc}${closed ? '-closed' : ''}`} make={() => catArt(fur, mood, acc, species, closed)} width={size} label={label} />;
