@@ -7,7 +7,7 @@ import { itemSortOf, setFavCount, setItemSort } from '../engine/catalog';
 import { pricesOn, setPricesOn } from '../engine/prices';
 import { CURRENCIES, setHomeCurrency } from '../engine/finance';
 import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task } from '../engine/types';
-import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, cycleLabel, dayPlan, everyWords, gauge, isAbsent, lastEntry, monthsLabel, neverOf, swapFor, taskWeight, weight } from '../engine/engine';
+import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, chainDue, cycleLabel, cycleShort, dayPlan, delayText, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, neverOf, swapFor, taskWeight, weight } from '../engine/engine';
 import {
   HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
   addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, setSpread, uid, setPerson, startChrono, stopChrono, updateTask,
@@ -49,7 +49,7 @@ function Minutes({ value, onChange }: { value: number; onChange: (v: number) => 
 }
 
 const assignLabel = (state: AppState, a: Assign): string =>
-  a.kind === 'fixed' ? 'Toujours ' + personOf(state, a.person).name : a.kind === 'alternate' ? 'En alternance' : 'Automatique, selon la charge de chacun';
+  a.kind === 'fixed' ? 'Toujours ' + personOf(state, a.person).name : a.kind === 'alternate' ? 'En alternance' : a.kind === 'same' ? 'La personne qui a fait la tâche d’avant' : 'Automatique, selon la charge de chacun';
 
 /* ---------- Fiche d'une tâche ---------- */
 
@@ -76,7 +76,20 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
   // Échange : seulement pour une tâche prévue aujourd'hui et pas encore faite
   const row = entry ? null : dayPlan(state, today, idx).rows.find((r) => r.task.id === id) ?? null;
   const swap = row ? swapFor(state, id, today) : null;
+  // À la suite d'une autre tâche : quand elle est (ou sera) à faire ; et les tâches qui suivent celle-ci
+  const chain = chainDue(task, idx, today);
+  const followers = state.tasks.filter((t) => t.cycle.kind === 'after' && t.cycle.task === id);
   let dueText = 'Non planifiée';
+  if (task.cycle.kind === 'after') {
+    const beforeId = task.cycle.task;
+    const before = state.tasks.find((t) => t.id === beforeId)?.name ?? 'la tâche d’avant';
+    if (!chain) dueText = `Quand « ${before} » aura été faite`;
+    else {
+      const n = diffDays(chain.due, today);
+      const hour = chain.time ? formatTime(chain.time) : null;
+      dueText = n === 0 ? `Aujourd'hui${hour ? ', à partir de ' + hour : ''}` : n < 0 ? `En retard de ${-n} j` : n === 1 ? `Demain${hour ? ' à ' + hour : ''}` : `Dans ${n} jours, le ${formatShort(chain.due)}`;
+    }
+  }
   if (g) {
     const n = diffDays(g.due, today);
     dueText = n === 0 ? "Aujourd'hui" : n < 0 ? `En retard de ${-n} j` : n === 1 ? 'Demain' : `Dans ${n} jours, le ${formatShort(g.due)}`;
@@ -102,7 +115,8 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
 
       <div className="card col kv">
         <div><span className="muted">Pénibilité : </span>{task.hardness} sur 5, {HARDNESS_NAMES[task.hardness - 1].toLowerCase()}</div>
-        <div><span className="muted">Cycle : </span>{cycleLabel(task.cycle)}{task.months?.length && task.months.length < 12 ? `, ${monthsLabel(task.months)}` : ''}</div>
+        <div><span className="muted">Cycle : </span>{cycleLabel(task.cycle, state.tasks)}{task.months?.length && task.months.length < 12 ? `, ${monthsLabel(task.months)}` : ''}</div>
+        {followers.length ? <div><span className="muted">Ensuite : </span>{followers.map((t) => `${t.name} (${followWhen(t.cycle)})`).join(', ')}</div> : null}
         <div>
           <span className="muted">Dernière fois : </span>
           {last ? `${formatRelative(last.date, today)}${formatRelative(last.date, today) === formatShort(last.date) ? '' : ', le ' + formatShort(last.date)}${last.by.length ? ', par ' + namesOf(state, last.by) : last.imported ? ' (ancienne app)' : ''}` : 'jamais faite'}
@@ -252,6 +266,14 @@ function SwapPicker({ state, today, from, onPick }: { state: AppState; today: IS
 /* ---------- Création et modification d'une tâche ---------- */
 
 type Unit = 'jour' | 'semaine' | 'mois';
+type DelayUnit = 'min' | 'h' | 'j';
+const DELAYS: { value: number; label: string }[] = [
+  { value: 0, label: 'Juste après' }, { value: 30, label: '30 min' }, { value: 60, label: '1 h' }, { value: 90, label: '1 h 30' }, { value: 120, label: '2 h' }, { value: 1440, label: 'Le lendemain' },
+];
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+/** « 1 h 30 après », « le lendemain », « juste après » : quand une tâche suit celle qu'on regarde. */
+const followWhen = (c: Cycle): string =>
+  c.kind !== 'after' ? '' : c.delay <= 0 ? 'juste après' : c.delay === 1440 ? 'le lendemain' : `${delayText(c.delay)} après`;
 const MONTH_LETTERS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
 const MONTH_NAMES = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 
@@ -276,6 +298,12 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const every = everyUnit === 'jour' ? everyN : everyUnit === 'semaine' ? everyN * 7 : Math.round(everyN * 30.4);
   const [months, setMonths] = useState<number[]>(existing?.months ?? []);
   const [date, setDate] = useState<ISODate>(c?.kind === 'once' ? c.date : today);
+  // À la suite d'une autre tâche : laquelle, et après combien de temps
+  const chainable = state.tasks.filter((t) => t.id !== id && !(id && followsTask(state.tasks, t, id)));
+  const [chainTask, setChainTask] = useState<string>(c?.kind === 'after' ? c.task : '');
+  const [delay, setDelay] = useState<number>(c?.kind === 'after' ? c.delay : 90);
+  const delayUnit: DelayUnit = delay > 0 && delay % 1440 === 0 ? 'j' : delay >= 60 && delay % 60 === 0 ? 'h' : 'min';
+  const delayN = delayUnit === 'j' ? delay / 1440 : delayUnit === 'h' ? delay / 60 : delay;
   const [startOn, setStartOn] = useState<ISODate>(existing?.startOn ?? today);
   const [time, setTime] = useState<string | null>(existing?.time ?? null);
   const [assign, setAssign] = useState<Assign>(existing?.assign ?? { kind: 'auto' });
@@ -293,22 +321,33 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const toggleCover = (tid: string) => setCovers(covers.includes(tid) ? covers.filter((x) => x !== tid) : [...covers, tid]);
 
   // Modifications non enregistrées : on propose d'enregistrer avant de quitter (retour, croix, fond)
-  const snapshot = JSON.stringify({ name, room, group, minutes, hardness, kind, days, everyN, everyUnit, months, date, startOn, time, assign, covers, never, after, animals });
+  const snapshot = JSON.stringify({ name, room, group, minutes, hardness, kind, days, everyN, everyUnit, months, date, startOn, time, assign, covers, never, after, animals, chainTask, delay });
   const initial = useRef(snapshot);
   const leave = useLeave(snapshot !== initial.current, () => persist(), { what: 'Vous avez modifié la tâche sans l’enregistrer.' });
 
   const persist = () => {
+    const chained = kind === 'after' && chainable.some((t) => t.id === chainTask);
     const cycle: Cycle =
-      kind === 'weekdays' ? { kind, days } : kind === 'interval' ? { kind, every: Math.max(1, every) } : kind === 'once' ? { kind, date } : { kind: 'ondemand' };
+      kind === 'weekdays' ? { kind, days } : kind === 'interval' ? { kind, every: Math.max(1, every) } : kind === 'once' ? { kind, date }
+        : chained ? { kind: 'after', task: chainTask, delay: Math.max(0, Math.round(delay)) } : { kind: 'ondemand' };
     const input: TaskInput = {
-      name, roomId: room, group: group.trim(), minutes, hardness, cycle, time, assign,
-      covers: room === null ? covers : [], startOn, never: never.length ? never : null, after, months: months.length && months.length < 12 ? months : null,
+      name, roomId: room, group: group.trim(), minutes, hardness, cycle,
+      // Une suite n'a ni heure fixe ni condition en plus : c'est la tâche d'avant qui la déclenche.
+      // Elle ne réclame que les fois à venir (pas celles d'avant sa création).
+      time: chained ? null : time,
+      assign: !chained && assign.kind === 'same' ? { kind: 'auto' } : assign,
+      covers: room === null ? covers : [],
+      startOn: chained ? (existing?.cycle.kind === 'after' ? existing.startOn : today) : startOn,
+      never: never.length ? never : null, after: chained ? null : after, months: months.length && months.length < 12 ? months : null,
       animals: animals.filter((a) => state.animals.some((x) => x.id === a)).length ? animals.filter((a) => state.animals.some((x) => x.id === a)) : null,
     };
     const now = Date.now();
     update((s) => (existing ? updateTask(s, existing.id, input, now) : addTask(s, input, now)));
   };
+  // « À la suite » sans tâche d'avant : rien à enregistrer pour l'instant
+  const needsBefore = kind === 'after' && !chainable.some((t) => t.id === chainTask);
   const save = () => {
+    if (needsBefore) return;
     leave.release();
     persist();
     close();
@@ -374,9 +413,44 @@ export function TaskEditor({ state, today, id, roomId, close }: {
             { value: 'weekdays', label: 'Jours fixes' },
             { value: 'once', label: 'Une fois' },
             { value: 'ondemand', label: 'À la demande' },
+            ...(chainable.length ? [{ value: 'after' as CycleKind, label: 'À la suite' }] : []),
           ]}
         />
       </Field>
+      {kind === 'after' ? (
+        <>
+          <Field label="À la suite de" hint="Elle apparaît à chaque fois que cette tâche est cochée, par exemple étendre le linge après avoir lancé la machine.">
+            <select className="input" aria-label="À la suite de" value={chainTask} onChange={(e) => setChainTask(e.target.value)}>
+              <option value="">Choisir une tâche…</option>
+              {chainable.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Combien de temps après">
+            <div className="chips" role="group" aria-label="Délais courants">
+              {DELAYS.map((d) => (
+                <button key={d.value} type="button" className={'chip big' + (d.value === delay ? ' on' : '')} aria-pressed={d.value === delay} onClick={() => setDelay(d.value)}>{d.label}</button>
+              ))}
+            </div>
+            <div className="spread wrap">
+              <div className="stepper">
+                <button type="button" className="sq" aria-label="Moins de délai" onClick={() => setDelay(Math.max(0, delay - (delayUnit === 'j' ? 1440 : delayUnit === 'h' ? 60 : delay > 60 ? 15 : 5)))}>-</button>
+                <span className="px stepper-value">{delayN}</span>
+                <button type="button" className="sq" aria-label="Plus de délai" onClick={() => setDelay(Math.min(30 * 1440, delay + (delayUnit === 'j' ? 1440 : delayUnit === 'h' ? 60 : delay >= 60 ? 15 : 5)))}>+</button>
+              </div>
+              <select className="input small unit" aria-label="Unité du délai" value={delayUnit} onChange={(e) => setDelay(Math.max(1, Math.round(delayN)) * (e.target.value === 'j' ? 1440 : e.target.value === 'h' ? 60 : 1))}>
+                <option value="min">minutes</option>
+                <option value="h">{delayN > 1 ? 'heures' : 'heure'}</option>
+                <option value="j">{delayN > 1 ? 'jours' : 'jour'}</option>
+              </select>
+            </div>
+            <span className="hint" role="status">
+              {chainTask
+                ? `${cap(cycleShort({ kind: 'after', task: chainTask, delay }, state.tasks))}.${delay > 0 && delay % 1440 !== 0 ? ' Elle s’affiche avec son heure, et un rappel part à ce moment-là si les rappels sont activés.' : delay > 0 ? ' Elle arrive dans la liste ce jour-là.' : ''}`
+                : 'Choisissez d’abord la tâche d’avant.'}
+            </span>
+          </Field>
+        </>
+      ) : null}
       {kind === 'interval' ? (
         <Field label="Tous les" hint="Le compte repart du jour où la tâche a été faite.">
           <div className="spread wrap">
@@ -443,6 +517,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
         </Field>
       ) : null}
 
+      {kind === 'after' ? null : (
       <Field label="Heure fixe" hint="Par exemple pour nourrir les chats. Les tâches à heure fixe passent en premier.">
         <div className="timerow">
           <label className="checkline">
@@ -452,14 +527,16 @@ export function TaskEditor({ state, today, id, roomId, close }: {
           {time !== null ? <input className="input" type="time" aria-label="Heure" value={time} onChange={(e) => setTime(e.target.value || '08:00')} /> : null}
         </div>
       </Field>
+      )}
 
       <Field label="Attribution" hint="Automatique : l'app répartit selon les points que chacun prend dans la semaine.">
         <Choice<string>
           label="Attribution"
           value={assignValue}
-          onChange={(v) => setAssign(v === 'auto' ? { kind: 'auto' } : v === 'alternate' ? { kind: 'alternate' } : { kind: 'fixed', person: v })}
+          onChange={(v) => setAssign(v === 'auto' ? { kind: 'auto' } : v === 'alternate' ? { kind: 'alternate' } : v === 'same' ? { kind: 'same' } : { kind: 'fixed', person: v })}
           options={[
             { value: 'auto', label: 'Automatique' },
+            ...(kind === 'after' && people.length > 1 ? [{ value: 'same', label: 'Qui a fait la tâche d’avant' }] : []),
             ...(people.length > 1 ? [{ value: 'alternate', label: people.length > 2 ? 'Chacun son tour' : 'Alternance' }] : []),
             ...people.map((p) => ({ value: p.id, label: p.name })),
           ]}
@@ -487,12 +564,14 @@ export function TaskEditor({ state, today, id, roomId, close }: {
           </div>
         </Field>
       ) : null}
+      {kind === 'after' ? null : (
       <Field label="Seulement après" hint="Elle n'apparaît qu'une fois cette autre tâche faite, par exemple le sol après l'aspirateur.">
         <select className="input" aria-label="Seulement après" value={after ?? ''} onChange={(e) => setAfter(e.target.value || null)}>
           <option value="">Aucune condition</option>
           {state.tasks.filter((t) => t.id !== id && t.after !== id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
       </Field>
+      )}
 
       {room === null && coverable.length ? (
         <Field label="Cette tâche globale englobe" hint="Si les deux tombent le même jour, la tâche de la pièce saute. Cocher la globale la marque faite aussi.">
@@ -507,7 +586,8 @@ export function TaskEditor({ state, today, id, roomId, close }: {
         </Field>
       ) : null}
 
-      <button type="button" className="btn primary" onClick={save}>Enregistrer</button>
+      {needsBefore ? <p className="note" role="status">Choisissez la tâche d’avant (dans « À la suite de ») pour enregistrer.</p> : null}
+      <button type="button" className="btn primary" onClick={save} disabled={needsBefore}>Enregistrer</button>
       {existing ? (
         confirmDelete ? (
           <button type="button" className="btn danger" onClick={() => { leave.release(); update((s) => deleteTask(s, existing.id)); close(); }}>Confirmer la suppression</button>

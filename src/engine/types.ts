@@ -366,12 +366,19 @@ export type Cycle =
   /** Tâche ponctuelle prévue à une date. */
   | { kind: 'once'; date: ISODate }
   /** Jamais planifiée, se coche quand on la fait. */
-  | { kind: 'ondemand' };
+  | { kind: 'ondemand' }
+  /**
+   * À la suite d'une autre tâche : à faire `delay` minutes après chaque fois où celle-ci est faite
+   * (0 : juste après ; un multiple de 1 440 : des jours entiers, « le lendemain »).
+   */
+  | { kind: 'after'; task: string; delay: number };
 
 export type Assign =
   | { kind: 'fixed'; person: PersonId }
   | { kind: 'alternate' }
-  | { kind: 'auto' };
+  | { kind: 'auto' }
+  /** Pour une tâche « à la suite » : la personne qui a fait la tâche d'avant. */
+  | { kind: 'same' };
 
 export interface Task {
   id: string;
@@ -417,6 +424,8 @@ export interface LogEntry {
   minutes: number | null;
   /** Avec un chrono : ce que la tâche pesait au moment de la cocher (son estimation d'alors). */
   est?: number;
+  /** L'heure locale « HH:MM » où elle a été cochée, quand une autre tâche doit suivre après un délai. */
+  clock?: string;
   /** Imprévu déclaré après coup, hors planning. */
   oneOff: boolean;
   /** Entrée créée automatiquement parce qu'une tâche globale a été faite. */

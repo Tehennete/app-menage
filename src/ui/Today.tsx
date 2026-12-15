@@ -6,7 +6,7 @@ import { type LogIndex, type PlanRow, absenceOn, dayPlan, lastEntry, sinceLabel,
 import { answerSwap, cancelSwap, checkTask, chronoOf, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
-import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar, HeadCat, WhoButtons, useLongPress } from './common';
+import { Avatar, Bar, Cats, type Modal, chronoMinutes, clockOf, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar, HeadCat, WhoButtons, useLongPress } from './common';
 import { Cat, Icon, TagIcon, furColor } from './sprites';
 import { useMe } from '../sync/manager';
 import { unreadNotes } from '../engine/together';
@@ -75,7 +75,10 @@ export function Rain() {
 export function Today({ state, today, idx, open }: Props) {
   const plan = useMemo(() => dayPlan(state, today, idx), [state, today, idx]);
   const chronos = state.chronos;
-  const now = useNow(chronos.length > 0);
+  // Une tâche « à la suite » attend son heure (étendre le linge 1 h 30 après la machine) : l'heure avance à l'écran
+  const waiting = plan.rows.some((r) => !r.done && r.at !== null && r.task.cycle.kind === 'after');
+  const now = useNow(chronos.length > 0 || waiting);
+  const clockNow = clockOf(now);
   const me = useMe();
   const people = peopleOf(state);
   const roomName = (id: string | null) => (id ? state.rooms.find((r) => r.id === id)?.name ?? 'Pièce supprimée' : 'Global');
@@ -135,6 +138,9 @@ export function Today({ state, today, idx, open }: Props) {
     if (row.done) return { text: row.done.coveredBy ? 'Fait avec le global' : 'Fait', color: 'var(--ok)' };
     if (row.late > 0) return { text: (row.urgent ? 'Urgent' : 'En retard') + ` (${row.late} j)`, color: 'var(--urgent)' };
     if (row.task.time) return { text: formatTime(row.task.time), color: 'var(--muted)' };
+    // À la suite d'une autre tâche : pas avant son heure, puis à faire
+    if (row.at) return row.at > clockNow ? { text: 'Dès ' + formatTime(row.at), color: 'var(--muted)' } : { text: 'À faire depuis ' + formatTime(row.at), color: 'var(--todo)' };
+    if (row.early) return { text: 'En avance', color: 'var(--muted)' };
     return { text: 'À faire', color: 'var(--todo)' };
   };
 
@@ -376,10 +382,14 @@ export function Today({ state, today, idx, open }: Props) {
                   {pending ? ' · échange proposé' : ''}
                   {row.done?.minutes && timed !== null ? ` · ${row.done.minutes} min au chrono` : ''}
                 </span>
-                {row.bonus ? <span className="row-bonus with-icon"><Icon name="paw" size={12} /> Ajoutée : du temps gagné aujourd'hui</span> : null}
+                {row.bonus ? (
+                  <span className="row-bonus with-icon">
+                    <Icon name="paw" size={12} /> {row.early ? `Prévue ${formatRelative(row.due, today) === formatShort(row.due) ? 'le ' + formatShort(row.due) : formatRelative(row.due, today)}, avancée grâce au temps gagné` : "Ajoutée : du temps gagné aujourd'hui"}
+                  </span>
+                ) : null}
                 {!row.done ? (
                   <span className="row-cycle">
-                    {taskCycleShort(row.task)} · {sinceLabel(lastEntry(idx, row.task.id, today, true)?.date ?? null, today)}
+                    {taskCycleShort(row.task, state.tasks)} · {sinceLabel(lastEntry(idx, row.task.id, today, true)?.date ?? null, today)}
                   </span>
                 ) : null}
               </button>

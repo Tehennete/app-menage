@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
-import { ageLabel, careLevel, careOf, cycleShort, dayPlan, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, nextDue, roomsState, stats, taskCycleShort, typicalWeekNeed, weekNeed, weight } from './engine';
+import { ageLabel, careLevel, careOf, chainDue, cycleLabel, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, nextDue, roomsState, stats, taskCycleShort, typicalWeekNeed, weekNeed, weight } from './engine';
 import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, checkTask, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPerson, setupState, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
@@ -616,5 +616,142 @@ describe('chrono : les points suivent le temps réel', () => {
     // La règle d'étalement coupée : tout est déjà là, rien à ajouter
     const all = dayPlan(checkTask({ ...base, rules: { maxPerDay: null, spread: false } }, 'cuisine', ['p1'], MON, 1, 5), MON);
     expect(all.rows.some((r) => r.bonus)).toBe(false);
+  });
+
+  it('plus rien en attente : une prochaine tâche est avancée (sauf heure fixe, jours fixes ou condition)', () => {
+    const tasks = [
+      task('cuisine', { minutes: 19, cycle: { kind: 'interval', every: 1 }, assign: fixed('p1') }),
+      task('aspi', { minutes: 9, cycle: { kind: 'interval', every: 7 }, assign: fixed('p1') }), // faite il y a 5 jours : prévue mercredi
+      task('vitres', { minutes: 9, cycle: { kind: 'interval', every: 60 }, assign: fixed('p1') }), // faite il y a 5 jours : bien trop tôt
+      task('poubelle', { minutes: 4, cycle: { kind: 'weekdays', days: [2] }, assign: fixed('p1') }), // le mercredi, pas avant
+      task('plantes', { minutes: 4, cycle: { kind: 'interval', every: 4 }, time: '18:00', assign: fixed('p1'), startOn: '2026-12-08' }), // heure fixe
+      task('lessive', { minutes: 4, cycle: { kind: 'interval', every: 4 }, after: 'cuisine', assign: fixed('p1'), startOn: '2026-12-08' }), // condition
+    ];
+    let s = stateWith(tasks);
+    s = checkTask(checkTask(s, 'aspi', ['p1'], '2026-12-02', 1), 'vitres', ['p1'], '2026-12-02', 1);
+    expect(dayPlan(s, MON).rows.map((r) => r.task.id)).toEqual(['cuisine']);
+    // La cuisine en 9 minutes : 10 points gagnés, l'aspirateur de mercredi est avancé
+    s = checkTask(s, 'cuisine', ['p1'], MON, 5, 9);
+    let plan = dayPlan(s, MON);
+    expect(plan.rows.map((r) => [r.task.id, !!r.bonus, !!r.early, r.due, r.late])).toEqual([['cuisine', false, false, MON, 0], ['aspi', true, true, '2026-12-09', -2]]);
+    expect([plan.done.p1, plan.planned.p1]).toEqual([10, 20]);
+    // Faite : elle reste dans la journée, et rien d'autre ne vient
+    s = checkTask(s, 'aspi', ['p1'], MON, 6);
+    plan = dayPlan(s, MON);
+    expect(plan.rows.map((r) => [r.task.id, !!r.done, !!r.early])).toEqual([['cuisine', true, false], ['aspi', true, true]]);
+    expect(plan.extras).toEqual([]);
+    expect([plan.done.p1, plan.planned.p1]).toEqual([20, 20]);
+    // Et mercredi, elle n'est plus à faire
+    expect(dayPlan(s, '2026-12-09').rows.some((r) => r.task.id === 'aspi')).toBe(false);
+  });
+
+  it('une tâche en retard qui attend passe avant une tâche à avancer', () => {
+    const tasks = [
+      task('cuisine', { minutes: 19, cycle: { kind: 'interval', every: 1 }, assign: fixed('p1') }),
+      task('aspi', { minutes: 9, cycle: { kind: 'interval', every: 7 }, assign: fixed('p1') }),
+      task('four', { minutes: 9, ...late, assign: fixed('p1') }),
+    ];
+    let s = checkTask(stateWith(tasks), 'aspi', ['p1'], '2026-12-02', 1);
+    s = checkTask(s, 'cuisine', ['p1'], MON, 5, 9);
+    expect(dayPlan(s, MON).rows.filter((r) => r.bonus).map((r) => [r.task.id, !!r.early])).toEqual([['four', false]]);
+    // Sans temps gagné, une tâche faite en avance reste « en plus », comme avant
+    const plain = checkTask(checkTask(stateWith(tasks), 'aspi', ['p1'], '2026-12-02', 1), 'aspi', ['p1'], MON, 7);
+    const plan = dayPlan(plain, MON);
+    expect(plan.rows.some((r) => r.task.id === 'aspi')).toBe(false);
+    expect(plan.extras.map((e) => e.taskId)).toEqual(['aspi']);
+  });
+});
+
+describe('tâches à la suite d’une autre', () => {
+  const TUE = '2026-12-08';
+  const WED = '2026-12-09';
+  const at = (day: string, h: number, m = 0) => new Date(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)), h, m).getTime();
+  const laundry = () => [
+    task('lancer', { name: 'Lancer la machine', cycle: { kind: 'interval', every: 3 } }),
+    task('etendre', { name: 'Étendre le linge', cycle: { kind: 'after', task: 'lancer', delay: 90 }, assign: { kind: 'same' } }),
+    task('ranger', { name: 'Ranger le linge', cycle: { kind: 'after', task: 'etendre', delay: 1440 } }),
+    task('lit', { cycle: { kind: 'interval', every: 1 } }),
+  ];
+  const ids = (s: AppState, day: string) => dayPlan(s, day).rows.map((r) => r.task.id);
+
+  it('dit les délais simplement', () => {
+    expect([0, 30, 60, 90, 150, 1440, 2880].map(delayText)).toEqual(['0 min', '30 min', '1 h', '1 h 30', '2 h 30', '1 jour', '2 jours']);
+    const t = laundry();
+    expect(taskCycleShort(t[1], t)).toBe('1 h 30 après « Lancer la machine »');
+    expect(taskCycleShort(t[2], t)).toBe('le lendemain de « Étendre le linge »');
+    expect(cycleShort({ kind: 'after', task: 'x', delay: 0 }, t)).toBe('juste après une autre tâche');
+    expect(cycleLabel(t[1].cycle, t)).toBe('1 h 30 après « Lancer la machine », à chaque fois');
+    expect(followsTask(t, t[2], 'lancer')).toBe(true);
+    expect(followsTask(t, t[0], 'ranger')).toBe(false);
+  });
+
+  it('la machine lancée, étendre arrive 1 h 30 après, puis ranger le lendemain', () => {
+    let s = stateWith(laundry());
+    expect(ids(s, MON).sort()).toEqual(['lancer', 'lit']);
+    const who = dayPlan(s, MON).rows.map((r) => [r.task.id, r.assigned]);
+    // Jennifer lance la machine à 14 h : étendre apparaît pour elle, à 15 h 30
+    s = checkTask(s, 'lancer', ['p2'], MON, at(MON, 14));
+    expect(s.log[0].clock).toBe('14:00');
+    let plan = dayPlan(s, MON);
+    expect(plan.rows.find((r) => r.task.id === 'etendre')).toMatchObject({ at: '15:30', assigned: 'p2', done: null, late: 0 });
+    expect(plan.rows.some((r) => r.task.id === 'ranger')).toBe(false);
+    // Les autres tâches n'ont pas changé de mains
+    expect(plan.rows.filter((r) => r.task.id !== 'etendre').map((r) => [r.task.id, r.assigned])).toEqual(who);
+    // Étendu à 15 h 40 : c'est coché, et ranger est pour demain (sans heure)
+    s = checkTask(s, 'etendre', ['p2'], MON, at(MON, 15, 40));
+    plan = dayPlan(s, MON);
+    expect(plan.rows.find((r) => r.task.id === 'etendre')!.done).not.toBeNull();
+    expect(plan.rows.some((r) => r.task.id === 'ranger')).toBe(false);
+    expect(dayPlan(s, TUE).rows.find((r) => r.task.id === 'ranger')).toMatchObject({ at: null, late: 0, due: TUE });
+    expect(ids(s, TUE)).not.toContain('etendre');
+    // La semaine compte le rangement de demain
+    expect(weekNeed(s, MON).perDay[1]).toBeGreaterThanOrEqual(weight(10, 3));
+    expect(weekNeed(stateWith(laundry()), MON).perDay[1]).toBeLessThan(weekNeed(s, MON).perDay[1]);
+    // Pas rangé mardi : en retard mercredi ; rangé : la suite est finie jusqu'à la prochaine machine
+    expect(dayPlan(s, WED).rows.find((r) => r.task.id === 'ranger')).toMatchObject({ late: 1 });
+    s = checkTask(s, 'ranger', ['p1'], WED, at(WED, 9));
+    expect(ids(s, '2026-12-10')).not.toContain('ranger');
+    expect(chainDue(s.tasks[2], indexLog(s.log), '2026-12-12')).toBeNull();
+  });
+
+  it('une machine tard le soir : étendre passe au lendemain ; deux machines dans la journée : deux fois', () => {
+    let s = checkTask(stateWith(laundry()), 'lancer', ['p1'], MON, at(MON, 23, 30));
+    expect(ids(s, MON)).not.toContain('etendre');
+    expect(dayPlan(s, TUE).rows.find((r) => r.task.id === 'etendre')).toMatchObject({ at: '01:00', assigned: 'p1', due: TUE });
+    // Deux machines le même jour
+    s = checkTask(stateWith(laundry()), 'lancer', ['p1'], MON, at(MON, 9));
+    s = checkTask(s, 'etendre', ['p1'], MON, at(MON, 10, 45));
+    expect(dayPlan(s, MON).rows.find((r) => r.task.id === 'etendre')!.done).not.toBeNull();
+    s = checkTask(s, 'lancer', ['p1'], MON, at(MON, 14));
+    expect(dayPlan(s, MON).rows.find((r) => r.task.id === 'etendre')).toMatchObject({ at: '15:30', done: null });
+    // Décocher la machine : plus rien à étendre
+    const undone = removeEntry(s, s.log[2].id);
+    expect(dayPlan(undone, MON).rows.find((r) => r.task.id === 'etendre')!.done).not.toBeNull();
+  });
+
+  it('juste après, pièces, besoin de la semaine, suppression', () => {
+    const tasks = laundry();
+    tasks[1] = { ...tasks[1], cycle: { kind: 'after', task: 'lancer', delay: 0 }, assign: { kind: 'auto' } };
+    let s = stateWith(tasks);
+    // Dans les pièces : en attente (sans jauge) tant que la machine n'est pas lancée, « à faire » ensuite
+    let rooms = roomsState(s, MON);
+    expect(rooms.rooms[0].onDemand.map((t) => t.id)).toEqual(['etendre', 'ranger']);
+    s = checkTask(s, 'lancer', ['p1'], MON, at(MON, 14));
+    expect(dayPlan(s, MON).rows.find((r) => r.task.id === 'etendre')).toMatchObject({ at: '14:00' });
+    rooms = roomsState(s, MON);
+    expect(rooms.rooms[0].tasks.find((g) => g.task.id === 'etendre')).toMatchObject({ level: 'todo', due: MON });
+    // Une semaine type compte la suite aussi souvent que la machine
+    const w = weight(10, 3);
+    expect(typicalWeekNeed(s)).toBe(Math.round(w * 7 + 3 * w * (7 / 3)));
+    // Une tâche créée après coup ne réclame pas les machines d'avant
+    const later = { ...s, tasks: s.tasks.map((t) => (t.id === 'etendre' ? { ...t, startOn: TUE } : t)) };
+    expect(ids(later, TUE)).not.toContain('etendre');
+    // Cochée après coup pour la veille : pas d'heure connue, la suite est due ce jour-là
+    const back = checkTask(stateWith(laundry()), 'lancer', ['p1'], MON, at(TUE, 10));
+    expect(back.log[0].clock).toBeUndefined();
+    expect(dayPlan(back, TUE).rows.find((r) => r.task.id === 'etendre')).toMatchObject({ at: null, late: 1, due: MON });
+    // Supprimer la machine : la suite passe « à la demande »
+    const gone = deleteTask(s, 'lancer');
+    expect(gone.tasks.find((t) => t.id === 'etendre')!.cycle).toEqual({ kind: 'ondemand' });
   });
 });

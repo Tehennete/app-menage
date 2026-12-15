@@ -1,5 +1,5 @@
 import type { Chrono, Animal, Accessory, AppState, Assign, Caps, Coat, Cycle, Home, HomeKind, ISODate, LogEntry, PersonId, Room, SoundId, Species, Task } from './types';
-import { addDays, monday } from './dates';
+import { addDays, monday, toISO } from './dates';
 import { taskWeight, weight } from './engine';
 
 export const uid = (): string => {
@@ -42,6 +42,12 @@ export function checkTask(
   const est = taskWeight(task);
   const timed = minutes !== null && minutes > 0;
   const points = timed ? weight(minutes, task.hardness) : est;
+  // Une autre tâche doit suivre après un délai : on garde l'heure (locale) où celle-ci a été faite
+  const d = new Date(now);
+  const clock = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  // (pas pour une tâche cochée après coup pour un autre jour : on ne sait pas à quelle heure c'était)
+  const live = toISO(d) === today;
+  const triggers = (id: string) => live && state.tasks.some((t) => t.cycle.kind === 'after' && t.cycle.task === id);
   const entry: LogEntry = {
     id: uid(),
     taskId,
@@ -55,13 +61,15 @@ export function checkTask(
     oneOff: false,
     coveredBy: null,
     ...(timed ? { est } : {}),
+    ...(triggers(taskId) ? { clock } : {}),
   };
   const added: LogEntry[] = [entry];
   for (const sid of task.covers) {
     const s = state.tasks.find((t) => t.id === sid);
     if (!s || sid === taskId) continue;
     if (state.log.some((e) => e.taskId === sid && e.date === today)) continue;
-    added.push({ ...entry, id: uid(), taskId: sid, name: s.name, roomId: s.roomId, points: 0, minutes: null, coveredBy: entry.id });
+    const { est: _est, clock: _clock, ...rest } = entry;
+    added.push({ ...rest, id: uid(), taskId: sid, name: s.name, roomId: s.roomId, points: 0, minutes: null, coveredBy: entry.id, ...(triggers(sid) ? { clock } : {}) });
   }
   let tasks = state.tasks;
   if (minutes !== null && minutes > 0) {
@@ -158,7 +166,9 @@ export function deleteTask(state: AppState, id: string): AppState {
     ...state,
     tasks: state.tasks
       .filter((t) => t.id !== id)
-      .map((t) => (t.covers.includes(id) || t.after === id ? { ...t, covers: t.covers.filter((c) => c !== id), after: t.after === id ? null : t.after } : t)),
+      .map((t) => (t.covers.includes(id) || t.after === id ? { ...t, covers: t.covers.filter((c) => c !== id), after: t.after === id ? null : t.after } : t))
+      // Une tâche qui suivait la tâche supprimée passe « à la demande »
+      .map((t): Task => (t.cycle.kind === 'after' && t.cycle.task === id ? { ...t, cycle: { kind: 'ondemand' }, assign: t.assign.kind === 'same' ? { kind: 'auto' } : t.assign } : t)),
     chronos: state.chronos.filter((c) => c.taskId !== id),
   };
 }

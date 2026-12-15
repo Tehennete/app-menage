@@ -87,12 +87,30 @@ export const monthsLabel = (months: number[]): string => {
 
 const seasonSuffix = (t: Task): string => (t.months?.length && t.months.length < 12 ? ` (${monthsLabel(t.months)})` : '');
 
-export const taskCycleShort = (t: Task): string => cycleShort(t.cycle) + seasonSuffix(t);
+/** Un délai en minutes, dit simplement : « 30 min », « 1 h 30 », « 2 jours ». */
+export const delayText = (minutes: number): string => {
+  const m = Math.max(0, Math.round(minutes));
+  if (m % 1440 === 0 && m > 0) return m === 1440 ? '1 jour' : `${m / 1440} jours`;
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h${m % 60 ? ' ' + String(m % 60).padStart(2, '0') : ''}`;
+};
 
-export const cycleShort = (c: Cycle): string => {
+/** « 1 h 30 après « Lancer la machine » », « le lendemain de … », « juste après … ». */
+const afterWords = (c: Extract<Cycle, { kind: 'after' }>, tasks?: Task[]): string => {
+  const name = tasks?.find((t) => t.id === c.task)?.name;
+  const of = name ? `« ${name} »` : 'une autre tâche';
+  if (c.delay <= 0) return `juste après ${of}`;
+  if (c.delay === 1440) return `le lendemain de ${of}`;
+  return `${delayText(c.delay)} après ${of}`;
+};
+
+export const taskCycleShort = (t: Task, tasks?: Task[]): string => cycleShort(t.cycle, tasks) + seasonSuffix(t);
+
+export const cycleShort = (c: Cycle, tasks?: Task[]): string => {
   if (c.kind === 'interval') return everyShort(c.every);
   if (c.kind === 'weekdays') return c.days.length === 7 ? 'chaque jour' : [...c.days].sort((a, b) => a - b).map((d) => SHORT_DAYS[d]).join(', ');
   if (c.kind === 'once') return 'une fois';
+  if (c.kind === 'after') return afterWords(c, tasks);
   return 'à la demande';
 };
 
@@ -103,7 +121,11 @@ export const sinceLabel = (last: ISODate | null, today: ISODate): string => {
   return n <= 0 ? "faite aujourd'hui" : n === 1 ? 'faite hier' : `faite il y a ${n} j`;
 };
 
-export const cycleLabel = (c: Cycle): string => {
+export const cycleLabel = (c: Cycle, tasks?: Task[]): string => {
+  if (c.kind === 'after') {
+    const w = afterWords(c, tasks);
+    return w.charAt(0).toUpperCase() + w.slice(1) + ', à chaque fois';
+  }
   if (c.kind === 'weekdays') {
     if (c.days.length === 0) return 'Aucun jour choisi';
     if (c.days.length === 7) return 'Tous les jours';
@@ -170,7 +192,8 @@ export const isPaused = (task: Task, today: ISODate): boolean =>
 
 export const nextDue = (task: Task, last: ISODate | null): ISODate | null => {
   const c = task.cycle;
-  if (c.kind === 'ondemand') return null;
+  // À la demande, ou à la suite d'une autre tâche (voir chainDue) : pas d'échéance propre
+  if (c.kind === 'ondemand' || c.kind === 'after') return null;
   if (c.kind === 'once') return last ? null : c.date;
   if (c.kind === 'interval') return intoSeason(task, last ? addDays(last, Math.max(1, c.every)) : task.startOn);
   if (!c.days.length) return null;
@@ -181,6 +204,49 @@ export const nextDue = (task: Task, last: ISODate | null): ISODate | null => {
   }
   return null;
 };
+
+/* ---------- Tâches à la suite d'une autre ---------- */
+
+const laterThan = (a: LogEntry, b: LogEntry) => a.date > b.date || (a.date === b.date && a.at > b.at);
+
+export interface ChainDue {
+  due: ISODate;
+  /** L'heure « HH:MM » à partir de laquelle la faire, si le délai se compte en minutes ou en heures. */
+  time: string | null;
+  /** La fois où la tâche d'avant a été faite. */
+  trigger: LogEntry;
+}
+
+/**
+ * Une tâche « à la suite » est à faire quand la tâche d'avant a été faite depuis sa propre dernière fois :
+ * `delay` minutes après (à l'heure près si on la connaît), ou des jours entiers après.
+ */
+export function chainDue(task: Task, idx: LogIndex, upTo: ISODate): ChainDue | null {
+  const c = task.cycle;
+  if (c.kind !== 'after') return null;
+  const mine = (idx.get(task.id) ?? []).filter((e) => e.date <= upTo);
+  const last = mine.length ? mine[mine.length - 1] : null;
+  const trigger = (idx.get(c.task) ?? []).find((e) => e.date <= upTo && e.date >= task.startOn && (!last || laterThan(e, last)));
+  if (!trigger) return null;
+  const delay = Math.max(0, Math.round(c.delay));
+  if (delay % 1440 === 0 && delay > 0) return { due: addDays(trigger.date, delay / 1440), time: null, trigger };
+  if (!trigger.clock) return { due: addDays(trigger.date, Math.floor(delay / 1440)), time: null, trigger };
+  const [h, m] = trigger.clock.split(':').map(Number);
+  const total = h * 60 + (m || 0) + delay;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return { due: addDays(trigger.date, Math.floor(total / 1440)), time: `${pad(Math.floor((total % 1440) / 60))}:${pad(total % 60)}`, trigger };
+}
+
+/** La tâche est-elle (directement ou non) à la suite de `of` ? Sert à éviter les boucles. */
+export function followsTask(tasks: Task[], task: Task, of: string): boolean {
+  let cur: Task | undefined = task;
+  for (let guard = 0; cur && cur.cycle.kind === 'after' && guard < 20; guard++) {
+    if (cur.cycle.task === of) return true;
+    const next: string = cur.cycle.task;
+    cur = tasks.find((t) => t.id === next);
+  }
+  return false;
+}
 
 /* ---------- Jauges ---------- */
 
@@ -254,6 +320,19 @@ export function roomsState(state: AppState, today: ISODate, idx: LogIndex = inde
       room.onDemand.push(task);
       continue;
     }
+    if (task.cycle.kind === 'after') {
+      // À la suite d'une autre : à faire (ou en retard) une fois déclenchée, sinon elle attend, sans jauge
+      const c = chainDue(task, idx, today);
+      if (!c || c.due > today || isPaused(task, today)) {
+        room.onDemand.push(task);
+        continue;
+      }
+      const late = diffDays(today, c.due);
+      const tg: TaskGauge = { pct: Math.max(0, Math.round(50 - 25 * (late / 2))), level: late < 2 ? 'todo' : 'urgent', due: c.due, task, weight: taskWeight(task) };
+      room.tasks.push(tg);
+      all.push(tg);
+      continue;
+    }
     const last = lastEntry(idx, task.id, today);
     const g = gauge(task, last ? last.date : null, today);
     if (!g) continue;
@@ -312,8 +391,12 @@ export interface PlanRow {
   urgent: boolean;
   assigned: PersonId;
   done: LogEntry | null;
+  /** L'heure prévue aujourd'hui : l'heure fixe de la tâche, ou celle calculée pour une tâche « à la suite ». */
+  at: string | null;
   /** Ajoutée en cours de journée : une tâche chronométrée faite plus vite que prévu a libéré de la place. */
   bonus?: boolean;
+  /** Ajoutée en avance : elle n'était prévue que dans les jours suivants (`due`). */
+  early?: boolean;
 }
 
 export interface DayPlan {
@@ -340,8 +423,21 @@ export interface DayPlan {
  */
 export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLog(state.log)): DayPlan {
   // 1. Tâches dues en début de journée
-  const due = new Map<string, { task: Task; due: ISODate; late: number; urgent: boolean }>();
+  const due = new Map<string, { task: Task; due: ISODate; late: number; urgent: boolean; at?: string | null; chain?: ChainDue | null }>();
   for (const task of state.tasks) {
+    if (task.cycle.kind === 'after') {
+      // À la suite d'une autre tâche : due dès que celle-ci est faite (même aujourd'hui), après son délai
+      if (isPaused(task, today)) continue;
+      const c = chainDue(task, idx, today);
+      if (c && c.due <= today) {
+        const late = diffDays(today, c.due);
+        due.set(task.id, { task, due: c.due, late, urgent: late >= 2, at: late === 0 ? c.time : null, chain: c });
+      } else if (entriesOn(idx, task.id, today).length) {
+        // Déjà faite aujourd'hui : elle reste affichée, cochée
+        due.set(task.id, { task, due: today, late: 0, urgent: false, at: null, chain: null });
+      }
+      continue;
+    }
     const last = lastEntry(idx, task.id, today, true);
     const lastDate = last ? last.date : null;
     const d = nextDue(task, lastDate);
@@ -410,15 +506,19 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
   // Le poids d'une tâche en début de journée : un chrono change son estimation au moment de cocher,
   // mais ni l'ordre ni la répartition ne doivent bouger pour autant
   const w0 = (t: Task): number => entriesOn(idx, t.id, today).find((e) => !e.coveredBy)?.est ?? taskWeight(t);
-  const rank = (t: Task) => (t.assign.kind === 'fixed' ? 0 : t.assign.kind === 'alternate' ? 1 : 2);
-  // Ne s'étalent jamais : les tâches à heure fixe et celles de tous les jours
-  const steady = (t: Task) => !!t.time || (cycleLength(t.cycle) ?? 99) <= 1;
+  const rank = (t: Task) => (t.assign.kind === 'fixed' || t.assign.kind === 'same' ? 0 : t.assign.kind === 'alternate' ? 1 : 2);
+  // À une heure précise : heure fixe, ou à la suite d'une autre tâche (hors maximum de tâches par jour)
+  const timed = (t: Task) => !!t.time || t.cycle.kind === 'after';
+  // Ne s'étalent jamais : les tâches à une heure précise et celles de tous les jours
+  const steady = (t: Task) => timed(t) || (cycleLength(t.cycle) ?? 99) <= 1;
   const spread = state.rules?.spread !== false;
   // L'ordre ne dépend que de l'état en début de journée, pour que la répartition ne bouge pas quand on coche.
   // Passent d'abord, et gardent leur place si la journée déborde : les tâches qui reviennent souvent,
   // puis les plus en retard. Le grand ménage rare attend un jour moins chargé.
   const order = [...due.values()].sort(
     (a, b) =>
+      // Une suite déclenchée en cours de journée passe en dernier : elle ne déplace pas les autres tâches
+      Number(a.task.cycle.kind === 'after') - Number(b.task.cycle.kind === 'after') ||
       Number(steady(b.task)) - Number(steady(a.task)) ||
       (spread ? (cycleLength(a.task.cycle) ?? 99) - (cycleLength(b.task.cycle) ?? 99) : 0) ||
       rank(a.task) - rank(b.task) || b.late - a.late || w0(b.task) - w0(a.task) || (a.task.id < b.task.id ? -1 : 1),
@@ -436,12 +536,17 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
   const counted = new Set<string>();
   /** Les tâches en retard faites alors que la journée était pleine. */
   const anyway: PlanRow[] = [];
-  for (const { task, due: d, late, urgent } of order) {
+  for (const { task, due: d, late, urgent, at: chainAt, chain } of order) {
     const w = w0(task);
+    const at = task.time ?? chainAt ?? null;
     const pool = candidates(task);
     let assigned: PersonId;
+    const before = chain?.trigger.by.find((p) => pool.includes(p));
     if (task.assign.kind === 'fixed' && pool.includes(task.assign.person)) {
       assigned = task.assign.person;
+    } else if (task.assign.kind === 'same' && before) {
+      // La suite revient à qui a fait la tâche d'avant
+      assigned = before;
     } else if (task.assign.kind === 'alternate') {
       // Chacun son tour, dans l'ordre des personnes, après celui qui l'a faite la dernière fois
       const prev = lastEntry(idx, task.id, today, true);
@@ -455,9 +560,10 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     const swap = swapFor(state, task.id, today);
     if (swap && swap.status === 'accepted' && !away[swap.to]) assigned = swap.to;
     const todays = entriesOn(idx, task.id, today);
-    const done = todays.find((e) => !e.coveredBy) ?? todays[0] ?? null;
+    // Une suite de nouveau déclenchée (deux machines dans la journée) est de nouveau à faire
+    const done = chain ? null : todays.find((e) => !e.coveredBy) ?? todays[0] ?? null;
     // Maximum de tâches par jour : on passe à quelqu'un qui a de la place, sinon on reporte
-    if (max !== null && !task.time && !done && (count[assigned] ?? 0) >= max) {
+    if (max !== null && !timed(task) && !done && (count[assigned] ?? 0) >= max) {
       const free = pool.filter((p) => p !== assigned && count[p] < max);
       if (task.assign.kind !== 'fixed' && free.length) assigned = pickAuto(w, free);
       else {
@@ -472,7 +578,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
       if (task.assign.kind !== 'fixed' && !(swap && swap.status === 'accepted') && free.length) assigned = pickAuto(w, free);
       else if (done) {
         // Faite quand même : elle s'affiche, sans prendre la place des suivantes
-        const row: PlanRow = { task, points: done.coveredBy ? w : done.points, planned: w, due: d, late, urgent, assigned: done.by[0] ?? assigned, done };
+        const row: PlanRow = { task, points: done.coveredBy ? w : done.points, planned: w, due: d, late, urgent, assigned: done.by[0] ?? assigned, done, at };
         rows.push(row);
         anyway.push(row);
         continue;
@@ -485,10 +591,10 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
       planned[assigned] = 0;
       count[assigned] = 0;
     }
-    if (!task.time) count[assigned]++;
+    if (!timed(task)) count[assigned]++;
     planned[assigned] += w;
     counted.add(task.id);
-    rows.push({ task, points: w, planned: w, due: d, late, urgent, assigned, done });
+    rows.push({ task, points: w, planned: w, due: d, late, urgent, assigned, done, at });
   }
 
   // 4 bis. Du temps gagné : une tâche chronométrée faite plus vite que prévu libère de la place dans la
@@ -498,10 +604,25 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
   const used: Record<PersonId, number> = { ...planned };
   const gainOf = (e: LogEntry) => (e.est === undefined ? 0 : Math.max(0, e.est - e.points));
   const roomOf = (p: PersonId) => capToday(p) - (used[p] ?? 0);
-  // Ce qui a été fait aujourd'hui en plus du plan (imprévus, tâches faites en avance) prend aussi de la place
-  const anywayIds = new Set(anyway.map((r) => r.task.id));
+  // Les prochaines tâches qu'on peut avancer : un cycle « tous les N jours », sans heure fixe ni condition,
+  // prévues dans la semaine et déjà à plus de la moitié de leur cycle (on ne refait pas ce qui vient d'être fait)
+  const upcoming: { task: Task; due: ISODate }[] = [];
+  for (const task of state.tasks) {
+    if (task.cycle.kind !== 'interval' || task.cycle.every < 2 || task.time || task.after || due.has(task.id) || isPaused(task, today)) continue;
+    const last = lastEntry(idx, task.id, today, true);
+    const d = nextDue(task, last ? last.date : null);
+    if (!d || d <= today) continue;
+    const ahead = diffDays(d, today);
+    if (ahead > 7 || ahead > task.cycle.every / 2) continue;
+    upcoming.push({ task, due: d });
+  }
+  upcoming.sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.task.id < b.task.id ? -1 : 1));
+  const firstToday = (t: Task) => entriesOn(idx, t.id, today).find((e) => !e.coveredBy) ?? null;
+  const earlyDone = upcoming.filter((u) => firstToday(u.task));
+  // Ce qui a été fait aujourd'hui en plus du plan (imprévus, autres tâches faites en avance) prend aussi de la place
+  const later = new Set([...anyway.map((r) => r.task.id), ...earlyDone.map((u) => u.task.id)]);
   for (const e of state.log) {
-    if (e.date !== today || e.coveredBy || (e.taskId && (counted.has(e.taskId) || anywayIds.has(e.taskId)))) continue;
+    if (e.date !== today || e.coveredBy || (e.taskId && (counted.has(e.taskId) || later.has(e.taskId)))) continue;
     for (const p of e.by) if (p in used) used[p] += share(e, p);
   }
   for (const r of rows) {
@@ -529,6 +650,21 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
       for (const q of e.by) if (q in used) used[q] += share(e, q);
     }
   }
+  // Pareil pour une prochaine tâche déjà faite en avance aujourd'hui
+  for (const u of [...earlyDone].sort((a, b) => firstToday(a.task)!.at - firstToday(b.task)!.at)) {
+    const e = firstToday(u.task)!;
+    const p = e.by[0];
+    const w = e.est ?? taskWeight(u.task);
+    if (p in planned && fits(p, w)) {
+      counted.add(u.task.id);
+      planned[p] += e.points;
+      used[p] += e.points;
+      gained[p] += gainOf(e);
+      rows.push({ task: u.task, points: e.points, planned: w, due: u.due, late: diffDays(today, u.due), urgent: false, assigned: p, done: e, at: null, bonus: true, early: true });
+    } else {
+      for (const q of e.by) if (q in used) used[q] += share(e, q);
+    }
+  }
   if (spread && Object.values(gained).some((g) => g > 0)) {
     for (const task of [...spreadOut]) {
       const w = taskWeight(task);
@@ -543,7 +679,22 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
       used[assigned] += w;
       planned[assigned] += w;
       if (!task.time) count[assigned]++;
-      rows.push({ task, points: w, planned: w, due: info.due, late: info.late, urgent: info.urgent, assigned, done: null, bonus: true });
+      rows.push({ task, points: w, planned: w, due: info.due, late: info.late, urgent: info.urgent, assigned, done: null, at: task.time ?? null, bonus: true });
+    }
+  }
+  // 4 ter. Encore de la place gagnée, et rien en attente qui y tienne : une prochaine tâche est avancée
+  if (Object.values(gained).some((g) => g > 0)) {
+    for (const u of upcoming) {
+      if (firstToday(u.task)) continue;
+      const w = taskWeight(u.task);
+      const pool = candidates(u.task).filter((p) => u.task.assign.kind !== 'fixed' || p === u.task.assign.person);
+      const free = pool.filter((p) => fits(p, w) && (max === null || count[p] < max)).sort((a, b) => roomOf(b) - roomOf(a) || ids.indexOf(a) - ids.indexOf(b));
+      if (!free.length) continue;
+      const assigned = free[0];
+      used[assigned] += w;
+      planned[assigned] += w;
+      count[assigned]++;
+      rows.push({ task: u.task, points: w, planned: w, due: u.due, late: diffDays(today, u.due), urgent: false, assigned, done: null, at: null, bonus: true, early: true });
     }
   }
   // Une tâche faite compte pour ses points réels (chrono) : le total prévu suit, et « tout fait » fait 100 %
@@ -555,9 +706,9 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
 
   // 5. Ordre d'affichage : heures fixes d'abord, puis les plus en retard, puis les plus lourdes
   rows.sort((a, b) => {
-    if (a.task.time || b.task.time) {
-      if (a.task.time && b.task.time) return a.task.time < b.task.time ? -1 : a.task.time > b.task.time ? 1 : 0;
-      return a.task.time ? -1 : 1;
+    if (a.at || b.at) {
+      if (a.at && b.at) return a.at < b.at ? -1 : a.at > b.at ? 1 : 0;
+      return a.at ? -1 : 1;
     }
     return b.late - a.late || b.planned - a.planned;
   });
@@ -591,6 +742,13 @@ export function weekNeed(state: AppState, today: ISODate, idx: LogIndex = indexL
   }
   const byDay = new Map<ISODate, Task[]>();
   for (const task of state.tasks) {
+    if (task.cycle.kind === 'after') {
+      // Une suite déjà déclenchée (linge à étendre, à ranger demain) compte une fois, le jour où elle est due
+      const c = chainDue(task, idx, today);
+      const day = c ? (c.due < today ? today : c.due) : null;
+      if (day && day <= we) byDay.set(day, [...(byDay.get(day) ?? []), task]);
+      continue;
+    }
     const last = lastEntry(idx, task.id, today);
     let d = nextDue(task, last ? last.date : null);
     if (d && d < today) d = today;
@@ -617,12 +775,17 @@ export function weekNeed(state: AppState, today: ISODate, idx: LogIndex = indexL
  * selon sa fréquence, moins les fois où une tâche globale fait sauter une tâche spécifique.
  */
 export function typicalWeekNeed(state: AppState): number {
-  const perWeek = (t: Task): number => {
+  const byId = new Map(state.tasks.map((t) => [t.id, t]));
+  const perWeek = (t: Task, depth = 0): number => {
     if (t.cycle.kind === 'weekdays') return t.cycle.days.length;
     if (t.cycle.kind === 'interval') return 7 / Math.max(1, t.cycle.every);
+    // À la suite d'une autre : aussi souvent qu'elle
+    if (t.cycle.kind === 'after' && depth < 10) {
+      const before = byId.get(t.cycle.task);
+      return before ? perWeek(before, depth + 1) : 0;
+    }
     return 0;
   };
-  const byId = new Map(state.tasks.map((t) => [t.id, t]));
   let total = 0;
   for (const t of state.tasks) total += taskWeight(t) * perWeek(t);
   for (const g of state.tasks) {

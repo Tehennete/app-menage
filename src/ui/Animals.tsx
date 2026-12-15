@@ -169,7 +169,7 @@ function AnimalView({ state, today, idx, animal, open, edit, close }: {
                 <span className="col tight grow">
                   <span>{r.task.name}{r.task.time ? <span className="sub"> · {formatTime(r.task.time)}</span> : null}</span>
                   <span className="sub">{lastCareText(state, r.last, today)}</span>
-                  <span className="sub">{taskCycleShort(r.task)}</span>
+                  <span className="sub">{taskCycleShort(r.task, state.tasks)}</span>
                 </span>
                 <span className="px care-state" style={{ color }}>
                   {r.paused ? 'En pause' : doneToday ? 'Fait' : r.level === 'urgent' ? 'En retard' : r.level === 'todo' ? 'À faire' : r.due ? 'Le ' + formatShort(r.due) : ''}

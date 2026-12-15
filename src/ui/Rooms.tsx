@@ -175,7 +175,7 @@ function RoomPage({ state, today, idx, open, rs, room, back }: {
           <button type="button" key={g.task.id} className="gaugerow" onClick={() => open({ kind: 'task', id: g.task.id })}>
             <span className="gauge-name">
               {g.task.name}
-              <span className="gauge-sub">{taskCycleShort(g.task)} · {sinceLabel(lastEntry(idx, g.task.id, today)?.date ?? null, today)}</span>
+              <span className="gauge-sub">{taskCycleShort(g.task, state.tasks)} · {sinceLabel(lastEntry(idx, g.task.id, today)?.date ?? null, today)}</span>
             </span>
             <Bar pct={g.pct} color={LEVEL_COLOR[g.level]} height={8} />
             <span className="gauge-label" style={{ color: isPaused(g.task, today) ? 'var(--muted)' : LEVEL_COLOR[g.level] }}>{isPaused(g.task, today) ? 'En pause' : LEVEL_LABEL[g.level]}</span>
@@ -184,7 +184,7 @@ function RoomPage({ state, today, idx, open, rs, room, back }: {
         {room.onDemand.map((t) => (
           <button type="button" key={t.id} className="gaugerow" onClick={() => open({ kind: 'task', id: t.id })}>
             <span className="gauge-name">{t.name}</span>
-            <span className="sub span2">{cycleLabel(t.cycle)}</span>
+            <span className="sub span2">{cycleLabel(t.cycle, state.tasks)}</span>
           </button>
         ))}
         <button type="button" className="btn" onClick={() => open({ kind: 'edit', id: null, roomId: room.id })}>+ Nouvelle tâche</button>

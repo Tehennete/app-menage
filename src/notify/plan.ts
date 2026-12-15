@@ -3,7 +3,7 @@
  * Code pur, partagé entre l'app (réglages) et la fonction serveur qui envoie les notifications.
  */
 import type { AppState, ISODate, PersonId } from '../engine/types';
-import { type PlanRow, dayPlan } from '../engine/engine';
+import { type PlanRow, cycleShort, dayPlan } from '../engine/engine';
 import { reminderLabel, reminders } from '../engine/health';
 import { unreadNotes } from '../engine/together';
 import { addDays } from '../engine/dates';
@@ -82,6 +82,10 @@ export function notesFor(state: AppState, person: PersonId, prefs: NotifyPrefs, 
     for (const r of open) {
       if (r.task.time && inWindow(clock, r.task.time, FIXED_WINDOW)) {
         add({ tag: 'heure:' + r.task.id, title: `${r.task.name} · ${hourText(r.task.time)}`, body: r.late > 0 ? 'En retard, à faire dès que possible.' : "C'est l'heure !" });
+      } else if (r.task.cycle.kind === 'after' && r.at && inWindow(clock, r.at, FIXED_WINDOW)) {
+        // À la suite d'une autre tâche (étendre le linge 1 h 30 après la machine) : un rappel par déclenchement
+        const why = cycleShort(r.task.cycle, state.tasks);
+        add({ tag: `suite:${r.task.id}:${r.at}`, title: `${r.task.name} · ${hourText(r.at)}`, body: `C'est le moment : ${why}.` });
       }
     }
   }

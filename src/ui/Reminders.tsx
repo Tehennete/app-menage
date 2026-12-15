@@ -75,7 +75,7 @@ export function RemindersPanel() {
           </label>
           <label className="checkline">
             <input type="checkbox" checked={prefs.fixed} onChange={(e) => change({ fixed: e.target.checked })} />
-            <span className="grow">À l'heure des tâches à heure fixe qui me reviennent (repas des animaux...)</span>
+            <span className="grow">À l'heure des tâches à heure fixe ou à la suite d'une autre qui me reviennent (repas des animaux, étendre le linge...)</span>
           </label>
           <label className="checkline">
             <input type="checkbox" checked={prefs.evening} onChange={(e) => change({ evening: e.target.checked })} />

@@ -324,6 +324,12 @@ export const chronoMinutes = (startedAt: number, now: number): number => Math.ma
 /** "08:00" devient "8h00". */
 export const formatTime = (t: string): string => t.replace(/^0/, '').replace(':', 'h');
 
+/** L'heure locale « HH:MM » d'un instant. */
+export const clockOf = (at: number): string => {
+  const d = new Date(at);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
 const ADD = '__ajouter__';
 
 /**

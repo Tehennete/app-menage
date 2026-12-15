@@ -82,4 +82,22 @@ describe('rappels de santé des animaux', () => {
     expect(tags('08:35', '2026-12-08')).toEqual([]);
     expect(notesFor(setRule(s, { mode: 'egal' }), 'p1', prefs, MON, '08:35', new Set())).toEqual([]);
   });
+  it('une tâche à la suite d’une autre sonne à son heure, une fois par déclenchement', () => {
+    const base = seedState(MON);
+    const first = base.tasks.find((t) => !t.time && t.cycle.kind === 'interval')!;
+    const follow = { ...first, id: 'suite', name: 'Étendre le linge', time: null, after: null, covers: [], cycle: { kind: 'after' as const, task: first.id, delay: 90 }, assign: { kind: 'same' as const }, startOn: MON };
+    const t = (h: number, m = 0) => new Date(2026, 11, 7, h, m).getTime();
+    let s = checkTask({ ...base, tasks: [...base.tasks, follow] }, first.id, ['p2'], MON, t(14));
+    const prefs = { ...DEFAULT_PREFS, morning: false };
+    const notes = (who: 'p1' | 'p2', clock: string, sent: string[] = []) => notesFor(s, who, prefs, MON, clock, new Set(sent));
+    expect(notes('p2', '15:20')).toEqual([]);
+    expect(notes('p2', '15:30')).toEqual([{ tag: 'suite:suite:15:30', title: 'Étendre le linge · 15h30', body: `C'est le moment : 1 h 30 après « ${first.name} ».` }]);
+    expect(notes('p1', '15:30')).toEqual([]);
+    expect(notes('p2', '15:35', ['suite:suite:15:30'])).toEqual([]);
+    // Faite : plus de rappel ; une deuxième machine : un nouveau rappel
+    s = checkTask(s, 'suite', ['p2'], MON, t(15, 40));
+    expect(notes('p2', '15:45')).toEqual([]);
+    s = checkTask(s, first.id, ['p2'], MON, t(16));
+    expect(notes('p2', '17:30', ['suite:suite:15:30']).map((n) => n.tag)).toEqual(['suite:suite:17:30']);
+  });
 });
