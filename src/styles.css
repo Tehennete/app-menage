@@ -846,3 +846,116 @@ button.cmprow { cursor: pointer; }
 .note.gained { border-color: var(--ok); color: var(--text); }
 @keyframes live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) { .row-pts.live, .bonus-row { animation: none; } }
+
+/* ==========================================================================
+   Finitions : ce qui fait « fait main »
+   - un texte courant rond (M PLUS Rounded) à côté des titres en pixels ;
+   - des cadres aux coins entaillés, comme dessinés pixel par pixel
+     (sauf en bas à droite, où passe l'ombre) ;
+   - une arête éclairée en haut à gauche des panneaux et des boutons ;
+   - des jauges graduées ;
+   - des gestes qui répondent : une fiche qui monte, un bouton qui s'enfonce.
+   ========================================================================== */
+:root {
+  --body: 'M PLUS Rounded 1c', system-ui, sans-serif;
+  --fr3-line: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6' shape-rendering='crispEdges'><path fill='%230f0d1a' d='M2 0h2v2H2zM0 2h2v2H0zM4 2h2v2H4zM2 4h4v2H2z'/></svg>");
+  --fr4-line: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6' shape-rendering='crispEdges'><path fill='%230f0d1a' d='M2 0h2v2H2zM0 2h2v2H0zM4 2h2v2H4zM2 4h2v2H2z'/></svg>");
+  --fr3-accent: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6' shape-rendering='crispEdges'><path fill='%23ffc857' d='M2 0h2v2H2zM0 2h2v2H0zM4 2h2v2H4zM2 4h4v2H2z'/></svg>");
+  --fr4-accent: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6' shape-rendering='crispEdges'><path fill='%23ffc857' d='M2 0h2v2H2zM0 2h2v2H0zM4 2h2v2H4zM2 4h2v2H2z'/></svg>");
+  --fr3-ok: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6' shape-rendering='crispEdges'><path fill='%236fd3a8' d='M2 0h2v2H2zM0 2h2v2H0zM4 2h2v2H4zM2 4h4v2H2z'/></svg>");
+  --fr4-ok: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6' shape-rendering='crispEdges'><path fill='%236fd3a8' d='M2 0h2v2H2zM0 2h2v2H0zM4 2h2v2H4zM2 4h2v2H2z'/></svg>");
+  --fr3-pink: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6' shape-rendering='crispEdges'><path fill='%23ff6b9a' d='M2 0h2v2H2zM0 2h2v2H0zM4 2h2v2H4zM2 4h4v2H2z'/></svg>");
+  --fr4-pink: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6' shape-rendering='crispEdges'><path fill='%23ff6b9a' d='M2 0h2v2H2zM0 2h2v2H0zM4 2h2v2H4zM2 4h2v2H2z'/></svg>");
+  --fr3-urgent: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6' shape-rendering='crispEdges'><path fill='%23ff8a8a' d='M2 0h2v2H2zM0 2h2v2H0zM4 2h2v2H4zM2 4h4v2H2z'/></svg>");
+  --fr4-urgent: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6' shape-rendering='crispEdges'><path fill='%23ff8a8a' d='M2 0h2v2H2zM0 2h2v2H0zM4 2h2v2H4zM2 4h2v2H2z'/></svg>");
+  --fr3-muted: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6' shape-rendering='crispEdges'><path fill='%23b9b2d6' d='M2 0h2v2H2zM0 2h2v2H0zM4 2h2v2H4zM2 4h4v2H2z'/></svg>");
+  --fr4-muted: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6' shape-rendering='crispEdges'><path fill='%23b9b2d6' d='M2 0h2v2H2zM0 2h2v2H0zM4 2h2v2H4zM2 4h2v2H2z'/></svg>");
+  --edge-hi: rgba(255, 255, 255, 0.07);
+  --btn-hi: rgba(255, 255, 255, 0.13);
+  --btn-lo: rgba(0, 0, 0, 0.2);
+}
+body { font-size: 14px; line-height: 1.45; }
+b, strong { font-weight: 700; }
+
+/* Cadres entaillés */
+:where(.card, .row, .btn, .roomcard, .animalcard, .aptile, .petcard, .headcat) { border-image: var(--fr3-line) 2 stretch; background-clip: padding-box; }
+:where(.pill, .subbtn, .sq, .input, .btn.small, .kindbtn, .chip.on) { border-image: var(--fr4-line) 2 stretch; background-clip: padding-box; }
+.chrono-banner, .weightcard, .swap-card, .leaveask-box, .incomedue, .roomcard.sel, .aptile.sel, .btn.picked, .kindbtn.on { border-image-source: var(--fr3-accent); }
+.input.locked, .infobtn.on { border-image-source: var(--fr4-accent); }
+.done-card { border-image-source: var(--fr3-ok); }
+.thanks-card { border-image-source: var(--fr3-pink); }
+.amountinput.bad { border-image-source: var(--fr4-urgent); }
+.sq.small, .infobtn { border-image: none; }
+.box { border-image: var(--fr4-muted) 2 stretch; background-clip: padding-box; }
+.box.on { border-image-source: var(--fr4-ok); }
+
+/* Les coins du fond sont arrondis d'un pixel, et une arête éclairée court en haut à gauche des panneaux */
+.card, .row, .roomcard, .animalcard, .input, .pill, .subpill, .headcat, .box.on {
+  --c: linear-gradient(var(--line), var(--line));
+  background-image: var(--c), var(--c), var(--c), var(--c), linear-gradient(var(--edge-hi), var(--edge-hi)), linear-gradient(var(--edge-hi), var(--edge-hi));
+  background-size: 2px 2px, 2px 2px, 2px 2px, 2px 2px, 100% 2px, 2px 100%;
+  background-position: left top, right top, left bottom, right bottom, left top, left top;
+  background-repeat: no-repeat;
+}
+.input, .pill, .box.on { --edge-hi: transparent; }
+/* Les boutons ont du relief : clair en haut à gauche, sombre en bas à droite ; enfoncés, c'est l'inverse */
+.btn, .btn.primary, .btn.ok, .btn.danger, .btn.picked, .btn.dice, .pill.tab, .pill.tab.on, .pill.on {
+  --c: linear-gradient(var(--line), var(--line));
+  background-image: var(--c), var(--c), var(--c), var(--c), linear-gradient(var(--btn-hi), var(--btn-hi)), linear-gradient(var(--btn-hi), var(--btn-hi)), linear-gradient(var(--btn-lo), var(--btn-lo)), linear-gradient(var(--btn-lo), var(--btn-lo));
+  background-size: 2px 2px, 2px 2px, 2px 2px, 2px 2px, 100% 2px, 2px 100%, 100% 2px, 2px 100%;
+  background-position: left top, right top, left bottom, right bottom, left top, left top, left bottom, right top;
+  background-repeat: no-repeat;
+}
+.btn.primary, .btn.ok, .btn.danger, .pill.tab.on, .pill.on { --btn-hi: rgba(255, 255, 255, 0.42); --btn-lo: rgba(60, 30, 0, 0.22); }
+.btn:active, .pill.tab:active { --btn-hi: rgba(0, 0, 0, 0.22); --btn-lo: rgba(255, 255, 255, 0.1); }
+.btn:disabled { --btn-hi: transparent; --btn-lo: transparent; }
+
+/* L'état d'une tâche : une petite étiquette plutôt qu'un mot suivi d'un point */
+.tag { display: inline-block; margin-right: 6px; padding: 0 5px 1px; font-family: var(--pixel); font-weight: 600; font-size: 12px; line-height: 1.35; background: color-mix(in srgb, currentColor 15%, transparent); }
+
+/* Jauges graduées, qui se remplissent cran par cran */
+.bar { position: relative; }
+.bar::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), rgba(15, 13, 26, 0.5) calc(10% - 2px) 10%); }
+.bar > div { box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.28), inset 0 -2px 0 rgba(0, 0, 0, 0.16); transition: width 0.5s steps(10, end); }
+
+/* Une fiche monte du bas de l'écran, avec un petit rebond */
+@keyframes sheet-up { from { transform: translateY(28px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+.overlay { animation: fade-in 0.14s ease-out; }
+.overlay > .sheet { animation: sheet-up 0.26s cubic-bezier(0.2, 1.2, 0.4, 1); }
+
+/* Le chat des pages vides dort : trois petits « z » s'envolent */
+.empty > .px-art:first-child, .empty > .blinker:first-child { position: relative; }
+.empty { position: relative; }
+.empty::before, .empty::after { content: 'z'; position: absolute; top: 12px; left: calc(50% + 22px); font-family: var(--pixel); font-size: 13px; color: var(--muted); opacity: 0; animation: zzz 3.2s ease-out infinite; pointer-events: none; }
+.empty::after { font-size: 10px; left: calc(50% + 30px); top: 6px; animation-delay: 1.6s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay, .overlay > .sheet, .empty::before, .empty::after { animation: none; }
+  .bar > div { transition: none; }
+}
+
+/* Le haut de chaque page : un dégradé tramé à l'ancienne, à peine plus clair que le fond */
+.screen { background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='480' height='72' shape-rendering='crispEdges'><defs><pattern id='a' width='4' height='4' patternUnits='userSpaceOnUse'><rect width='2' height='2' fill='%23272340'/><rect x='2' y='2' width='2' height='2' fill='%23272340'/></pattern><pattern id='b' width='8' height='4' patternUnits='userSpaceOnUse'><rect width='2' height='2' fill='%23272340'/><rect x='4' y='2' width='2' height='2' fill='%23272340'/></pattern><pattern id='c' width='8' height='8' patternUnits='userSpaceOnUse'><rect width='2' height='2' fill='%23272340'/></pattern></defs><rect width='480' height='24' fill='url(%23a)'/><rect y='24' width='480' height='24' fill='url(%23b)'/><rect y='48' width='480' height='24' fill='url(%23c)'/></svg>") top left / 480px 72px repeat-x; }
+
+/* Bilan : trois chiffres sur une ligne, séparés par des pointillés, plutôt que trois boîtes */
+.card.stattile { padding: 0 0 0 10px; background: none; border: 0; border-left: 2px dashed var(--dash); border-image: none; box-shadow: none; }
+.card.stattile:first-child { padding-left: 0; border-left: 0; }
+.card.stattile .stat-num { font-size: 24px; color: var(--accent); }
+
+/* Cocher : la patte se pose comme un coup de tampon */
+@keyframes stamp { 0% { transform: scale(1.9) rotate(-16deg); opacity: 0; } 55% { transform: scale(0.88) rotate(5deg); opacity: 1; } 100% { transform: none; } }
+.row.just-done .box .px-art { animation: stamp 0.38s cubic-bezier(0.2, 1.3, 0.4, 1); }
+@media (prefers-reduced-motion: reduce) { .row.just-done .box .px-art { animation: none; } }
+
+/* Le soleil ou la lune à côté de la date ; la patte suit la jauge cran par cran */
+.daymark { gap: 6px; }
+.daymark .px-art { color: var(--accent); }
+.daymark.night .px-art { color: #cfd6ff; }
+.pawbar .paw-tip { transition: left 0.5s steps(10, end); }
+@media (prefers-reduced-motion: reduce) { .pawbar .paw-tip { transition: none; } }
+
+/* Sur grand écran, la pastille de l'onglet actif suit les colonnes (elle débordait de quelques pixels) */
+@media (min-width: 1100px) {
+  .subpill { top: 10px; bottom: 10px; left: 28px; width: 220px; }
+  .subnav.two > .subpill { width: 260px; }
+}

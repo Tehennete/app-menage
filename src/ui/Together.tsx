@@ -111,7 +111,7 @@ function AnimalsPart({ state, today, open }: { state: AppState; today: ISODate; 
         );
       })}
       <button type="button" className="btn" onClick={() => open({ kind: 'animal', id: null })}>+ Ajouter un animal</button>
-      {state.animals.length ? <span className="hint">Touchez un animal pour sa fiche : activités, santé, sorties.</span> : <span className="hint">Chat, chien, lapin, hamster, oiseau, tortue... Ajoutez vos animaux pour suivre leurs soins, leur santé et les voir vivre dans l'appartement.</span>}
+      {state.animals.length ? <span className="hint">Touchez un animal pour ouvrir sa fiche.</span> : <span className="hint">Chat, chien, lapin, hamster, oiseau, tortue... Ajoutez vos animaux pour suivre leurs soins, leur santé et les voir vivre dans l'appartement.</span>}
     </div>
   );
 }

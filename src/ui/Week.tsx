@@ -84,7 +84,7 @@ export function Week({ state, today, idx, open }: Props) {
             </button>
           ))}
         </div>
-        <span className="sub">Sous chaque jour : le besoin estimé cette semaine (retards compris), puis les points {people.length === 1 ? 'que vous prenez' : 'que prend chacun'}.</span>
+        <span className="sub">En haut, le besoin du jour (retards compris). En dessous, ce que {people.length === 1 ? 'vous prenez' : 'chacun prend'}.</span>
       </section>
 
       <section className="card col">

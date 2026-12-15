@@ -15,6 +15,7 @@
   "dependencies": {
     "@fontsource/inter": "^5.3.1",
     "@fontsource/jersey-20": "^5.3.1",
+    "@fontsource/m-plus-rounded-1c": "^5.3.1",
     "@fontsource/pixelify-sans": "^5.3.1",
     "@supabase/supabase-js": "^2.120.0",
     "react": "^19.3.1",

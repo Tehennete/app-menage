@@ -101,6 +101,7 @@ const ICONS = {
   gear: ['....LLLL....', '.LL.LLLL.LL.', '.LLLLLLLLLL.', '..LLLLLLLL..', 'LLLL....LLLL', 'LLL......LLL', 'LLL......LLL', 'LLLL....LLLL', '..LLLLLLLL..', '.LLLLLLLLLL.', '.LL.LLLL.LL.', '....LLLL....'],
   check: ['.........C', '........CC', '.......CC.', 'C.....CC..', 'CC...CC...', '.CC.CC....', '..CCC.....', '...C......'],
   heart: ['.HH.HH.', 'HHHHHHH', 'HHHHHHH', '.HHHHH.', '..HHH..', '...H...'],
+  moon: ['....LLLL....', '..LLLL......', '.LLLL.......', '.LLL........', 'LLLL........', 'LLLL........', 'LLLL........', 'LLLLL.......', '.LLLLL....L.', '.LLLLLLLLLL.', '..LLLLLLLL..', '....LLLL....'],
   us: ['............', '.LLL...LLL..', 'LLLLL.LLLLL.', 'LLLLLLLLLLL.', 'LLLLLLLLLLL.', 'LLLLLLLLLLL.', '.LLLLLLLLL..', '..LLLLLLL...', '...LLLLL....', '....LLL.....', '.....L......', '............'],
   back: ['....L.....', '...LL.....', '..LLL.....', '.LLLLLLLLL', 'LLLLLLLLLL', 'LLLLLLLLLL', '.LLLLLLLLL', '..LLL.....', '...LL.....', '....L.....'],
   close: ['LL......LL', 'LLL....LLL', '.LLL..LLL.', '..LLLLLL..', '...LLLL...', '...LLLL...', '..LLLLLL..', '.LLL..LLL.', 'LLL....LLL', 'LL......LL'],

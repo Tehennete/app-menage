@@ -91,6 +91,8 @@ export function Today({ state, today, idx, open }: Props) {
   const waiting = plan.rows.some((r) => !r.done && r.at !== null && r.task.cycle.kind === 'after');
   const now = useNow(chronos.length > 0 || waiting);
   const clockNow = clockOf(now);
+  // Un petit soleil le jour, une lune le soir, à côté de la date
+  const night = clockNow >= '19:00' || clockNow < '07:00';
   const me = useMe();
   const people = peopleOf(state);
   const roomName = (id: string | null) => (id ? state.rooms.find((r) => r.id === id)?.name ?? 'Pièce supprimée' : 'Global');
@@ -212,7 +214,9 @@ export function Today({ state, today, idx, open }: Props) {
       {rain ? <Rain /> : null}
       <header className="head">
         <div className="head-text">
-          <span className="sub">{formatLong(today)} · {state.home.name}</span>
+          <span className={'sub with-icon daymark' + (night ? ' night' : '')}>
+            <Icon name={night ? 'moon' : 'today'} size={12} /> {formatLong(today)} · {state.home.name}
+          </span>
           <h1>Aujourd'hui</h1>
         </div>
         <HeadCat state={state} fur="gris" open={open} index={0} tab="menage" />
@@ -413,9 +417,9 @@ export function Today({ state, today, idx, open }: Props) {
                   ) : null}
                 </span>
                 <span className="row-meta">
-                  <b style={{ color: c.color }}>{c.text}</b> · {roomName(row.task.roomId)}
-                  {pending ? ' · échange proposé' : ''}
-                  {row.done?.minutes && timed !== null ? ` · ${row.done.minutes} min au chrono` : ''}
+                  <b className="tag" style={{ color: c.color }}>{c.text}</b>{roomName(row.task.roomId)}
+                  {pending ? ', échange proposé' : ''}
+                  {row.done?.minutes && timed !== null ? `, ${row.done.minutes} min au chrono` : ''}
                 </span>
                 {row.bonus ? (
                   <span className="row-bonus with-icon">
@@ -425,7 +429,7 @@ export function Today({ state, today, idx, open }: Props) {
                 {row.pulled && !row.done ? <span className="row-bonus with-icon"><Icon name="paw" size={12} /> Ajoutée à la main</span> : null}
                 {!row.done ? (
                   <span className="row-cycle">
-                    {taskCycleShort(row.task, state.tasks)} · {sinceLabel(lastEntry(idx, row.task.id, today, true)?.date ?? null, today)}
+                    {taskCycleShort(row.task, state.tasks)}, {sinceLabel(lastEntry(idx, row.task.id, today, true)?.date ?? null, today)}
                   </span>
                 ) : null}
               </button>
