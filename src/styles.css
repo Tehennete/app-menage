@@ -877,17 +877,20 @@ button.cmprow { cursor: pointer; }
 body { font-size: 14px; line-height: 1.45; }
 b, strong { font-weight: 700; }
 
-/* Cadres entaillés */
-:where(.card, .row, .btn, .roomcard, .animalcard, .aptile, .petcard, .headcat) { border-image: var(--fr3-line) 2 stretch; background-clip: padding-box; }
-:where(.pill, .subbtn, .sq, .input, .btn.small, .kindbtn, .chip.on) { border-image: var(--fr4-line) 2 stretch; background-clip: padding-box; }
-.chrono-banner, .weightcard, .swap-card, .leaveask-box, .incomedue, .roomcard.sel, .aptile.sel, .btn.picked, .kindbtn.on { border-image-source: var(--fr3-accent); }
-.input.locked, .infobtn.on { border-image-source: var(--fr4-accent); }
-.done-card { border-image-source: var(--fr3-ok); }
-.thanks-card { border-image-source: var(--fr3-pink); }
-.amountinput.bad { border-image-source: var(--fr4-urgent); }
-.sq.small, .infobtn { border-image: none; }
+/* Cadres entaillés.
+   Ces règles pèsent autant que les `border:` des composants (qui remettent border-image à zéro) et viennent après eux.
+   Une variante de couleur redonne le cadre entier : sans cela, la source seule s'afficherait sans ses bords. */
+.card, .row, .btn, .roomcard, .animalcard, .aptile, .petcard, .headcat { border-image: var(--fr3-line) 2 stretch; background-clip: padding-box; }
+.pill, .subbtn, .sq, .input, .btn.small, .kindbtn, .chip.on { border-image: var(--fr4-line) 2 stretch; background-clip: padding-box; }
+.btn.primary, .btn.ok, .btn.danger, .btn.picked, .btn.dice, .pill.on, .pill.tab, .pill.tab.on, .subpill, .chip.on { background-clip: padding-box; }
+.chrono-banner, .weightcard, .swap-card, .leaveask-box, .incomedue, .roomcard.sel, .medalcard.sel, .aptile.sel, .btn.picked, .kindbtn.on { border-image: var(--fr3-accent) 2 stretch; }
+.done-card { border-image: var(--fr3-ok) 2 stretch; }
+.thanks-card { border-image: var(--fr3-pink) 2 stretch; }
+.sq.small, .infobtn, .card.stattile { border-image-source: none; }
+.input.locked, .infobtn.on { border-image: var(--fr4-accent) 2 stretch; }
+.amountinput.bad { border-image: var(--fr4-urgent) 2 stretch; }
 .box { border-image: var(--fr4-muted) 2 stretch; background-clip: padding-box; }
-.box.on { border-image-source: var(--fr4-ok); }
+.box.on { border-image: var(--fr4-ok) 2 stretch; }
 
 /* Les coins du fond sont arrondis d'un pixel, et une arête éclairée court en haut à gauche des panneaux */
 .card, .row, .roomcard, .animalcard, .input, .pill, .subpill, .headcat, .box.on {
@@ -909,6 +912,11 @@ b, strong { font-weight: 700; }
 .btn.primary, .btn.ok, .btn.danger, .pill.tab.on, .pill.on { --btn-hi: rgba(255, 255, 255, 0.42); --btn-lo: rgba(60, 30, 0, 0.22); }
 .btn:active, .pill.tab:active { --btn-hi: rgba(0, 0, 0, 0.22); --btn-lo: rgba(255, 255, 255, 0.1); }
 .btn:disabled { --btn-hi: transparent; --btn-lo: transparent; }
+
+/* Un cadre de couleur a ses coins intérieurs de la même couleur */
+.chrono-banner, .weightcard, .swap-card, .leaveask-box, .incomedue, .roomcard.sel, .medalcard.sel, .btn.picked, .input.locked { --c: linear-gradient(var(--accent), var(--accent)); }
+.done-card, .box.on { --c: linear-gradient(var(--ok), var(--ok)); }
+.thanks-card { --c: linear-gradient(#ff6b9a, #ff6b9a); }
 
 /* L'état d'une tâche : une petite étiquette plutôt qu'un mot suivi d'un point */
 .tag { display: inline-block; margin-right: 6px; padding: 0 5px 1px; font-family: var(--pixel); font-weight: 600; font-size: 12px; line-height: 1.35; background: color-mix(in srgb, currentColor 15%, transparent); }
@@ -938,7 +946,7 @@ b, strong { font-weight: 700; }
 .screen { background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='480' height='72' shape-rendering='crispEdges'><defs><pattern id='a' width='4' height='4' patternUnits='userSpaceOnUse'><rect width='2' height='2' fill='%23272340'/><rect x='2' y='2' width='2' height='2' fill='%23272340'/></pattern><pattern id='b' width='8' height='4' patternUnits='userSpaceOnUse'><rect width='2' height='2' fill='%23272340'/><rect x='4' y='2' width='2' height='2' fill='%23272340'/></pattern><pattern id='c' width='8' height='8' patternUnits='userSpaceOnUse'><rect width='2' height='2' fill='%23272340'/></pattern></defs><rect width='480' height='24' fill='url(%23a)'/><rect y='24' width='480' height='24' fill='url(%23b)'/><rect y='48' width='480' height='24' fill='url(%23c)'/></svg>") top left / 480px 72px repeat-x; }
 
 /* Bilan : trois chiffres sur une ligne, séparés par des pointillés, plutôt que trois boîtes */
-.card.stattile { padding: 0 0 0 10px; background: none; border: 0; border-left: 2px dashed var(--dash); border-image: none; box-shadow: none; }
+.card.stattile { padding: 0 0 0 10px; background: none; border: 0; border-left: 2px dashed var(--dash); border-image-source: none; box-shadow: none; }
 .card.stattile:first-child { padding-left: 0; border-left: 0; }
 .card.stattile .stat-num { font-size: 24px; color: var(--accent); }
 
