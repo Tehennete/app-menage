@@ -5,7 +5,7 @@ import { type LogIndex, type PlanRow, absenceOn, dayPlan, lastEntry, sinceLabel,
 import { answerSwap, cancelSwap, checkTask, chronoOf, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
-import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar, HeadCat, WhoButtons } from './common';
+import { Avatar, Bar, Cats, type Modal, chronoMinutes, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar, HeadCat, WhoButtons, useLongPress } from './common';
 import { Cat, Icon, TagIcon, furColor } from './sprites';
 import { useMe } from '../sync/manager';
 import { unreadNotes } from '../engine/together';
@@ -161,6 +161,7 @@ export function Today({ state, today, idx, open }: Props) {
   };
 
   const nothing = plan.rows.length === 0 && plan.extras.length === 0;
+  const [whenHint, setWhenHint] = useState(() => !readFlag(WHEN_HINT_KEY));
 
   return (
     <div className="screen">
@@ -307,6 +308,13 @@ export function Today({ state, today, idx, open }: Props) {
             </select>
           </div>
         ) : null}
+        {whenHint && plan.rows.some((r) => !r.done) ? (
+          <div className="card hintcard" role="note">
+            <Icon name="week" size={18} />
+            <span className="sub grow">Une tâche faite hier ou avant ? Restez appuyé sur sa case pour choisir le jour.</span>
+            <button type="button" className="sq small" aria-label="Compris" onClick={() => { seenWhenHint(); setWhenHint(false); }}><Icon name="close" size={12} /></button>
+          </div>
+        ) : null}
         {nothing ? (
           <div className="card cat-scene">
             <Cat fur="gris" mood="sleep" size={56} />
@@ -331,15 +339,7 @@ export function Today({ state, today, idx, open }: Props) {
           const pending = state.swaps.some((s) => s.taskId === row.task.id && s.date === today && s.status === 'pending');
           return (
             <div className={'row' + (burst ? ' just-done' : '')} key={row.task.id}>
-              <button
-                type="button"
-                className="checkbtn"
-                aria-pressed={!!row.done}
-                aria-label={(row.done ? 'Décocher : ' : 'Cocher : ') + row.task.name}
-                onClick={() => toggle(row)}
-              >
-                <span className={'box' + (row.done ? ' on' : '')}>{row.done ? <Icon name="paw" size={16} /> : null}</span>
-              </button>
+              <CheckButton row={row} onToggle={() => toggle(row)} onLong={() => { seenWhenHint(); setWhenHint(false); open({ kind: 'when', id: row.task.id }); }} />
               <button type="button" className="row-main" onClick={() => open({ kind: 'task', id: row.task.id })}>
                 <span className={'px row-name' + (row.done ? ' done' : '')}>
                   {row.task.name}
@@ -498,5 +498,42 @@ function OneOffChrono({ state, chrono: c, today, now }: { state: AppState; chron
         </div>
       )}
     </section>
+  );
+}
+
+/* ---------- La case à cocher : un toucher coche, un appui long demande le jour ---------- */
+
+const WHEN_HINT_KEY = 'menage.hint.when';
+const readFlag = (k: string) => {
+  try {
+    return localStorage.getItem(k) === '1';
+  } catch {
+    return true;
+  }
+};
+/** L'astuce « restez appuyé » n'est plus montrée sur cet appareil. */
+function seenWhenHint() {
+  try {
+    localStorage.setItem(WHEN_HINT_KEY, '1');
+  } catch {
+    /* rien */
+  }
+}
+
+function CheckButton({ row, onToggle, onLong }: { row: PlanRow; onToggle: () => void; onLong: () => void }) {
+  // L'appui long ne sert qu'à une tâche pas encore cochée (pour une tâche faite, un toucher la décoche)
+  const press = useLongPress(row.done ? onToggle : onLong, onToggle);
+  const handlers = row.done ? { onClick: onToggle } : press;
+  return (
+    <button
+      type="button"
+      className="checkbtn"
+      aria-pressed={!!row.done}
+      aria-label={(row.done ? 'Décocher : ' : 'Cocher : ') + row.task.name}
+      title={row.done ? undefined : 'Appui long : faite un autre jour'}
+      {...handlers}
+    >
+      <span className={'box' + (row.done ? ' on' : '')}>{row.done ? <Icon name="paw" size={16} /> : null}</span>
+    </button>
   );
 }

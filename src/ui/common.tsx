@@ -14,6 +14,8 @@ export const pts = (n: number): string => String(Math.round(n));
 
 export type Modal =
   | { kind: 'task'; id: string }
+  /** Cocher une tâche pour un autre jour (hier, avant-hier…) */
+  | { kind: 'when'; id: string }
   | { kind: 'edit'; id: string | null; roomId?: string | null }
   | { kind: 'oneoff' }
   | { kind: 'settings'; tab?: SettingsTab }
@@ -409,6 +411,16 @@ export function useLongPress(onLong: () => void, onClick?: () => void, delay = 5
         fired.current = true;
         timer.current = null;
         navigator.vibrate?.(15);
+        // Le « clic » qui suit le relâchement du doigt ne doit rien toucher (ni ce qu'on vient d'ouvrir)
+        const swallow = (ev: Event) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+        };
+        const stop = () => document.removeEventListener('click', swallow, true);
+        document.addEventListener('click', swallow, { capture: true, once: true });
+        // Ce clic suit le relâchement de très près : passé ce délai, les clics comptent de nouveau
+        document.addEventListener('pointerup', () => window.setTimeout(stop, 100), { capture: true, once: true });
+        window.setTimeout(stop, 2000);
         onLong();
       }, delay);
     },

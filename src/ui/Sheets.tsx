@@ -11,7 +11,7 @@ import {
   HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
   addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, setSpread, uid, setPerson, startChrono, stopChrono, updateTask,
 } from '../engine/actions';
-import { DAY_LETTERS, DAY_NAMES, diffDays, formatRelative, formatShort } from '../engine/dates';
+import { DAY_LETTERS, DAY_NAMES, addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { isStorageOk, parseBackup, replaceState, setDeviceMe, update, useNow, useStoreInfo } from '../store';
 import {
   AnimalAvatar, Avatar, Bar, Choice, Field, HardnessPicker, PickOrAdd, peopleOf, namesOf, LEVEL_COLOR, LEVEL_LABEL, type Modal, type SettingsTab, Sheet, useLeave, WhoButtons, chronoMinutes, formatClock, formatTime, personOf,
@@ -149,6 +149,9 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
           <WhoButtons state={state} onPick={check} />
         </Field>
       )}
+      <button type="button" className="btn with-icon center" onClick={() => open({ kind: 'when', id })}>
+        <Icon name="week" size={16} /> Faite un autre jour…
+      </button>
 
       {row ? (
         swap && swap.status === 'pending' ? (
@@ -163,6 +166,57 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
       {row && swap?.status === 'declined' ? <span className="hint">{personOf(state, swap.to).name} n'a pas pu la prendre aujourd'hui.</span> : null}
 
       <button type="button" className="btn" onClick={() => open({ kind: 'edit', id })}>Modifier la tâche</button>
+    </Sheet>
+  );
+}
+
+/* ---------- Faite un autre jour ---------- */
+
+/** Jusqu'où on peut remonter pour noter une tâche oubliée. */
+const WHEN_MAX_DAYS = 60;
+
+/** « Quand l'avez-vous faite ? » : noter une tâche faite hier, avant-hier ou un autre jour. */
+export function WhenSheet({ state, today, id, close }: { state: AppState; today: ISODate; id: string; close: () => void }) {
+  const task = state.tasks.find((t) => t.id === id);
+  const doneOn = (d: ISODate) => state.log.some((e) => e.taskId === id && e.date === d && !e.coveredBy);
+  const quick: { date: ISODate; label: string }[] = [
+    { date: addDays(today, -1), label: 'Hier' },
+    { date: addDays(today, -2), label: 'Avant-hier' },
+    { date: today, label: "Aujourd'hui" },
+  ];
+  // Par défaut : hier (c'est pour ça qu'on ouvre ce menu), sauf s'il est déjà noté
+  const [date, setDate] = useState<ISODate>(() => quick.find((q) => !doneOn(q.date))?.date ?? addDays(today, -1));
+  if (!task) return null;
+  const min = addDays(today, -WHEN_MAX_DAYS);
+  const already = doneOn(date);
+  const day = formatLong(date).replace(/^./, (c) => c.toLowerCase());
+  const check = (by: PersonId[]) => {
+    const chrono = chronoOf(state, id);
+    const minutes = chrono && date === today ? chronoMinutes(chrono.startedAt, Date.now()) : null;
+    update((s) => checkTask(s, id, by, date, Date.now(), minutes));
+    playSound(personOf(state, by[0]).sound ?? 'grelot');
+    close();
+  };
+  return (
+    <Sheet title={`Quand avez-vous fait « ${task.name} » ?`} onClose={close}>
+      <div className="grid3 whenchips" role="group" aria-label="Jour">
+        {quick.map((q) => (
+          <button key={q.date} type="button" className={'btn whenchip' + (q.date === date ? ' on' : '')} aria-pressed={q.date === date} onClick={() => setDate(q.date)}>
+            <span className="px">{q.label}</span>
+            <span className="sub">{doneOn(q.date) ? 'déjà notée' : formatShort(q.date)}</span>
+          </button>
+        ))}
+      </div>
+      <label className="field">
+        <span className="with-icon"><Icon name="week" size={16} /> Un autre jour</span>
+        <input className="input" type="date" aria-label="Date" min={min} max={today} value={date} onChange={(e) => e.target.value && e.target.value <= today && e.target.value >= min && setDate(e.target.value as ISODate)} />
+      </label>
+      <span className="hint" role="status">
+        {already ? `Déjà notée le ${day} : vous pouvez l'ajouter une seconde fois si elle a été faite deux fois.` : `Elle comptera pour le ${day}${date === today ? '' : ', avec ses points ce jour-là'}.`}
+      </span>
+      <Field label="Faite par">
+        <WhoButtons state={state} onPick={check} />
+      </Field>
     </Sheet>
   );
 }
