@@ -7,6 +7,7 @@ import { type PlanRow, dayPlan } from '../engine/engine';
 import { reminderLabel, reminders } from '../engine/health';
 import { unreadNotes } from '../engine/together';
 import { addDays } from '../engine/dates';
+import { incomeReminderOf, monthOf, reminderDay, reminderMonth } from '../engine/share';
 
 export interface NotifyPrefs {
   /** Résumé du jour, le matin. */
@@ -94,6 +95,11 @@ export function notesFor(state: AppState, person: PersonId, prefs: NotifyPrefs, 
       const when = r.days === 7 ? 'dans une semaine' : r.days === 0 ? "c'est aujourd'hui" : `en retard de ${-r.days} jours`;
       add({ tag: `sante:${r.entry.id}:${step}`, title: `${pet.name} : ${reminderLabel(r.entry)}`, body: `Rappel ${when}.` });
     }
+  }
+  // Le jour du rappel « revenus » (répartition des dépenses selon les revenus), à l'heure du résumé du matin
+  const rem = incomeReminderOf(state);
+  if (rem && inWindow(clock, prefs.morningAt, SUMMARY_WINDOW) && reminderMonth(rem, monthOf(today)) && reminderDay(rem, monthOf(today)) === today) {
+    add({ tag: 'revenus', title: `${me.name}, revenus à mettre à jour`, body: 'C’est le jour : saisissez vos revenus (ou dites que rien n’a changé), la répartition des dépenses suivra.' });
   }
   if (prefs.evening && inWindow(clock, prefs.eveningAt, SUMMARY_WINDOW)) {
     const n = eveningSummary(state, person, today, open);

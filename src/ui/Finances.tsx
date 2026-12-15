@@ -12,7 +12,7 @@ import { uid } from '../engine/actions';
 import { fetchRate } from '../notify/rates';
 import { update } from '../store';
 import { useMe } from '../sync/manager';
-import { ShareCard } from './Share';
+import { IncomeReminderCard, ShareCard } from './Share';
 import { ruleApplies, ruleOf, sharesIn } from '../engine/share';
 import { Avatar, Field, type Modal, Sheet, peopleOf, personOf, HeadCat, useLeave, useWide } from './common';
 import { BlinkCat, Icon, TagIcon } from './sprites';
@@ -139,6 +139,8 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
         </div>
         <HeadCat state={state} fur="noir" open={open} index={4} tab="finances" />
       </header>
+
+      <IncomeReminderCard state={state} today={today} open={open} />
 
       {!solo && !wide ? (
         <div className="grid2" role="tablist" aria-label="Finances">

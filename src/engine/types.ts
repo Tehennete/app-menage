@@ -259,15 +259,41 @@ export interface Expense {
 /* ---------- Répartition selon les revenus ---------- */
 
 export type ShareMode = 'egal' | 'fixe' | 'revenus';
-/** Sur quoi se calcule la part de chacun : le mois, le trimestre, ou les 3 derniers mois (lissé). */
-export type SharePeriod = 'mois' | 'trimestre' | 'glissant';
+/** Sur quoi se calcule la part de chacun : le mois, le trimestre, ou les 3, 6 ou 12 derniers mois (lissé). */
+export type SharePeriod = 'mois' | 'trimestre' | 'glissant' | 'glissant6' | 'glissant12';
+/**
+ * L'objectif, selon les revenus : au prorata (chacun paie la même part de ses revenus), le même reste
+ * pour chacun, ou un écart choisi (celui qui gagne le plus garde `gap` % de plus).
+ */
+export type ShareGoal = 'prorata' | 'reste' | 'ecart';
+
+/** Le rappel pour mettre à jour ses revenus : tous les `every` mois, à une date ou un jour de la semaine. */
+export interface IncomeReminder {
+  every: 1 | 2 | 3 | 6 | 12;
+  /** « date » : le `day` du mois ; « jour » : le `nth` `weekday` du mois. */
+  kind: 'date' | 'jour';
+  /** 1 à 28, ou 31 pour le dernier jour du mois. */
+  day: number;
+  /** 1 à 4, ou -1 pour le dernier. */
+  nth: 1 | 2 | 3 | 4 | -1;
+  /** 0 = lundi … 6 = dimanche. */
+  weekday: number;
+  /** Un mois où le rappel tombe (« 2026-12 ») : il donne le rythme quand ce n'est pas tous les mois. */
+  start: string;
+}
 
 export interface ShareRule {
   mode: ShareMode;
   /** Pourcentage fixe : centièmes de pour cent par personne (10000 = 100 %). */
   fixed?: Record<PersonId, number>;
-  /** Selon les revenus : 0 = au prorata des revenus, 100 = le même reste pour chacun. */
+  /** Ancien réglage (curseur) : 0 = au prorata des revenus, 100 = le même reste. Remplacé par `goal`. */
   blend: number;
+  /** Selon les revenus : l'objectif visé (absent : l'ancien curseur `blend`). */
+  goal?: ShareGoal;
+  /** Objectif « écart » : celui qui gagne le plus garde ce pourcentage de plus que celui qui gagne le moins. */
+  gap?: number;
+  /** Rappel pour mettre à jour les revenus (absent : pas de rappel). */
+  reminder?: IncomeReminder | null;
   period: SharePeriod;
   /** Étiquettes dont les nouvelles dépenses suivent la règle (null : toutes). */
   tags: string[] | null;

@@ -71,4 +71,15 @@ describe('rappels de santé des animaux', () => {
     expect(at('2026-12-19')[0].body).toContain("aujourd'hui");
     expect(at('2026-12-26')[0].body).toContain('en retard de 7 jours');
   });
+
+  it('le jour du rappel « revenus », une notification à l’heure du résumé du matin', async () => {
+    const { setRule } = await import('../engine/share');
+    const s = setRule(seedState(MON), { mode: 'revenus', reminder: { every: 1, kind: 'date', day: 7, nth: 1, weekday: 0, start: '2026-12' } });
+    const prefs = { ...DEFAULT_PREFS, morning: false, fixed: false };
+    const tags = (clock: string, day = MON) => notesFor(s, 'p1', prefs, day, clock, new Set()).map((n) => n.tag);
+    expect(tags('08:35')).toEqual(['revenus']);
+    expect(tags('08:00')).toEqual([]);
+    expect(tags('08:35', '2026-12-08')).toEqual([]);
+    expect(notesFor(setRule(s, { mode: 'egal' }), 'p1', prefs, MON, '08:35', new Set())).toEqual([]);
+  });
 });

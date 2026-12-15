@@ -77,21 +77,21 @@ const lastEntry = (idx, taskId, upTo, exclusive = false) => {
 };
 const entriesOn = (idx, taskId, date) => (idx.get(taskId) ?? []).filter((e) => e.date === date);
 /** Prochaine échéance d'une tâche, connaissant la dernière date où elle a été faite. */
-const monthOf = (d) => Number(d.slice(5, 7)) - 1;
+const monthOf$1 = (d) => Number(d.slice(5, 7)) - 1;
 /** Hors saison, la prochaine fois est repoussée au début du prochain mois actif. */
 const intoSeason = (task, d) => {
 	const months = task.months;
-	if (!months?.length || months.length === 12 || months.includes(monthOf(d))) return d;
+	if (!months?.length || months.length === 12 || months.includes(monthOf$1(d))) return d;
 	let x = d;
 	for (let i = 0; i < 12; i++) {
 		const [y, m] = [Number(x.slice(0, 4)), Number(x.slice(5, 7))];
 		x = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
-		if (months.includes(monthOf(x))) return x;
+		if (months.includes(monthOf$1(x))) return x;
 	}
 	return d;
 };
 /** La tâche est-elle hors saison aujourd'hui ? */
-const isPaused = (task, today) => !!task.months?.length && task.months.length < 12 && !task.months.includes(monthOf(today));
+const isPaused = (task, today) => !!task.months?.length && task.months.length < 12 && !task.months.includes(monthOf$1(today));
 const nextDue = (task, last) => {
 	const c = task.cycle;
 	if (c.kind === "ondemand") return null;
@@ -357,6 +357,10 @@ function emptyState(today, people = [{
 		notes: [],
 		expenses: [],
 		health: [],
+		incomes: [],
+		taxes: [],
+		recurring: [],
+		photos: [],
 		tags: [],
 		finance: { currency: "EUR" }
 	};
@@ -384,6 +388,10 @@ function fromEntities(m, base) {
 	const wishes = [];
 	const notes = [];
 	const health = [];
+	const incomes = [];
+	const taxes = [];
+	const recurring = [];
+	const photos = [];
 	for (const [key, data] of m) if (key.startsWith("absence:")) absences.push(data);
 	else if (key.startsWith("swap:")) swaps.push(data);
 	else if (key.startsWith("animal:")) animals.push(data);
@@ -395,6 +403,10 @@ function fromEntities(m, base) {
 	else if (key.startsWith("wish:")) wishes.push(data);
 	else if (key.startsWith("note:")) notes.push(data);
 	else if (key.startsWith("health:")) health.push(data);
+	else if (key.startsWith("income:")) incomes.push(data);
+	else if (key.startsWith("tax:")) taxes.push(data);
+	else if (key.startsWith("recur:")) recurring.push(data);
+	else if (key.startsWith("photo:")) photos.push(data);
 	else if (key.startsWith("person:")) people.push(data);
 	else if (key.startsWith("room:")) rooms.push(data);
 	else if (key.startsWith("task:")) tasks.push(data);
@@ -431,6 +443,10 @@ function fromEntities(m, base) {
 		finance: m.get("finance") ?? base.finance ?? { currency: "EUR" },
 		wishes: wishes.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
 		notes: notes.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
+		incomes: incomes.sort((a, b) => a.month < b.month ? -1 : a.month > b.month ? 1 : 0),
+		taxes,
+		recurring: recurring.sort((a, b) => a.at - b.at),
+		photos: photos.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
 		health: health.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.at - b.at)
 	};
 }
@@ -444,6 +460,40 @@ function chronosOf(m) {
 		...old
 	});
 	return out.sort((a, b) => a.startedAt - b.startedAt);
+}
+// src/engine/share.ts
+const DEFAULT_RULE = {
+	mode: "egal",
+	blend: 50,
+	goal: "ecart",
+	gap: 10,
+	period: "glissant",
+	tags: null
+};
+const ruleOf = (state) => state.finance.rule ?? DEFAULT_RULE;
+const monthOf = (d) => d.slice(0, 7);
+const monthIndex = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1;
+const pad2 = (n) => String(n).padStart(2, "0");
+const daysIn = (m) => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
+/** Jour de la semaine d'une date, 0 = lundi. */
+const dow = (m, day) => (new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, day).getDay() + 6) % 7;
+/** Le rappel tombe-t-il ce mois-là ? */
+const reminderMonth = (r, m) => {
+	return ((monthIndex(m) - monthIndex(r.start)) % r.every + r.every) % r.every === 0;
+};
+/** Le jour du rappel dans un mois donné (sans regarder si le rappel tombe ce mois-là). */
+function reminderDay(r, m) {
+	const last = daysIn(m);
+	let day;
+	if (r.kind === "date") day = r.day >= 29 ? last : Math.max(1, Math.min(r.day, last));
+	else if (r.nth === -1) day = last - (dow(m, last) - r.weekday + 7) % 7;
+	else day = 1 + (r.weekday - dow(m, 1) + 7) % 7 + 7 * (r.nth - 1);
+	return `${m}-${pad2(day)}`;
+}
+/** Le rappel du foyer, s'il sert (répartition selon les revenus, rappel réglé). */
+function incomeReminderOf(state) {
+	const rule = ruleOf(state);
+	return rule.mode === "revenus" && rule.reminder ? rule.reminder : null;
 }
 new RegExp(`\\b(${[
 	"mcdo",
@@ -648,6 +698,12 @@ function notesFor(state, person, prefs, today, clock, sent) {
 			body: `Rappel ${when}.`
 		});
 	}
+	const rem = incomeReminderOf(state);
+	if (rem && inWindow(clock, prefs.morningAt, SUMMARY_WINDOW) && reminderMonth(rem, monthOf(today)) && reminderDay(rem, monthOf(today)) === today) add({
+		tag: "revenus",
+		title: `${me.name}, revenus à mettre à jour`,
+		body: "C’est le jour : saisissez vos revenus (ou dites que rien n’a changé), la répartition des dépenses suivra."
+	});
 	if (prefs.evening && inWindow(clock, prefs.eveningAt, SUMMARY_WINDOW)) {
 		const n = eveningSummary(state, person, today, open);
 		if (n) add(n);

@@ -1,17 +1,18 @@
 /*
  * Répartition des dépenses communes : 50/50, un pourcentage fixe, ou selon les revenus de chacun.
  *
- * Selon les revenus, deux façons de voir, mélangées par un curseur (`blend`) :
+ * Selon les revenus, trois objectifs (`goal`) :
  *  - au prorata : chacun paie la même part de ses revenus ;
- *  - même reste : après les dépenses communes, il reste la même somme à chacun.
- * Le calcul se fait sur une période (le mois, le trimestre ou les 3 derniers mois) : chaque dépense
+ *  - même reste : après les dépenses communes, il reste la même somme à chacun ;
+ *  - un écart choisi : celui qui gagne le plus garde X % de plus que celui qui gagne le moins.
+ * Le calcul se fait sur une période (le mois, le trimestre ou les derniers mois) : chaque dépense
  * « selon la règle du foyer » prend la répartition de la période de son mois.
  */
-import type { AppState, Expense, ISODate, PersonId, RecurringExpense, ShareRule, SharePeriod, Split, TaxYear, Income } from './types';
+import type { AppState, Expense, ISODate, IncomeReminder, PersonId, RecurringExpense, ShareGoal, ShareRule, SharePeriod, Split, TaxYear, Income } from './types';
 import { apportion, homeAmount, homeShares } from './finance';
 import { uid } from './actions';
 
-export const DEFAULT_RULE: ShareRule = { mode: 'egal', blend: 50, period: 'glissant', tags: null };
+export const DEFAULT_RULE: ShareRule = { mode: 'egal', blend: 50, goal: 'ecart', gap: 10, period: 'glissant', tags: null };
 export const ruleOf = (state: AppState): ShareRule => state.finance.rule ?? DEFAULT_RULE;
 export const setRule = (state: AppState, patch: Partial<ShareRule>): AppState => ({
   ...state,
@@ -37,7 +38,8 @@ export const shiftMonth = (m: string, n: number): string => {
 /** Les mois sur lesquels se calcule la répartition du mois `m`. */
 export function windowOf(period: SharePeriod, m: string): string[] {
   if (period === 'mois') return [m];
-  if (period === 'glissant') return [shiftMonth(m, -2), shiftMonth(m, -1), m];
+  const rolling = period === 'glissant' ? 3 : period === 'glissant6' ? 6 : period === 'glissant12' ? 12 : 0;
+  if (rolling) return Array.from({ length: rolling }, (_, k) => shiftMonth(m, k - rolling + 1));
   const mo = Number(m.slice(5, 7));
   const first = shiftMonth(m, -((mo - 1) % 3));
   return [first, shiftMonth(first, 1), shiftMonth(first, 2)];
@@ -64,14 +66,24 @@ export function setTax(state: AppState, person: PersonId, year: string, amount: 
   return { ...state, taxes: amount === null || amount <= 0 ? rest : [...rest, { id, person, year, amount: Math.round(amount), at: now }] };
 }
 
+/** Les revenus d'un mois : ceux saisis pour ce mois, sinon les derniers saisis avant (ils valent jusqu'à la mise à jour suivante). */
+export function incomeAt(state: AppState, person: PersonId, month: string): number | null {
+  let best: Income | null = null;
+  for (const x of state.incomes ?? []) {
+    if (x.person !== person || x.month > month) continue;
+    if (!best || x.month > best.month) best = x;
+  }
+  return best ? best.amount : null;
+}
+
 /**
- * Revenus d'une personne sur des mois, impôt déduit. Les mois non saisis sont remplacés par la moyenne
- * des mois saisis ; aucun mois saisi : null (on ne sait pas).
+ * Revenus d'une personne sur des mois, impôt déduit. Un mois non saisi reprend les derniers revenus saisis
+ * avant lui ; les mois d'avant la toute première saisie prennent la moyenne des autres ; rien de saisi : null.
  */
 export function netIncome(state: AppState, person: PersonId, months: string[]): number | null {
-  const known = months.map((m) => incomeOf(state, person, m)).filter((x): x is Income => !!x);
+  const known = months.map((m) => incomeAt(state, person, m)).filter((x): x is number => x !== null);
   if (!known.length) return null;
-  const avg = known.reduce((a, x) => a + x.amount, 0) / known.length;
+  const avg = known.reduce((a, x) => a + x, 0) / known.length;
   const tax = months.reduce((a, m) => a + (taxOf(state, person, m.slice(0, 4))?.amount ?? 0) / 12, 0);
   return Math.round(avg * months.length - tax);
 }
@@ -107,6 +119,42 @@ export const proportional = (incomes: number[], total: number): number[] => {
   return incomes.map((v) => (sum > 0 ? (total * Math.max(0, v)) / sum : total / incomes.length));
 };
 
+/**
+ * « Écart choisi » : ce que chacun paie pour que celui qui gagne le plus garde `gapPct` % de plus que
+ * celui qui gagne le moins (les autres entre les deux, selon leurs revenus). Personne ne paie moins que
+ * rien : si l'écart des revenus est trop grand pour les dépenses, les plus petits revenus ne paient rien.
+ */
+export function targetGap(incomes: number[], total: number, gapPct: number): number[] {
+  const n = incomes.length;
+  if (!n) return [];
+  const g = Math.max(0, gapPct) / 100;
+  const lo = Math.min(...incomes);
+  const hi = Math.max(...incomes);
+  // Place de chacun entre le plus petit revenu (0) et le plus grand (1)
+  const pos = incomes.map((v) => (hi > lo ? (v - lo) / (hi - lo) : 0));
+  const paying = incomes.map(() => true);
+  for (let turn = 0; turn < n; turn++) {
+    const idx = incomes.map((_, i) => i).filter((i) => paying[i]);
+    const sum = idx.reduce((a, i) => a + incomes[i], 0);
+    // Les dépenses dépassent les revenus : plus d'objectif de reste qui tienne, on revient au prorata
+    if (sum - total <= 0) return proportional(incomes, total);
+    const k = (sum - total) / idx.reduce((a, i) => a + 1 + g * pos[i], 0);
+    const pay = incomes.map((v, i) => (paying[i] ? v - k * (1 + g * pos[i]) : 0));
+    const worst = idx.reduce((w, i) => (pay[i] < pay[w] ? i : w), idx[0]);
+    if (pay[worst] >= -1e-9) return pay.map((v) => Math.max(0, v));
+    paying[worst] = false;
+  }
+  return proportional(incomes, total);
+}
+
+/** L'objectif d'une règle ; « melange » : l'ancien curseur entre prorata et même reste. */
+export function goalOf(rule: ShareRule): ShareGoal | 'melange' {
+  if (rule.goal) return rule.goal;
+  return rule.blend <= 0 ? 'prorata' : rule.blend >= 100 ? 'reste' : 'melange';
+}
+
+export const DEFAULT_GAP = 10;
+
 export interface PeriodShare {
   months: string[];
   /** Part de chacun (somme 1). */
@@ -123,17 +171,8 @@ export interface PeriodShare {
 const isRuled = (e: Expense) => e.kind === 'depense' && e.split.mode === 'foyer';
 const activeIds = (state: AppState): PersonId[] => state.people.filter((p) => !p.left).map((p) => p.id);
 
-const memo = new WeakMap<AppState, Map<string, PeriodShare>>();
-
-/** La répartition du foyer pour le mois `m` (selon la règle et la période choisies). */
-export function periodShare(state: AppState, m: string): PeriodShare {
-  const rule = ruleOf(state);
-  const key = `${rule.mode}|${rule.period}|${rule.blend}|${m}`;
-  let cache = memo.get(state);
-  if (!cache) memo.set(state, (cache = new Map()));
-  const hit = cache.get(key);
-  if (hit) return hit;
-
+/** La répartition du mois `m` avec une règle donnée (celle du foyer, ou une autre pour comparer). */
+export function shareWith(state: AppState, rule: ShareRule, m: string): PeriodShare {
   const ids = activeIds(state);
   const months = rule.mode === 'revenus' ? windowOf(rule.period, m) : [m];
   const home = state.finance.currency;
@@ -153,13 +192,8 @@ export function periodShare(state: AppState, m: string): PeriodShare {
       else incomes[p] = v;
     }
     if (!missing.length && ids.length) {
-      const inc = ids.map((p) => incomes[p]);
       // Le calcul se fait sur le total de la période ; sans dépense encore, sur une dépense de référence
-      const base = total > 0 ? total : 100_000;
-      const t = Math.max(0, Math.min(100, rule.blend)) / 100;
-      const prop = proportional(inc, base);
-      const eq = equalRemaining(inc, base);
-      const pay = ids.map((_, i) => (1 - t) * prop[i] + t * eq[i]);
+      const pay = payFor(rule, ids.map((p) => incomes[p]), total > 0 ? total : 100_000);
       const sum = pay.reduce((a, b) => a + b, 0);
       if (sum > 0) weights = Object.fromEntries(ids.map((p, i) => [p, pay[i] / sum]));
     }
@@ -167,9 +201,202 @@ export function periodShare(state: AppState, m: string): PeriodShare {
 
   const pays = Object.fromEntries(ids.map((p) => [p, Math.round(total * (weights[p] ?? 0))]));
   const keeps = Object.fromEntries(ids.filter((p) => p in incomes).map((p) => [p, incomes[p] - pays[p]]));
-  const out: PeriodShare = { months, weights, missing, incomes, total, pays, keeps };
-  cache.set(key, out);
+  return { months, weights, missing, incomes, total, pays, keeps };
+}
+
+/** Ce que chacun paie d'un montant, selon l'objectif de la règle. */
+function payFor(rule: ShareRule, inc: number[], amount: number): number[] {
+  const goal = goalOf(rule);
+  if (goal === 'prorata') return proportional(inc, amount);
+  if (goal === 'reste') return equalRemaining(inc, amount);
+  if (goal === 'ecart') return targetGap(inc, amount, rule.gap ?? DEFAULT_GAP);
+  const t = Math.max(0, Math.min(100, rule.blend)) / 100;
+  const prop = proportional(inc, amount);
+  const eq = equalRemaining(inc, amount);
+  return inc.map((_, i) => (1 - t) * prop[i] + t * eq[i]);
+}
+
+const memo = new WeakMap<AppState, Map<string, PeriodShare>>();
+
+/** La répartition du foyer pour le mois `m` (selon la règle et la période choisies). */
+export function periodShare(state: AppState, m: string): PeriodShare {
+  let cache = memo.get(state);
+  if (!cache) memo.set(state, (cache = new Map()));
+  const hit = cache.get(m);
+  if (hit) return hit;
+  const out = shareWith(state, ruleOf(state), m);
+  cache.set(m, out);
   return out;
+}
+
+/**
+ * L'écart réel : ce que garde celui qui gagne le plus, en pourcentage de plus que celui qui gagne le moins.
+ * null si on ne peut pas le dire (revenus manquants ou égaux, reste nul).
+ */
+export function gapOf(share: PeriodShare): { high: PersonId; low: PersonId; pct: number } | null {
+  const ids = Object.keys(share.keeps);
+  if (ids.length < 2 || ids.some((p) => !(p in share.incomes))) return null;
+  const high = ids.reduce((a, p) => (share.incomes[p] > share.incomes[a] ? p : a), ids[0]);
+  const low = ids.reduce((a, p) => (share.incomes[p] < share.incomes[a] ? p : a), ids[0]);
+  if (high === low || share.keeps[low] <= 0) return null;
+  return { high, low, pct: (share.keeps[high] / share.keeps[low] - 1) * 100 };
+}
+
+export interface GoalOption {
+  id: 'egal' | ShareGoal;
+  /** L'écart visé, pour l'option « écart ». */
+  gap?: number;
+  weights: Record<PersonId, number>;
+  pays: Record<PersonId, number>;
+  keeps: Record<PersonId, number>;
+  /** L'écart obtenu : ce que garde en plus celui qui gagne le plus (en %), si on peut le dire. */
+  result: number | null;
+  /** C'est le réglage actuel du foyer. */
+  current: boolean;
+}
+
+export interface GoalComparison {
+  months: string[];
+  /** Le montant sur lequel on compare. */
+  amount: number;
+  /** Faute de dépenses « Foyer » sur la période : toutes les dépenses de la période, ou 1 000 pour l'exemple. */
+  reference: 'foyer' | 'toutes' | 'exemple';
+  incomes: Record<PersonId, number>;
+  options: GoalOption[];
+}
+
+/** Ce que donnerait chaque option sur la période en cours, pour choisir en voyant les chiffres (null : revenus à saisir). */
+export function compareGoals(state: AppState, m: string): GoalComparison | null {
+  const rule = ruleOf(state);
+  const base = shareWith(state, { ...rule, mode: 'revenus' }, m);
+  const ids = activeIds(state);
+  if (base.missing.length || ids.length < 2) return null;
+  const home = state.finance.currency;
+  let amount = base.total;
+  let reference: GoalComparison['reference'] = 'foyer';
+  if (amount <= 0) {
+    amount = state.expenses.filter((e) => e.kind === 'depense' && base.months.includes(monthOf(e.date))).reduce((a, e) => a + homeAmount(e, home), 0);
+    reference = 'toutes';
+  }
+  if (amount <= 0) {
+    amount = 100_000;
+    reference = 'exemple';
+  }
+  const inc = ids.map((p) => base.incomes[p]);
+  const goal = goalOf(rule);
+  const gap = rule.gap ?? DEFAULT_GAP;
+  const on = rule.mode === 'revenus';
+  const option = (id: GoalOption['id'], pay: number[], current: boolean, g?: number): GoalOption => {
+    const parts = apportion(amount, pay.some((v) => v > 0) ? pay : ids.map(() => 1));
+    const pays = Object.fromEntries(ids.map((p, i) => [p, parts[i]]));
+    const keeps = Object.fromEntries(ids.map((p, i) => [p, inc[i] - parts[i]]));
+    const weights = Object.fromEntries(ids.map((p, i) => [p, parts[i] / amount]));
+    const result = gapOf({ months: base.months, weights, missing: [], incomes: base.incomes, total: amount, pays, keeps });
+    return { id, ...(g === undefined ? {} : { gap: g }), weights, pays, keeps, result: result ? result.pct : null, current };
+  };
+  return {
+    months: base.months,
+    amount,
+    reference,
+    incomes: base.incomes,
+    options: [
+      option('egal', ids.map(() => 1), rule.mode === 'egal'),
+      option('prorata', proportional(inc, amount), on && goal === 'prorata'),
+      option('ecart', targetGap(inc, amount, gap), on && goal === 'ecart', gap),
+      option('reste', equalRemaining(inc, amount), on && goal === 'reste'),
+    ],
+  };
+}
+
+/**
+ * L'ancien curseur « entre prorata et même reste » devient un écart choisi : celui que le curseur
+ * donnait avec les chiffres du moment (10 % si on ne peut pas le calculer).
+ */
+export function migrateRule(state: AppState, today: ISODate): AppState {
+  const rule = state.finance.rule;
+  if (!rule || rule.goal) return state;
+  const goal = goalOf(rule);
+  if (goal !== 'melange') return setRule(state, { goal });
+  const now = gapOf(shareWith(state, { ...rule, mode: 'revenus' }, monthOf(today)));
+  return setRule(state, { goal: 'ecart', gap: now ? Math.max(0, Math.round(now.pct)) : DEFAULT_GAP });
+}
+
+/* ---------- Le rappel pour mettre à jour ses revenus ---------- */
+
+const monthIndex = (m: string) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1;
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const daysIn = (m: string) => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
+/** Jour de la semaine d'une date, 0 = lundi. */
+const dow = (m: string, day: number) => (new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, day).getDay() + 6) % 7;
+
+export const DEFAULT_REMINDER = (month: string): IncomeReminder => ({ every: 1, kind: 'date', day: 1, nth: 1, weekday: 0, start: month });
+
+/** Le rappel tombe-t-il ce mois-là ? */
+export const reminderMonth = (r: IncomeReminder, m: string): boolean => {
+  const d = monthIndex(m) - monthIndex(r.start);
+  return ((d % r.every) + r.every) % r.every === 0;
+};
+
+/** Le jour du rappel dans un mois donné (sans regarder si le rappel tombe ce mois-là). */
+export function reminderDay(r: IncomeReminder, m: string): ISODate {
+  const last = daysIn(m);
+  let day: number;
+  if (r.kind === 'date') day = r.day >= 29 ? last : Math.max(1, Math.min(r.day, last));
+  else if (r.nth === -1) day = last - ((dow(m, last) - r.weekday + 7) % 7);
+  else day = 1 + ((r.weekday - dow(m, 1) + 7) % 7) + 7 * (r.nth - 1);
+  return `${m}-${pad2(day)}`;
+}
+
+/** Le dernier rappel passé (aujourd'hui compris), ou null s'il n'y en a pas encore eu. */
+export function lastReminder(r: IncomeReminder, today: ISODate): ISODate | null {
+  for (let k = 0, m = monthOf(today); k <= r.every && monthIndex(m) >= monthIndex(r.start); k++, m = shiftMonth(m, -1)) {
+    if (reminderMonth(r, m) && reminderDay(r, m) <= today) return reminderDay(r, m);
+  }
+  return null;
+}
+
+/** Le prochain rappel (aujourd'hui compris). */
+export function nextReminder(r: IncomeReminder, today: ISODate): ISODate {
+  let m = monthOf(today) < r.start ? r.start : monthOf(today);
+  for (let k = 0; k < 30; k++, m = shiftMonth(m, 1)) {
+    if (reminderMonth(r, m) && reminderDay(r, m) >= today) return reminderDay(r, m);
+  }
+  return reminderDay(r, m);
+}
+
+/** Le rappel du foyer, s'il sert (répartition selon les revenus, rappel réglé). */
+export function incomeReminderOf(state: AppState): IncomeReminder | null {
+  const rule = ruleOf(state);
+  return rule.mode === 'revenus' && rule.reminder ? rule.reminder : null;
+}
+
+/**
+ * Qui doit mettre à jour ses revenus : le dernier rappel est passé et la personne n'a rien saisi depuis.
+ * `since` : le début de ce jour-là (en millisecondes), donné par l'appelant pour son fuseau horaire.
+ */
+export function incomesDue(state: AppState, today: ISODate, startOf: (d: ISODate) => number): { date: ISODate; people: PersonId[] } | null {
+  const r = incomeReminderOf(state);
+  if (!r) return null;
+  const date = lastReminder(r, today);
+  if (!date) return null;
+  const since = startOf(date);
+  const people = activeIds(state).filter((p) => !(state.incomes ?? []).some((x) => x.person === p && x.at >= since));
+  return people.length ? { date, people } : null;
+}
+
+/** « Rien n'a changé » : les derniers revenus saisis sont confirmés pour ce mois. */
+export function confirmIncome(state: AppState, person: PersonId, month: string, now: number): AppState {
+  const last = incomeAt(state, person, month);
+  return last === null ? state : setIncome(state, person, month, last, now);
+}
+
+/** « tous les 3 mois, le premier lundi » */
+export function reminderLabel(r: IncomeReminder): string {
+  const every = r.every === 1 ? 'chaque mois' : r.every === 12 ? 'chaque année' : `tous les ${r.every} mois`;
+  const days = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+  const nth = r.nth === -1 ? 'dernier' : r.nth === 1 ? 'premier' : `${r.nth}e`;
+  const when = r.kind === 'date' ? (r.day >= 29 ? 'le dernier jour du mois' : r.day === 1 ? 'le 1er' : `le ${r.day}`) : `le ${nth} ${days[r.weekday] ?? 'lundi'} du mois`;
+  return `${every}, ${when}`;
 }
 
 /**
