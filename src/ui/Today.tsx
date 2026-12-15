@@ -83,6 +83,23 @@ export function Today({ state, today, idx, open }: Props) {
   const people = peopleOf(state);
   const roomName = (id: string | null) => (id ? state.rooms.find((r) => r.id === id)?.name ?? 'Pièce supprimée' : 'Global');
 
+  /* Tâches de pièce sautées aujourd'hui, regroupées par tâche globale qui les remplace (une seule note par globale) */
+  const skippedGroups = useMemo(() => {
+    const groups = new Map<string, { by: Task; tasks: Task[] }>();
+    for (const s of plan.skipped) {
+      const g = groups.get(s.by.id);
+      if (g) g.tasks.push(s.task);
+      else groups.set(s.by.id, { by: s.by, tasks: [s.task] });
+    }
+    return [...groups.values()].map((g) => {
+      // Même nom que la globale : la pièce suffit ; sinon « Nom (Pièce) »
+      const same = g.tasks.every((t) => t.name === g.by.name);
+      const parts = g.tasks.map((t) => (same ? roomName(t.roomId) : `« ${t.name} » (${roomName(t.roomId)})`));
+      const list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' et ' + parts[parts.length - 1] : parts[0];
+      return { by: g.by, same, list };
+    });
+  }, [plan.skipped, state.rooms]);
+
   /* Filtres */
   const [who, setWho] = useState<'all' | PersonId>('all');
   const [room, setRoom] = useState('all');
@@ -418,9 +435,9 @@ export function Today({ state, today, idx, open }: Props) {
       ) : null}
       {plan.spread.length ? <SpreadNote tasks={plan.spread} /> : null}
 
-      {plan.skipped.map((s) => (
-        <p className="note" key={s.task.id}>
-          {s.task.name} : sautée aujourd'hui, car « {s.by.name} » est prévue.
+      {skippedGroups.map((g) => (
+        <p className="note" key={g.by.id}>
+          « {g.by.name} » est prévue pour tout le logement : {g.same ? `pas besoin de la faire en plus aujourd'hui dans ${g.list}` : `elle remplace aujourd'hui ${g.list}`}.
         </p>
       ))}
 
