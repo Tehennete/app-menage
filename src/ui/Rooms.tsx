@@ -7,7 +7,7 @@ import { Bar, LEVEL_COLOR, LEVEL_LABEL, type Modal, HeadCat } from './common';
 import { BlinkCat, Cat, Icon, moodOf } from './sprites';
 import { AnimalsStrip } from './Animals';
 import { Apartment, RoomHD, RoomScene, placePets, roomKey, sceneKind } from './Apartment';
-import { ROOM_KINDS, roomKind } from './roomKinds';
+import { KIND_GROUPS, ROOM_KINDS, roomKind } from './roomKinds';
 
 const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
@@ -110,6 +110,7 @@ function RoomList({ state, today, idx, open, rs, all, openRoom }: {
       )}
 
       {adding ? (
+        <>
         <form
           className="addbar"
           onSubmit={(e) => {
@@ -123,9 +124,18 @@ function RoomList({ state, today, idx, open, rs, all, openRoom }: {
             openRoom(id);
           }}
         >
-          <input className="input grow" autoFocus aria-label="Nom de la nouvelle pièce" placeholder="Par exemple : Chambre d'amis" value={newName} onChange={(e) => setNewName(e.target.value)} />
+          <input className="input grow" autoFocus list="genres-de-pieces" aria-label="Nom de la nouvelle pièce" placeholder="Par exemple : Garage, Jardin, Escaliers" value={newName} onChange={(e) => setNewName(e.target.value)} />
+          <datalist id="genres-de-pieces">
+            {ROOM_KINDS.filter((k) => k.id !== 'autre').map((k) => <option key={k.id} value={k.label.split(',')[0]} />)}
+          </datalist>
           <button type="submit" className="btn small primary" disabled={!newName.trim()}>Créer</button>
         </form>
+        {newName.trim() ? (
+          <span className="hint addbar-hint" role="status">
+            Dessin : {ROOM_KINDS.find((k) => k.id === roomKind(newName))?.label ?? 'Autre'} (modifiable ensuite dans la pièce).
+          </span>
+        ) : null}
+        </>
       ) : (
         <button type="button" className="btn" onClick={() => setAdding(true)}>+ Nouvelle pièce</button>
       )}
@@ -203,23 +213,28 @@ function RoomPage({ state, today, idx, open, rs, room, back }: {
           </button>
           {kindsOpen ? (
           <>
-          <div className="kindgrid" role="group" aria-label="Type de pièce">
-            {ROOM_KINDS.map((k) => {
-              const on = kind === k.id;
-              return (
-                <button
-                  key={k.id}
-                  type="button"
-                  className={'kindbtn' + (on ? ' on' : '')}
-                  aria-pressed={on}
-                  onClick={() => update((s) => setRoomKind(s, stored.id, k.id === roomKind(stored.name) ? null : k.id))}
-                >
-                  <span className="kind-art"><RoomHD kind={k.id} level="ok" seed="apercu" /></span>
-                  <span>{k.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          {KIND_GROUPS.map((group) => (
+            <div key={group} className="col tight">
+              <span className="field-label">{group}</span>
+              <div className="kindgrid" role="group" aria-label={'Type de pièce : ' + group}>
+                {ROOM_KINDS.filter((k) => k.group === group).map((k) => {
+                  const on = kind === k.id;
+                  return (
+                    <button
+                      key={k.id}
+                      type="button"
+                      className={'kindbtn' + (on ? ' on' : '')}
+                      aria-pressed={on}
+                      onClick={() => update((s) => setRoomKind(s, stored.id, k.id === roomKind(stored.name) ? null : k.id))}
+                    >
+                      <span className="kind-art"><RoomHD kind={k.id} level="ok" seed="apercu" /></span>
+                      <span>{k.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
           <span className="hint">{stored.kind ? 'Choisi à la main.' : "Deviné d'après le nom : choisissez-en un autre si besoin."} Le type donne les meubles du dessin.</span>
           </>
           ) : null}
