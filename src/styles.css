@@ -579,8 +579,11 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .row.activity .row-main { display: flex; flex-direction: column; text-align: left; }
 
 /* Le chat en haut à droite : bouton vers les réglages */
-.headcat { position: relative; padding: 2px; background: none; border: 0; line-height: 0; cursor: pointer; flex: none; }
-.headcat:active { transform: translateY(1px); }
+/* Le chat des réglages : un vrai bouton (cadre, ombre, il s'enfonce sous le doigt) */
+.headcat { position: relative; display: flex; align-items: center; justify-content: center; flex: none; min-width: 58px; height: 48px; padding: 0 8px; background: var(--card); border: 2px solid var(--line); box-shadow: 3px 3px 0 var(--line); line-height: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.headcat::after { content: ''; position: absolute; inset: 0; border-top: 2px solid rgba(255, 255, 255, .07); pointer-events: none; }
+.headcat:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--line); }
+.headcat:focus-visible { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .headcat-gear { position: absolute; right: -2px; bottom: -2px; padding: 2px; background: var(--card); border: 2px solid var(--line); line-height: 0; }
 .card.petcard { display: flex; flex-direction: row; align-items: center; gap: 12px; text-align: left; width: 100%; }
 .petcard .due { color: var(--urgent); }
@@ -742,3 +745,60 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 
 /* Les animaux se rangent par profondeur dans leur pièce seulement : jamais par-dessus la barre d'onglets ou le menu */
 .aptile-art { isolation: isolate; }
+
+/* ---------- La visite guidée (tour.tsx) ---------- */
+.tour { position: fixed; inset: 0; z-index: 50; touch-action: none; -webkit-tap-highlight-color: transparent; }
+/* Le trou de lumière : tout le reste est assombri par son ombre */
+.tour-hole { position: fixed; box-shadow: 0 0 0 200vmax rgba(8, 6, 16, .8); pointer-events: none; transition: left 320ms cubic-bezier(.3, 1.2, .5, 1), top 320ms cubic-bezier(.3, 1.2, .5, 1), width 320ms cubic-bezier(.3, 1.2, .5, 1), height 320ms cubic-bezier(.3, 1.2, .5, 1); }
+.tour-hole.lit { outline: 2px solid var(--accent); outline-offset: 0; }
+.tour-hole.lit::after { content: ''; position: absolute; inset: -2px; border: 2px solid var(--accent); animation: tour-ring 1.6s ease-out infinite; }
+@keyframes tour-ring { 0% { opacity: .9; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(1.08, 1.25); } }
+
+.tour-bubble { position: fixed; width: min(360px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--card); border: 2px solid var(--line); box-shadow: 4px 4px 0 var(--line); transition: top 320ms cubic-bezier(.3, 1.2, .5, 1), left 320ms cubic-bezier(.3, 1.2, .5, 1); }
+.tour-body { display: flex; align-items: flex-start; gap: 12px; animation: tour-pop 260ms cubic-bezier(.3, 1.4, .5, 1) backwards; }
+.tour-bubble.big .tour-body { flex-direction: column; align-items: center; text-align: center; padding-top: 6px; }
+@keyframes tour-pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.tour-cat { position: relative; flex: none; line-height: 0; animation: tour-hop 420ms cubic-bezier(.34, 1.5, .6, 1) 120ms backwards; }
+.tour-bubble.big .tour-cat { animation: tour-hop 420ms cubic-bezier(.34, 1.5, .6, 1) 120ms backwards, tour-bob 2.2s ease-in-out 600ms infinite; }
+@keyframes tour-hop { 0% { transform: translateY(0); } 40% { transform: translateY(-9px); } 100% { transform: translateY(0); } }
+@keyframes tour-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+.tour-title { color: var(--accent); font-size: 17px; }
+.tour-text { font-size: 15px; line-height: 1.4; }
+.tour-dots { display: flex; justify-content: center; gap: 5px; }
+.tour-dots i { width: 7px; height: 7px; background: var(--dash); transition: background 200ms, transform 200ms; }
+.tour-dots i.seen { background: var(--muted); }
+.tour-dots i.on { background: var(--accent); transform: scale(1.3); }
+.tour-actions { display: flex; align-items: center; gap: 8px; }
+.tour-actions .btn { min-height: 40px; }
+.tour-prev { min-width: 40px; padding: 0; }
+
+/* La patte qui montre le geste */
+.tour-paw { position: absolute; line-height: 0; color: var(--accent); filter: drop-shadow(2px 2px 0 var(--line)); pointer-events: none; }
+.tour-paw.tap { right: -8px; bottom: -14px; animation: tour-tap 1.3s ease-in-out infinite; }
+@keyframes tour-tap { 0%, 100% { transform: translate(6px, 8px); } 35%, 55% { transform: translate(0, 0) scale(.86); } }
+.tour-zones { position: fixed; inset: 8px 8px calc(8px + env(safe-area-inset-bottom)); display: grid; grid-template-rows: 2fr 1fr; gap: 8px; pointer-events: none; }
+.tour-zone { position: relative; display: flex; flex-direction: column; align-items: center; gap: 14px; padding-top: 22px; border: 2px dashed var(--dash); color: var(--muted); animation: tour-pop 300ms ease-out backwards; }
+.tour-zone.pages { justify-content: center; padding-top: 0; animation-delay: 120ms; }
+.tour-zone .px { font-size: 14px; letter-spacing: 1px; text-transform: uppercase; }
+.tour-paw.swipe { position: relative; animation: tour-swipe 1.8s cubic-bezier(.4, 0, .3, 1) infinite; }
+.tour-paw.swipe.late { animation-delay: .9s; }
+@keyframes tour-swipe { 0% { transform: translateX(70px); opacity: 0; } 15% { opacity: 1; } 70% { transform: translateX(-70px); opacity: 1; } 85%, 100% { transform: translateX(-70px); opacity: 0; } }
+
+/* La fin : quelques étoiles autour du chat */
+.tour-star { position: absolute; width: 6px; height: 6px; background: var(--accent); box-shadow: 0 0 0 2px var(--line); animation: tour-star 1.4s ease-in-out infinite; }
+.tour-star.s1 { left: -14px; top: 4px; }
+.tour-star.s2 { right: -16px; top: -6px; animation-delay: .35s; background: var(--ok); }
+.tour-star.s3 { right: -6px; bottom: -4px; animation-delay: .7s; background: var(--urgent); }
+@keyframes tour-star { 0%, 100% { transform: scale(0) rotate(0); } 50% { transform: scale(1) rotate(45deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .tour-hole, .tour-bubble { transition: none; }
+  .tour-hole.lit::after, .tour-paw, .tour-cat, .tour-star, .tour-body, .tour-zone { animation: none !important; }
+}
+/* Le bouton de la page ou de l'onglet, rallumé par-dessus l'ombre */
+.tour-mark { position: fixed; display: flex; pointer-events: none; animation: tour-mark 420ms cubic-bezier(.34, 1.5, .6, 1) backwards; }
+.tour-mark > * { flex: 1; width: 100%; height: 100%; margin: 0; }
+.tour-mark.of-sub > * { background: var(--accent); color: var(--line); }
+.tour-mark.of-nav { background: var(--card); outline: 2px solid var(--accent); }
+.tour-mark.of-nav > * { color: var(--accent); }
+@keyframes tour-mark { from { opacity: 0; transform: scale(.8); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tour-mark { animation: none; } }

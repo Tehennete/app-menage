@@ -1,6 +1,7 @@
 import { exportBackup } from './Backup';
 import { RecurringPanel, RulePanel } from './Share';
 import { type HeadBadge, saveHeadBadge, useHeadBadge } from './headBadge';
+import { requestTour } from './tour';
 import { useRef, useState } from 'react';
 import { itemSortOf, setFavCount, setItemSort } from '../engine/catalog';
 import { pricesOn, setPricesOn } from '../engine/prices';
@@ -946,6 +947,9 @@ export function SettingsSheet({ state, today, tab: initialTab, open, close }: { 
           <h3>Cet appareil</h3>
           <SoundPrefsPanel />
           <HeadBadgePanel />
+          <button type="button" className="btn with-icon center" onClick={() => { close(); requestTour(); }}>
+            <Icon name="paw" size={16} /> Revoir la visite guidée
+          </button>
           <h3>Rappels sur cet appareil</h3>
           <RemindersPanel />
         </>

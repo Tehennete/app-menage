@@ -29,6 +29,7 @@ const RecurringSheet = lazy(() => import('./ui/Share').then((m) => ({ default: m
 import { unreadNotes } from './engine/together';
 import { OneOffSheet, SettingsSheet, TaskEditor, TaskSheet, WhenSheet } from './ui/Sheets';
 import { useSwipe } from './ui/swipe';
+import { Tour, initTour, useTourWanted } from './ui/tour';
 
 type Tab = 'menage' | 'courses' | 'finances' | 'nous' | 'bilan';
 type Sub = 'today' | 'rooms' | 'week';
@@ -103,15 +104,16 @@ function useNav() {
     };
   }, []);
 
-  const go = useCallback((patch: Partial<Nav>) => {
+  const go = useCallback((patch: Partial<Nav>, replace = false) => {
     const cur = navRef.current;
     const next: Nav = { ...cur, ...patch };
     if ('room' in patch && patch.room === undefined) delete next.room;
     if (JSON.stringify(next) === JSON.stringify(cur)) return;
     // Passer d'une fenêtre à une autre remplace l'étape : « retour » ferme la fenêtre
-    // (sauf sur l'entrée « garde », qu'on laisse toujours en dessous)
+    // (sauf sur l'entrée « garde », qu'on laisse toujours en dessous).
+    // La visite guidée remplace aussi : elle tient en une seule étape de l'historique.
     const st = history.state as { guard?: boolean } | null;
-    if (cur.modal && patch.modal && !st?.guard) history.replaceState({ nav: next }, '');
+    if ((replace || (cur.modal && patch.modal)) && !st?.guard) history.replaceState({ ...(replace ? st : null), nav: next }, '');
     else history.pushState({ nav: next }, '');
     navRef.current = next;
     setNav(next);
@@ -193,6 +195,9 @@ export function App() {
   const today = useToday();
   const { nav, go, openModal, closeModal, back, exitHint } = useNav();
   const { tab, sub, modal } = nav;
+  // La visite guidée : au premier lancement sur cet appareil, ou relancée depuis les réglages
+  useState(() => initTour(ready));
+  const tour = useTourWanted() && ready && !modal;
   const room = nav.room === undefined ? undefined : nav.room === 'global' ? null : nav.room;
   // Arriver sur Ménage (ou toucher Ménage) montre toujours Aujourd'hui
   const setTab = (t: Tab) => go({ tab: t, room: undefined, modal: null, ...(t === 'menage' ? { sub: 'today' as Sub } : {}) });
@@ -205,7 +210,7 @@ export function App() {
         if (next) setTab(next.id);
       },
     },
-    !modal,
+    !modal && !tour,
   );
   const setSub = (x: Sub) => go({ sub: x, room: undefined, modal: null });
   const setModal = openModal;
@@ -332,7 +337,7 @@ export function App() {
         )}
       </main>
 
-      {modal ? null : <MedalCeremony state={state} today={today} />}
+      {modal || tour ? null : <MedalCeremony state={state} today={today} />}
       <UpdateBar />
 
       <nav className="nav" aria-label="Navigation" style={{ '--i': Math.max(0, TABS.findIndex((t) => t.id === tab)) } as CSSProperties}>
@@ -346,6 +351,7 @@ export function App() {
         ))}
       </nav>
 
+      {tour ? <Tour state={state} go={(t, x) => go({ tab: t, ...(x ? { sub: x } : {}), room: undefined, modal: null }, true)} /> : null}
       {exitHint ? <div className="toast" role="status">Encore « retour » pour quitter l'app</div> : null}
       {modal?.kind === 'task' ? <TaskSheet state={state} today={today} idx={idx} id={modal.id} open={setModal} close={close} /> : null}
       {modal?.kind === 'when' ? <WhenSheet state={state} today={today} id={modal.id} close={close} /> : null}
