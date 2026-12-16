@@ -4,6 +4,9 @@ import type { Animal, AppState, Coat, Level, Person, PersonId } from '../engine/
 import { HARDNESS_NAMES } from '../engine/engine';
 import { BlinkCat, Cat, Icon, type Mood, furColor } from './sprites';
 
+import { seasonDef, useSeason } from './season';
+import { useToday } from '../store';
+
 export const LEVEL_COLOR: Record<Level, string> = { ok: 'var(--ok)', todo: 'var(--todo)', urgent: 'var(--urgent)' };
 export const LEVEL_LABEL: Record<Level, string> = { ok: 'Fait', todo: 'À faire', urgent: 'Urgent' };
 
@@ -132,12 +135,16 @@ export function Avatar({ person, size = 24, mood, label }: { person: Person; siz
  * Si le foyer a des animaux, c'est l'un d'eux (un différent selon la page).
  */
 export function HeadCat({ state, fur = 'gris', open, index = 0, tab }: { state?: AppState; fur?: Coat; open: (m: Modal) => void; index?: number; tab?: SettingsTab }) {
-  const pet = state?.animals.length ? state.animals[index % state.animals.length] : null;
+  const mine = state?.animals.length ? state.animals[index % state.animals.length] : null;
+  // Pendant un thème de saison, le chat du haut de page met l'accessoire de la saison
+  const season = useSeason(useToday());
+  const hat = season ? seasonDef(season).hat : null;
+  const pet = mine && hat ? { ...mine, acc: hat } : mine;
   const badge = useHeadBadge();
   return (
     <button type="button" className={'headcat ' + badge} aria-label="Réglages" title="Réglages" onClick={() => open({ kind: 'settings', tab })}>
       <span className="headcat-art">
-        {pet ? <AnimalAvatar animal={pet} size={40} blink /> : <BlinkCat fur={fur} mood="ok" size={40} />}
+        {pet ? <AnimalAvatar animal={pet} size={40} blink /> : <BlinkCat fur={fur} mood="ok" size={40} acc={hat ?? undefined} />}
         <HeadBadgeArt badge={badge} size={40} />
       </span>
     </button>

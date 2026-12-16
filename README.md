@@ -166,6 +166,10 @@ Dans l'app : Réglages > Rappels sur cet appareil > Activer, puis « Envoyer un 
 - **Pièces et groupes** : choisis dans des menus, avec « + Nouvelle pièce » ou « + Nouveau
   groupe » en bas ; ajout, renommage et suppression dans les réglages.
 
+## Thèmes de saison
+
+Six thèmes de deux à trois semaines (Saint-Valentin, printemps, été, automne, Halloween, Noël) changent les couleurs, l'accessoire du chat du haut de page, ce qui flotte derrière les cartes et le décor des pièces. Les dates et les accessoires sont dans `src/ui/season.ts`, les couleurs à la fin de `src/styles.css`, le décor des pièces dans `seasonGround` et `seasonDecor` de `src/ui/roomHD.ts`. Chaque appareil peut les couper, en garder un ou les essayer tous (Réglages, onglet Moi).
+
 ## Nouveautés affichées dans l'app
 
 Quand une nouvelle version est en ligne, le bandeau « Nouvelle version prête » a un bouton « i » qui dit ce qui change avant de recharger. La liste est aussi dans Réglages, onglet Moi.

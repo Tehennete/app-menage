@@ -10,6 +10,8 @@ import { Cat, Icon, type IconName } from './ui/sprites';
 import { Today } from './ui/Today';
 import { Rooms } from './ui/Rooms';
 import { warmRooms } from './ui/Apartment';
+import { useSeason } from './ui/season';
+import { SeasonArena, SeasonSky } from './ui/SeasonUI';
 import { Week } from './ui/Week';
 import { Onboarding } from './ui/Onboarding';
 import { AccountForm, JoinForm } from './ui/Account';
@@ -233,11 +235,13 @@ export function App() {
   useEffect(() => {
     if (state.recurring?.length) update((s) => materializeRecurring(s, today, Date.now()));
   }, [today, state.recurring]);
+  // Le thème de saison de cet appareil (ou celui qu'on essaie dans l'arène)
+  const season = useSeason(today);
   // Les dessins des pièces sont préparés au repos : la page Pièces s'ouvre sans attendre
   useEffect(() => {
-    const t = setTimeout(() => { const r = roomsState(state, today, idx); warmRooms(state, [...r.rooms, r.global]); }, 1500);
+    const t = setTimeout(() => { const r = roomsState(state, today, idx); warmRooms(state, [...r.rooms, r.global], season); }, 1500);
     return () => clearTimeout(t);
-  }, [state, today, idx]);
+  }, [state, today, idx, season]);
   const close = closeModal;
   const me = useMe();
   const unread = me ? unreadNotes(state, me).length : 0;
@@ -291,6 +295,7 @@ export function App() {
 
   return (
     <div className="app">
+      <SeasonSky season={season} />
       <main>
         {tab === 'menage' ? (
           <>
@@ -338,6 +343,7 @@ export function App() {
       </main>
 
       {modal || tour ? null : <MedalCeremony state={state} today={today} />}
+      <SeasonArena today={today} />
       <UpdateBar />
 
       <nav className="nav" aria-label="Navigation" style={{ '--i': Math.max(0, TABS.findIndex((t) => t.id === tab)) } as CSSProperties}>

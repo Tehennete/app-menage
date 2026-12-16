@@ -8,6 +8,8 @@ import { ANCHOR_X, ANCHOR_Y, SW, smallPetArt } from './petSmall';
 import { type WordStyle, glyphArt, glyphWidth } from './pixelWords';
 import { FLOOR_WALK, HD_H, HD_W, perchesOf, roomArtHD } from './roomHD';
 import { Pixels } from './sprites';
+import { type Season, useSeason } from './season';
+import { useToday } from '../store';
 
 /** Petit hachage stable, pour placer les animaux toujours de la même façon un jour donné. */
 const hash = (s: string) => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
@@ -59,11 +61,11 @@ function persistCache() {
 }
 
 /** La pièce dessinée en détail (64 × 48), rendue une fois en image et gardée en mémoire. */
-function roomImage(kind: RoomKind, level: Level | null, seed: string): string | null {
-  const id = `${kind}-${level ?? 'none'}-${seed}`;
+function roomImage(kind: RoomKind, level: Level | null, seed: string, season: Season | null): string | null {
+  const id = `${kind}-${level ?? 'none'}-${seed}${season ? '-' + season : ''}`;
   let url = hdCache.get(id);
   if (url) return url;
-  const a = roomArtHD(kind, level, seed);
+  const a = roomArtHD(kind, level, seed, undefined, season);
   const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
   const ctx = canvas?.getContext('2d');
   if (!canvas || !ctx) return null;
@@ -80,20 +82,21 @@ function roomImage(kind: RoomKind, level: Level | null, seed: string): string | 
 }
 
 /** Prépare, pendant que l'app est au repos, les dessins des pièces qu'on risque d'ouvrir. */
-export function warmRooms(state: AppState, rooms: RoomState[]) {
-  const todo = rooms.map((r) => [sceneKind(state, r), r.level, roomKey(r)] as const).filter(([k, l, s]) => !hdCache.has(`${k}-${l ?? 'none'}-${s}`));
+export function warmRooms(state: AppState, rooms: RoomState[], season: Season | null = null) {
+  const todo = rooms.map((r) => [sceneKind(state, r), r.level, roomKey(r)] as const).filter(([k, l, s]) => !hdCache.has(`${k}-${l ?? 'none'}-${s}${season ? '-' + season : ''}`));
   const idle = (cb: () => void) => ('requestIdleCallback' in window ? window.requestIdleCallback(cb, { timeout: 3000 }) : setTimeout(cb, 200));
   const step = () => {
     const next = todo.shift();
     if (!next) return;
-    roomImage(next[0], next[1], next[2]);
+    roomImage(next[0], next[1], next[2], season);
     idle(step);
   };
   if (todo.length) idle(step);
 }
 
 export function RoomHD({ kind, level, seed, alt }: { kind: RoomKind; level: Level | null; seed: string; alt?: string }) {
-  const url = roomImage(kind, level, seed);
+  const season = useSeason(useToday());
+  const url = roomImage(kind, level, seed, season);
   return url ? <img className="px-art room-img" src={url} alt={alt ?? ''} width={HD_W * 6} height={HD_H * 6} draggable={false} /> : null;
 }
 

@@ -4,6 +4,7 @@ import { type HeadBadge, saveHeadBadge, useHeadBadge } from './headBadge';
 import { requestTour } from './tour';
 import { NewsList } from './UpdateBar';
 import { NOTES } from './news';
+import { SeasonSettings } from './SeasonUI';
 import { useRef, useState } from 'react';
 import { itemSortOf, setFavCount, setItemSort } from '../engine/catalog';
 import { pricesOn, setPricesOn } from '../engine/prices';
@@ -1100,6 +1101,7 @@ export function SettingsSheet({ state, today, tab: initialTab, open, close }: { 
             <Icon name="paw" size={16} /> Revoir la visite guidée
           </button>
           <NewsPanel />
+          <SeasonSettings today={today} onArena={close} />
           <h3>Rappels sur cet appareil</h3>
           <RemindersPanel />
         </>

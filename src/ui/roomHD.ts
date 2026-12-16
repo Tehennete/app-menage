@@ -4,6 +4,7 @@
  */
 import type { Level } from '../engine/types';
 import type { RoomKind } from './roomKinds';
+import type { Season } from './season';
 
 export const HD_W = 64;
 export const HD_H = 48;
@@ -2125,6 +2126,93 @@ function moreScene(cv: Canvas, kind: RoomKind, level: Level | null, seed: string
   }
 }
 
+/* ---------- Les saisons : une guirlande dedans, le temps qu'il fait dehors ---------- */
+
+const FOLIAGE: ReadonlySet<C> = new Set(['#3f9a4f', '#2f7a3f', '#5cbf6a', '#6fcf7a', '#2a6a3a', '#4fa65d', '#3a8f4b']);
+/** Ce qui pend à la guirlande, selon la saison (et la lueur de chaque breloque, s'il y en a une). */
+const CHARMS: Record<Season, { bits: Bit[]; glow: boolean; every: number }> = {
+  noel: { bits: [[['r'], { r: '#ff5a5a' }], [['g'], { g: '#5fe08a' }], [['y'], { y: '#ffd76a' }], [['w'], { w: '#ffffff' }]], glow: true, every: 4 },
+  valentin: { bits: [[['h.h', 'hhh', '.h.'], { h: '#ff6b9a' }], [['h.h', 'hhh', '.h.'], { h: '#ffb3c7' }]], glow: false, every: 6 },
+  printemps: { bits: [[['.p.', 'pyp', '.p.'], { p: '#ffb7d0', y: '#ffd76a' }], [['.w.', 'wyw', '.w.'], { w: '#ffffff', y: '#ffd76a' }], [['g', 'g'], { g: '#5cbf6a' }]], glow: false, every: 5 },
+  ete: { bits: [[['k', 'r', 'r'], { k: '#3b3548', r: '#ff6b6b' }], [['k', 'y', 'y'], { k: '#3b3548', y: '#ffd23f' }], [['k', 't', 't'], { k: '#3b3548', t: '#4fd3d3' }]], glow: true, every: 5 },
+  automne: { bits: [...LEAVES, [['y.', 'yy'], { y: '#e8b84a' }]], glow: false, every: 4 },
+  halloween: { bits: [[['.w.', 'www', 'wkw', 'w.w'], { w: '#f4f0ff', k: '#2a2236' }], [['.g.', 'ooo', 'ooo'], { g: '#5cbf6a', o: '#ff8a2a' }], [['k.k', 'kkk'], { k: '#3a2a52' }]], glow: false, every: 7 },
+};
+
+/** Avant le décor : le sol du dehors prend la couleur de la saison (neige, herbe roussie, fleurs). */
+function seasonGround(cv: Canvas, kind: RoomKind, season: Season, seed: string) {
+  if (!OUTSIDE.has(kind)) return;
+  const rand = seeded(seed + season + 'sol');
+  if (season === 'noel') cv.map((c, x, y) => mix(c, (x + y * 3) % 7 === 0 ? '#dfe9fb' : '#f6f9ff', 0.82), 0, FLOOR, HD_W, HD_H - FLOOR);
+  if (season === 'automne') cv.map((c) => mix(c, '#c98a2b', 0.2), 0, FLOOR, HD_W, HD_H - FLOOR);
+  if (season === 'ete') cv.map((c) => mix(c, '#f2d36a', 0.1), 0, FLOOR, HD_W, HD_H - FLOOR);
+  if (season === 'printemps' && floorStyle(kind).mode === 'grass')
+    for (let i = 0; i < 26; i++) cv.set(1 + Math.floor(rand() * 62), FLOOR + 2 + Math.floor(rand() * (HD_H - FLOOR - 3)), ['#ffb7d0', '#ffffff', '#ffd76a', '#c9a0ff'][i % 4]);
+}
+
+/** Après le décor : la guirlande de saison à l'intérieur ; dehors, la neige, les feuilles, les fleurs, les chauves-souris. */
+function seasonDecor(cv: Canvas, kind: RoomKind, season: Season, seed: string) {
+  const rand = seeded(seed + season);
+  if (!OUTSIDE.has(kind)) {
+    const { bits, glow, every } = CHARMS[season];
+    for (let x = 9; x <= 54; x++) {
+      const yy = 1 + Math.round(Math.sin(((x - 9) / 45) * Math.PI) * 2);
+      cv.set(x, yy, '#3b3548');
+      if ((x - 9) % every !== Math.floor(every / 2)) continue;
+      const [rows, pal] = bits[Math.floor((x - 9) / every) % bits.length];
+      cv.sprite(rows, x - Math.floor(rows[0].length / 2), yy + 1, pal);
+      if (glow) cv.lights.push({ x, y: yy + 2, r: 4, color: Object.values(pal).pop()!, strength: 0.35 });
+    }
+    return;
+  }
+  // Dehors
+  const foliage = (to: (x: number, y: number, c: C) => C | null) =>
+    cv.map((c, x, y) => (y < FLOOR + 6 && FOLIAGE.has(c) ? to(x, y, c) ?? c : c));
+  const air = kind !== 'exterieur';
+  if (season === 'noel') {
+    // La neige coiffe les haies, les arbres et les toits (le premier rang de chaque colonne), et il neige
+    const ROOF = new Set<C>(['#d86f45', '#c45f3a', '#e98a5f', '#4d5364', '#5f6677']);
+    for (let x = 0; x < HD_W; x++) {
+      let was = '';
+      for (let y = 0; y < FLOOR + 4; y++) {
+        const c = cv.get(x, y) ?? '';
+        const is = FOLIAGE.has(c) ? 'f' : ROOF.has(c) ? 'r' : '';
+        if (is && is !== was) {
+          cv.set(x, y, '#f6f9ff');
+          const below = cv.get(x, y + 1) ?? '';
+          if ((is === 'r' || rand() < 0.5) && (FOLIAGE.has(below) || ROOF.has(below))) cv.set(x, y + 1, is === 'r' ? '#f6f9ff' : '#dfe9fb');
+          y++;
+        }
+        was = is || (c === '#f6f9ff' || c === '#dfe9fb' ? was : '');
+      }
+    }
+    for (let i = 0; i < 16; i++) cv.set(Math.floor(rand() * HD_W), Math.floor(rand() * (FLOOR + 10)), '#ffffff');
+  }
+  if (season === 'automne') {
+    foliage((x, y) => ['#e8a04a', '#d9822b', '#c9a227', '#b85c1e'][(x * 3 + y * 5) % 4]);
+    for (let i = 0; i < 9; i++) {
+      const [rows, pal] = LEAVES[i % LEAVES.length];
+      cv.sprite(rows, 2 + Math.floor(rand() * 58), FLOOR + 3 + Math.floor(rand() * (HD_H - FLOOR - 6)), pal);
+    }
+  }
+  if (season === 'printemps') foliage(() => { const r = rand(); return r < 0.11 ? '#ffb7d0' : r < 0.15 ? '#ffffff' : null; });
+  if (!air) {
+    // La maison vue de face : la décoration est à la porte
+    if (season === 'valentin') cv.sprite(['h.h', 'hhh', '.h.'], 30, 22, { h: '#ff6b9a' });
+    if (season === 'noel') cv.sprite(['.gg.', 'grrg', 'g..g', '.gg.'], 30, 22, { g: '#3a8f4b', r: '#ff5a5a' });
+    if (season === 'ete') for (const px of [22, 39]) cv.sprite(['.y.', 'yby', '.y.', '.g.', '.g.'], px, 30, { y: '#ffd23f', b: '#7d4f30', g: '#3a8f4b' });
+  }
+  if (season === 'ete' && air) for (let i = 0; i < 3; i++) cv.sprite(['p.p', '.K.', 'p.p'], 6 + Math.floor(rand() * 50), 4 + Math.floor(rand() * 14), { p: i % 2 ? '#ffd23f' : '#ff8fab', K: INK });
+  if (season === 'valentin' && air) for (let i = 0; i < 3; i++) cv.sprite(['h.h', 'hhh', '.h.'], 6 + Math.floor(rand() * 50), 3 + Math.floor(rand() * 10), { h: i % 2 ? '#ff6b9a' : '#ffb3c7' });
+  if (season === 'halloween') {
+    for (let i = 0; i < (air ? 3 : 0); i++) cv.sprite(['k...k', 'kk.kk', '.kkk.'], 5 + Math.floor(rand() * 50), 2 + Math.floor(rand() * 10), { k: '#3a2a52' });
+    for (const px of [1, 57]) {
+      cv.sprite(['..g..', '.ooo.', 'okoko', 'ooooo', '.oko.'], px, 36, { g: '#5cbf6a', o: '#ff8a2a', k: '#2a2236' });
+      cv.lights.push({ x: px + 2, y: 38, r: 6, color: '#ffb347', strength: 0.4 });
+    }
+  }
+}
+
 /* ---------- Lumière et finitions ---------- */
 
 const SHADE = '#2e2350';
@@ -2287,7 +2375,7 @@ export const OLD_STYLE: RoomStyle = { depth: false, light: false, props: false, 
 
 /* ---------- La scène ---------- */
 
-export function roomArtHD(kind: RoomKind, level: Level | null, seed: string, style: RoomStyle = BEST_STYLE): { w: number; h: number; rects: { x: number; y: number; w: number; fill: C }[] } {
+export function roomArtHD(kind: RoomKind, level: Level | null, seed: string, style: RoomStyle = BEST_STYLE, season: Season | null = null): { w: number; h: number; rects: { x: number; y: number; w: number; fill: C }[] } {
   const cv = new Canvas(HD_W, HD_H);
   cv.props = style.props;
   cv.depth = style.depth;
@@ -2298,6 +2386,7 @@ export function roomArtHD(kind: RoomKind, level: Level | null, seed: string, sty
     if (!OUTDOOR.has(kind)) sideWalls(cv, kind);
   } else floor(cv, kind, seed);
   const curtain = { chambre: FABRIC.rose, salon: FABRIC.corail, bureau: FABRIC.vert, cabinet: FABRIC.violet, autre: FABRIC.bleu } as Partial<Record<RoomKind, C>>;
+  if (season) seasonGround(cv, kind, season, seed);
   if (MORE.has(kind)) moreScene(cv, kind, level, seed);
   else switch (kind) {
     case 'chambre':
@@ -2369,6 +2458,7 @@ export function roomArtHD(kind: RoomKind, level: Level | null, seed: string, sty
       plant(cv, 54, 26, true);
   }
   if (style.props && !MORE.has(kind)) extras(cv, kind);
+  if (season) seasonDecor(cv, kind, season, seed);
   mess(cv, level, seed, kind);
   if (style.selout) selout(cv);
   if (style.light) lighting(cv, level);

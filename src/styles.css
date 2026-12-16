@@ -943,7 +943,7 @@ b, strong { font-weight: 700; }
 }
 
 /* Le haut de chaque page : un dégradé tramé à l'ancienne, à peine plus clair que le fond */
-.screen { background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='480' height='72' shape-rendering='crispEdges'><defs><pattern id='a' width='4' height='4' patternUnits='userSpaceOnUse'><rect width='2' height='2' fill='%23272340'/><rect x='2' y='2' width='2' height='2' fill='%23272340'/></pattern><pattern id='b' width='8' height='4' patternUnits='userSpaceOnUse'><rect width='2' height='2' fill='%23272340'/><rect x='4' y='2' width='2' height='2' fill='%23272340'/></pattern><pattern id='c' width='8' height='8' patternUnits='userSpaceOnUse'><rect width='2' height='2' fill='%23272340'/></pattern></defs><rect width='480' height='24' fill='url(%23a)'/><rect y='24' width='480' height='24' fill='url(%23b)'/><rect y='48' width='480' height='24' fill='url(%23c)'/></svg>") top left / 480px 72px repeat-x; }
+.screen { background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='480' height='72' shape-rendering='crispEdges'><defs><pattern id='a' width='4' height='4' patternUnits='userSpaceOnUse'><rect width='2' height='2' fill='white' fill-opacity='.045'/><rect x='2' y='2' width='2' height='2' fill='white' fill-opacity='.045'/></pattern><pattern id='b' width='8' height='4' patternUnits='userSpaceOnUse'><rect width='2' height='2' fill='white' fill-opacity='.045'/><rect x='4' y='2' width='2' height='2' fill='white' fill-opacity='.045'/></pattern><pattern id='c' width='8' height='8' patternUnits='userSpaceOnUse'><rect width='2' height='2' fill='white' fill-opacity='.045'/></pattern></defs><rect width='480' height='24' fill='url(%23a)'/><rect y='24' width='480' height='24' fill='url(%23b)'/><rect y='48' width='480' height='24' fill='url(%23c)'/></svg>") top left / 480px 72px repeat-x; }
 
 /* Bilan : trois chiffres sur une ligne, séparés par des pointillés, plutôt que trois boîtes */
 .card.stattile { padding: 0 0 0 10px; background: none; border: 0; border-left: 2px dashed var(--dash); border-image-source: none; box-shadow: none; }
@@ -967,3 +967,49 @@ b, strong { font-weight: 700; }
   .subpill { top: 10px; bottom: 10px; left: 28px; width: 220px; }
   .subnav.two > .subpill { width: 260px; }
 }
+
+/* ==========================================================================
+   Thèmes de saison : deux à trois semaines chacun (voir src/ui/season.ts).
+   Le fond et la couleur d'accent changent ; les couleurs d'état (fait, à faire, urgent) ne bougent pas.
+   ========================================================================== */
+:root[data-season='valentin'] { --bg: #2a1626; --card: #3b2136; --dash: #6e4a68; --muted: #dab6cf; --accent: #ff7aa8; }
+:root[data-season='printemps'] { --bg: #162a2b; --card: #22393a; --dash: #4a6c6a; --muted: #b6d6cf; --accent: #ffb7d0; }
+:root[data-season='ete'] { --bg: #13243a; --card: #1d3552; --dash: #46618a; --muted: #b3c6e3; --accent: #ffd23f; }
+:root[data-season='automne'] { --bg: #261b1a; --card: #38282a; --dash: #6e5550; --muted: #dcc4b4; --accent: #f2a24a; }
+:root[data-season='halloween'] { --bg: #191321; --card: #2a1e39; --dash: #5a4578; --muted: #c3b2dc; --accent: #ff8a2a; }
+:root[data-season='noel'] { --bg: #13222a; --card: #1e333d; --dash: #4a6672; --muted: #b9d0d6; --accent: #ffd166; }
+:root[data-season] .btn.picked { background: color-mix(in srgb, var(--card) 80%, white); }
+
+/* Le ciel de saison passe derrière les cartes : le fond de page est celui de <html> */
+body { background: transparent; }
+.season-sky { position: fixed; top: 0; left: 0; right: 0; height: 52vh; z-index: -1; overflow: hidden; pointer-events: none; }
+.season-sky > span { position: absolute; display: block; top: -12px; left: var(--x); opacity: 0; will-change: transform, opacity; }
+.season-sky.fall > span { animation: season-fall var(--d) linear var(--w) infinite; }
+.season-sky.twinkle > span { top: var(--y); animation: season-twinkle var(--d) ease-in-out var(--w) infinite; }
+.season-sky.fly > span { top: var(--y); left: -24px; animation: season-fly var(--d) linear var(--w) infinite; }
+.season-sky.fly > span > svg { animation: season-bob 0.5s steps(2, end) infinite; }
+@keyframes season-fall {
+  0% { transform: translate(0, 0); opacity: 0; }
+  10% { opacity: 0.85; }
+  50% { transform: translate(var(--sway), 24vh); }
+  80% { opacity: 0.7; }
+  100% { transform: translate(0, 48vh); opacity: 0; }
+}
+@keyframes season-twinkle {
+  0%, 100% { transform: translate(0, 0); opacity: 0; }
+  45% { opacity: 0.9; }
+  60% { transform: translate(var(--sway), -8px); opacity: 0.6; }
+}
+@keyframes season-fly {
+  0% { transform: translateX(0); opacity: 0; }
+  6%, 94% { opacity: 0.85; }
+  100% { transform: translateX(calc(100vw + 48px)); opacity: 0; }
+}
+@keyframes season-bob { from { transform: translateY(0); } to { transform: translateY(3px); } }
+@media (prefers-reduced-motion: reduce) { .season-sky { display: none; } }
+
+/* L'arène des thèmes : une barre au-dessus du menu, le temps de comparer */
+.arenabar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(72px + env(safe-area-inset-bottom)); width: calc(100% - 24px); max-width: 456px; z-index: 39; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--card); border: 2px solid var(--accent); box-shadow: 3px 3px 0 var(--line); }
+.arenabar-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; line-height: 1.25; }
+.arenabar .sq { flex: none; font-size: 22px; }
+.arenabar .sq.small { font-size: 14px; }
