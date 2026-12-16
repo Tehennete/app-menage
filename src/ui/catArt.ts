@@ -3,13 +3,14 @@
  * (un caractère = un pixel) et une palette. Le visage de base est le même pour tous,
  * le pelage ajoute ses motifs, l'humeur change les yeux et la bouche, l'accessoire se pose par-dessus.
  */
-import type { Accessory, Coat, Species } from '../engine/types';
+import type { Accessory, Coat, PresetCoat, Species } from '../engine/types';
+import { type CoatLook, EYES, TINTS, isDark, lookLabel, marksColor, parseCoat } from './coat';
 
 export type Palette = Record<string, string>;
 export type Mood = 'normal' | 'ok' | 'todo' | 'urgent' | 'sleep';
 
-/* Légende : K contour, F pelage, D ombre, P et Q taches, W blanc du museau, I intérieur des oreilles,
-   E œil, S reflet, N nez, M bouche, B joues, H moustaches */
+/* Légende : K contour, F pelage, D ombre, P motif (rayures, pointes...), Q, T et U taches, W blanc du museau,
+   I intérieur des oreilles, E œil (X : l'œil droit des yeux vairons), S reflet, N nez, M bouche, B joues, H moustaches */
 const HEAD = [
   '...KK..............KK...',
   '..KFFK............KFFK..',
@@ -57,6 +58,9 @@ const PATCH_LEFT = [...span(4, 3, 7), ...span(5, 3, 9), ...span(6, 3, 8), ...spa
 const PATCH_RIGHT = [...span(5, 15, 20), ...span(6, 16, 20), ...span(7, 18, 20), ...span(12, 15, 18), ...span(13, 16, 18), [1, 19], [1, 20], [2, 20], [3, 20], [4, 18], [4, 20]] as Cells;
 const MOTTLE = [[5, 4], [5, 5], [5, 13], [5, 14], [6, 5], [6, 15], [6, 16], [6, 17], [7, 9], [7, 10], [10, 4], [10, 5], [10, 17], [12, 7], [12, 8], [12, 17], [13, 12], [13, 13], [4, 18], [3, 20], [2, 20], [1, 19]] as Cells;
 const SOFT_MUZZLE = [...span(10, 9, 14), ...span(11, 9, 14), ...span(12, 10, 13)];
+/* Pour les pelages sur mesure : de petites taches semées sur le front et les joues, et une tache autour d'un œil. */
+const SPOTS = mirror([[5, 4], [5, 5], [6, 9], [5, 9], [4, 7], [10, 4], [11, 4], [12, 6], [12, 7], [13, 9], [13, 10], [2, 3]]);
+const EYE_PATCH = [...span(5, 4, 8), ...span(6, 3, 9), ...span(7, 3, 9), ...span(8, 3, 9), ...span(9, 4, 8), ...span(4, 3, 6), [1, 3], [1, 4], [2, 3], [3, 3]] as Cells;
 
 interface CoatDef {
   label: string;
@@ -64,11 +68,15 @@ interface CoatDef {
   ui: string;
   pal: Palette;
   layers: { cells: Cells; ch: string }[];
+  /** Poil long : des joues plus larges. */
+  long?: boolean;
+  /** Pelage sombre : la truffe du chien s'éclaircit pour rester visible. */
+  dark?: boolean;
 }
 
 const pal = (F: string, D: string, extra: Palette = {}): Palette => ({ F, D, I: '#FFB6C1', E: '#1A1626', W: '#F7F3FF', ...extra });
 
-export const COATS: Record<Coat, CoatDef> = {
+export const COATS: Record<PresetCoat, CoatDef> = {
   roux: { label: 'Roux tigré', ui: '#F2994A', pal: pal('#F2994A', '#C96F23', { P: '#C96F23' }), layers: [{ cells: STRIPES, ch: 'P' }, { cells: SOFT_MUZZLE, ch: 'W' }] },
   blanc: { label: 'Blanc', ui: '#F1ECFF', pal: pal('#F4F0FF', '#CFC6EA'), layers: [] },
   noir: { label: 'Noir', ui: '#FFD34D', pal: pal('#3A3550', '#2A2640', { E: '#FFD34D', I: '#8A6A86' }), layers: [] },
@@ -82,7 +90,52 @@ export const COATS: Record<Coat, CoatDef> = {
   brun: { label: 'Chocolat', ui: '#D09A6A', pal: pal('#9A6A45', '#74492C', { P: '#74492C', E: '#FFC857' }), layers: [{ cells: SOFT_MUZZLE, ch: 'P' }] },
 };
 
-export const COAT_IDS = Object.keys(COATS) as Coat[];
+export const COAT_IDS = Object.keys(COATS) as PresetCoat[];
+
+/* ---------- Pelages sur mesure ---------- */
+
+/** Le dessin d'un pelage composé à la main : ses couleurs, et ses motifs posés l'un sur l'autre (le motif, puis les taches). */
+function customDef(l: CoatLook): CoatDef {
+  const base = TINTS[l.base];
+  const marks = marksColor(l);
+  // Les oreilles prennent la couleur des pointes : c'est elle qui dit si leur creux doit s'éclaircir
+  const ear = l.motif === 'point' ? marks : base.F;
+  const eyes = EYES[l.eyes];
+  const layers: CoatDef['layers'] = [];
+  if (l.motif === 'tigre') layers.push({ cells: STRIPES, ch: 'P' });
+  if (l.motif === 'tachete') layers.push({ cells: SPOTS, ch: 'P' });
+  if (l.motif === 'point') layers.push({ cells: EARS_OUT, ch: 'P' }, { cells: MASK, ch: 'P' });
+  if (l.motif === 'ecaille') layers.push({ cells: MOTTLE, ch: 'P' });
+  if (l.patches === 'museau') layers.push({ cells: SOFT_MUZZLE, ch: 'T' });
+  if (l.patches === 'plastron') layers.push({ cells: MUZZLE, ch: 'T' }, { cells: BLAZE, ch: 'T' });
+  if (l.patches === 'oeil') layers.push({ cells: EYE_PATCH, ch: 'T' });
+  if (l.patches === 'cote') layers.push({ cells: PATCH_LEFT, ch: 'T' });
+  if (l.patches === 'deux') layers.push({ cells: PATCH_LEFT, ch: 'T' }, { cells: PATCH_RIGHT, ch: 'U' });
+  return {
+    label: lookLabel(l),
+    ui: isDark(base.F) ? '#B9B2D6' : base.F,
+    pal: { F: base.F, D: base.D, I: isDark(ear) ? '#8A6A86' : '#FFB6C1', E: eyes.color, X: eyes.right ?? eyes.color, W: '#F7F3FF', P: marks, T: TINTS[l.patch].F, U: TINTS[l.patch2].F },
+    layers,
+    long: l.hair === 'long',
+    dark: isDark(base.F),
+  };
+}
+
+const customDefs = new Map<string, CoatDef>();
+/** Le dessin d'un pelage, tout fait ou sur mesure ; un nom inconnu donne le gris tigré. */
+export function coatDef(coat: Coat): CoatDef {
+  const preset = COATS[coat as PresetCoat];
+  if (preset) return preset;
+  let def = customDefs.get(coat);
+  if (!def) {
+    const look = parseCoat(coat);
+    def = look ? customDef(look) : COATS.gris;
+    customDefs.set(coat, def);
+  }
+  return def;
+}
+/** Le nom d'un pelage : « Roux tigré », ou la description d'un pelage sur mesure. */
+export const coatLabel = (coat: Coat): string => coatDef(coat).label;
 
 /* ---------- Humeurs ---------- */
 
@@ -275,28 +328,49 @@ const WHISKERS: ReadonlySet<Species> = new Set<Species>(['chat', 'lapin', 'ronge
 
 /** Grille et palette d'un chat (ou d'un autre animal : même visage, autres oreilles). */
 export function catArt(coat: Coat, mood: Mood = 'normal', acc: Accessory = 'aucun', species: Species = 'chat', closed = false): { rows: string[]; pal: Palette } {
-  const def = COATS[coat] ?? COATS.gris;
+  const def = coatDef(coat);
   const dog = species === 'chien';
   const top = TOPS[species];
   const g = HEAD.map((r, i) => (top && i <= 4 ? top[i] : r).split('').map((ch) => (!WHISKERS.has(species) && ch === 'H' ? '.' : ch)));
+  // Poil long : une touffe de deux pixels déborde de chaque joue (pas pour l'oiseau ni la tortue, qui n'ont pas de poil)
+  if (def.long && species !== 'oiseau' && species !== 'tortue') {
+    for (const c of [0, WIDTH - 1]) {
+      const inner = c === 0 ? 1 : WIDTH - 2;
+      const edge = c === 0 ? 2 : WIDTH - 3;
+      g[9][c] = '.';
+      g[9][inner] = 'K';
+      for (const r of [10, 11]) {
+        g[r][c] = 'K';
+        g[r][inner] = 'F';
+        g[r][edge] = 'F';
+      }
+      g[12][c] = '.';
+      g[12][inner] = 'K';
+    }
+  }
   // Ombre douce sur le bas des joues, contre le contour
   for (let r = 11; r <= 14; r++) {
     for (let c = 1; c < WIDTH - 1; c++) {
       if (g[r][c] === 'F' && (g[r][c - 1] === 'K' || g[r][c + 1] === 'K')) g[r][c] = 'D';
     }
   }
-  // Motifs du pelage, seulement sur le pelage
-  for (const layer of def.layers) {
-    for (const [r, c] of layer.cells) if (g[r]?.[c] === 'F' || g[r]?.[c] === 'D') g[r][c] = layer.ch;
-  }
-  // Humeur : on efface les yeux et la bouche de base, puis on dessine ceux de l'humeur
+  // Humeur : on efface d'abord les yeux et la bouche de base (le pelage passera dessous), ceux de l'humeur viennent après
   const clearCh = new Set(['E', 'S', 'M']);
   for (let r = 7; r <= 11; r++) for (let c = 3; c <= 20; c++) if (clearCh.has(g[r][c])) g[r][c] = 'F';
+  // Motifs du pelage, seulement sur le pelage ; une tache recouvre le motif qu'elle croise
+  const furCh = new Set(['F', 'D', 'P', 'Q', 'W', 'T', 'U']);
+  for (const layer of def.layers) {
+    for (const [r, c] of layer.cells) if (furCh.has(g[r]?.[c])) g[r][c] = layer.ch;
+  }
   const m = MOODS[mood];
   // Yeux fermés (clignement) : on garde la bouche de l'humeur
   for (const [r, c, ch] of [...(closed ? MOODS.sleep.eyes : m.eyes), ...m.mouth]) {
     g[r][c] = ch;
     g[r][WIDTH - 1 - c] = ch; // côté droit symétrique
+  }
+  // Yeux vairons : l'œil droit a sa propre couleur
+  if (def.pal.X && def.pal.X !== def.pal.E) {
+    for (let r = 7; r <= 8; r++) for (let c = WIDTH / 2; c < WIDTH; c++) if (g[r][c] === 'E') g[r][c] = 'X';
   }
   if (dog) {
     // Oreilles tombantes des deux côtés, truffe plus large
@@ -331,7 +405,8 @@ export function catArt(coat: Coat, mood: Mood = 'normal', acc: Accessory = 'aucu
   // Accessoire
   const a = ACCESSORIES[acc] ?? ACCESSORIES.aucun;
   for (const [r, c, ch] of a.cells) if (g[r] && c >= 0 && c < WIDTH) g[r][c] = ch;
-  return { rows: g.map((r) => r.join('')), pal: { ...BASE, O: def.pal.D, ...(dog ? { N: ['noir', 'smoking', 'ecaille'].includes(coat) ? '#8A6A86' : '#2A2236' } : {}), ...def.pal, ...a.pal } };
+  const darkCoat = def.dark ?? ['noir', 'smoking', 'ecaille'].includes(coat);
+  return { rows: g.map((r) => r.join('')), pal: { ...BASE, O: def.pal.D, ...(dog ? { N: darkCoat ? '#8A6A86' : '#2A2236' } : {}), ...def.pal, ...a.pal } };
 }
 
 /** Médaille : une tête de chat en or, suspendue à un ruban. */
@@ -351,4 +426,4 @@ export function medalArt(): { rows: string[]; pal: Palette } {
   };
 }
 
-export const coatUi = (coat: Coat): string => (COATS[coat] ?? COATS.gris).ui;
+export const coatUi = (coat: Coat): string => coatDef(coat).ui;

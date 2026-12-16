@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { seedState } from './actions';
 import {
-  addNote, addShopItems, addWish, clearBought, guessAisle, guessWishKind, inCart, markRead, parseItem, pickWish,
-  pruneTogether, toggleBought, toggleHeart, toggleLike, unreadNotes, usualItems,
+  addNote, addShopItems, addWish, clearBought, guessAisle, guessWishKind, inCart, markRead, noteReaders, noteWaiting, parseItem, pickWish,
+  pruneTogether, todayNotes, toggleBought, toggleHeart, toggleLike, unreadNotes, usualItems,
 } from './together';
 
 const T0 = new Date('2026-12-07T10:00:00').getTime();
@@ -72,5 +72,40 @@ describe('petits mots', () => {
     s = markRead(s, s.notes[1].id, 'p1');
     expect(pruneTogether(s, T0 + 61 * 24 * H).notes).toHaveLength(0);
     expect(pruneTogether(s, T0 + 10 * 24 * H).notes).toHaveLength(2);
+  });
+  it("sur l'écran Aujourd'hui : les mots reçus non lus, et les miens avec leur état", () => {
+    let s = addNote(seedState('2026-12-07'), 'p1', 'p2', 'Bonne journée !', T0);
+    const mine = s.notes[0];
+    expect(noteReaders(s, mine)).toEqual(['p2']);
+    expect(noteWaiting(s, mine)).toEqual(['p2']);
+    // Celle qui l'a écrit le voit, en attente ; celle qui le reçoit le voit, à lire
+    expect(todayNotes(s, 'p1', T0 + H)).toEqual({ received: [], sent: [mine] });
+    expect(todayNotes(s, 'p2', T0 + H)).toEqual({ received: [mine], sent: [] });
+    // Pas lu : il reste affiché trois jours chez celle qui l'a écrit, puis s'efface de l'écran
+    expect(todayNotes(s, 'p1', T0 + 2 * 24 * H).sent).toHaveLength(1);
+    expect(todayNotes(s, 'p1', T0 + 4 * 24 * H).sent).toHaveLength(0);
+    // Lu : elle le sait jusqu'au lendemain ; la lectrice le garde sous les yeux jusqu'au soir, plus le lendemain
+    s = markRead(s, mine.id, 'p2');
+    expect(noteWaiting(s, s.notes[0])).toEqual([]);
+    expect(todayNotes(s, 'p2', T0 + H).received.map((n) => n.id)).toEqual([mine.id]);
+    expect(todayNotes(s, 'p2', T0 + 13 * H).received).toHaveLength(1);
+    expect(todayNotes(s, 'p2', T0 + 15 * H).received).toEqual([]);
+    expect(todayNotes(s, 'p1', T0 + 12 * H).sent).toHaveLength(1);
+    expect(todayNotes(s, 'p1', T0 + 30 * H).sent).toHaveLength(0);
+    // Un mot pour tout le monde attend chacun des autres ; les plus récents d'abord, pas plus de trois reçus
+    for (let i = 0; i < 5; i++) s = addNote(s, 'p2', null, 'Mot ' + i, T0 + 100 + i);
+    expect(todayNotes(s, 'p1', T0 + H).received.map((n) => n.text)).toEqual(['Mot 4', 'Mot 3', 'Mot 2']);
+    // Un mot lu passe après ceux qui restent à lire
+    const read4 = markRead(s, s.notes.find((n) => n.text === 'Mot 4')!.id, 'p1');
+    expect(todayNotes(read4, 'p1', T0 + H).received.map((n) => n.text)).toEqual(['Mot 3', 'Mot 2', 'Mot 1']);
+    const allRead = s.notes.reduce((acc, n) => markRead(acc, n.id, 'p1'), s);
+    expect(todayNotes(allRead, 'p1', T0 + H).received.map((n) => n.text)).toEqual(['Mot 4', 'Mot 3', 'Mot 2']);
+    // Un mot non lu de la veille reste, lui, tant qu'il n'est pas lu
+    expect(todayNotes(s, 'p1', T0 + 30 * H).received).toHaveLength(3);
+    expect(todayNotes(allRead, 'p1', T0 + 30 * H).received).toHaveLength(0);
+    expect(todayNotes(s, 'p2', T0 + H).sent.map((n) => n.text)).toEqual(['Mot 4', 'Mot 3']);
+    // Seul au foyer, un mot n'attend personne
+    const solo = { ...s, people: s.people.map((p) => (p.id === 'p2' ? { ...p, left: true } : p)) };
+    expect(todayNotes(addNote(solo, 'p1', null, 'À moi-même', T0), 'p1', T0 + H).sent).toEqual([]);
   });
 });

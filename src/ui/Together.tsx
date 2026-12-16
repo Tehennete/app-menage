@@ -1,7 +1,7 @@
 import { type CSSProperties, type FormEvent, useEffect, useMemo, useState } from 'react';
 import type { AppState, ISODate, Note, PersonId, Wish, WishKind } from '../engine/types';
 import {
-  WISH_KINDS, addNote, addWish, guessWishKind, markRead, pickWish, pruneTogether, removeNote, removeWish, setWishDone, toggleHeart,
+  WISH_KINDS, addNote, addWish, guessWishKind, markRead, noteReaders, noteWaiting, pickWish, pruneTogether, removeNote, removeWish, setWishDone, toggleHeart,
   toggleLike, unreadNotes, updateWish,
 } from '../engine/together';
 import { update } from '../store';
@@ -268,30 +268,55 @@ function WishEditor({ wish, done }: { wish: Wish; done: () => void }) {
 const NOTE_TINTS = ['#ffe58a', '#ffc6d9', '#bfe8ff', '#c9f2c7', '#e3d1ff'];
 const tintOf = (n: Note) => NOTE_TINTS[[...n.id].reduce((a, c) => a + c.charCodeAt(0), 0) % NOTE_TINTS.length];
 
-/** Un petit mot en papier, avec le chat de qui l'a écrit. */
-export function NoteCard({ state, note, me, onRead }: { state: AppState; note: Note; me: PersonId | null; onRead?: () => void }) {
+/**
+ * Un petit mot : un papier de couleur punaisé, le coin corné, avec le chat de qui l'a écrit.
+ * Sur les siens, on lit si l'autre l'a déjà vu.
+ */
+export function NoteCard({ state, note, me, onRead, kept }: { state: AppState; note: Note; me: PersonId | null; onRead?: () => void; kept?: boolean }) {
   const from = personOf(state, note.from);
   const hearted = !!me && (note.hearts ?? []).includes(me);
   const mine = me === note.from;
+  const readers = noteReaders(state, note);
+  const waiting = noteWaiting(state, note);
+  const seen = readers.filter((p) => !waiting.includes(p));
+  const status = !mine || !readers.length
+    ? ''
+    : !waiting.length
+      ? `Lu par ${readers.length > 1 ? 'tout le monde' : namesOf(state, readers)}`
+      : seen.length
+        ? `Lu par ${namesOf(state, seen)}, pas encore par ${namesOf(state, waiting)}`
+        : `Pas encore lu par ${namesOf(state, waiting)}`;
   return (
-    <div className="paper" style={{ '--paper': tintOf(note) } as CSSProperties}>
-      <div className="paper-head">
-        <Avatar person={from} size={30} />
-        <span className="col tight grow">
-          <span className="px">{from.name}{note.to ? ` à ${personOf(state, note.to).name}` : ''}</span>
-          <span className="paper-time">{agoLabel(note.at, Date.now())}</span>
-        </span>
-        {(note.hearts ?? []).length ? <span className="paper-hearts" aria-label={'Un cœur de ' + namesOf(state, note.hearts ?? [])}><Icon name="heart" size={12} /> <Cats state={state} ids={note.hearts ?? []} size={16} /></span> : null}
-      </div>
-      <p className="paper-text">{note.text}</p>
-      <div className="paper-actions">
-        {!mine && me ? (
-          <button type="button" className={'likebtn' + (hearted ? ' on' : '')} aria-pressed={hearted} onClick={() => { if (!hearted) playSound('ronron', false); update((s) => toggleHeart(s, note.id, me)); onRead?.(); }}>
-            <Icon name="heart" size={12} /> {hearted ? 'Cœur envoyé' : 'Un cœur'}
-          </button>
-        ) : null}
-        {onRead && me ? <button type="button" className="linkbtn" onClick={() => { update((s) => markRead(s, note.id, me)); onRead(); }}>Lu</button> : null}
-        {mine ? <button type="button" className="linkbtn" onClick={() => update((s) => removeNote(s, note.id))}>Effacer</button> : null}
+    <div className={'paper' + (kept ? ' kept' : '')} style={{ '--paper': tintOf(note) } as CSSProperties}>
+      <span className="paper-pin" aria-hidden="true" />
+      <div className="paper-sheet">
+        <div className="paper-head">
+          <Avatar person={from} size={30} />
+          <span className="col tight grow">
+            <span className="px">{mine ? 'Vous' : from.name}{note.to && note.to !== me ? ` à ${personOf(state, note.to).name}` : ''}</span>
+            <span className="paper-time">{agoLabel(note.at, Date.now())}{kept ? ', lu' : ''}</span>
+          </span>
+          {(note.hearts ?? []).length ? <span className="paper-hearts" aria-label={'Un cœur de ' + namesOf(state, note.hearts ?? [])}><Icon name="heart" size={12} /> <Cats state={state} ids={note.hearts ?? []} size={16} /></span> : null}
+          {/* Un mot gardé jusqu'au soir tient en peu de place : le cœur, s'il n'est pas encore donné, monte dans l'en-tête */}
+          {kept && me && !hearted ? (
+            <button type="button" className="likebtn mini" aria-label="Un cœur" title="Un cœur" onClick={() => { playSound('ronron', false); update((s) => toggleHeart(s, note.id, me)); }}>
+              <Icon name="heart" size={12} />
+            </button>
+          ) : null}
+        </div>
+        <p className={'paper-text' + (mine || kept ? ' own' : '')}>{note.text}</p>
+        {kept ? null : (
+          <div className="paper-actions">
+            {status ? <span className={'paper-status grow' + (waiting.length ? '' : ' seen')}>{waiting.length ? null : <Icon name="check" size={12} />}{status}</span> : null}
+            {!mine && me ? (
+              <button type="button" className={'likebtn' + (hearted ? ' on' : '')} aria-pressed={hearted} onClick={() => { if (!hearted) playSound('ronron', false); update((s) => toggleHeart(s, note.id, me)); onRead?.(); }}>
+                <Icon name="heart" size={12} /> {hearted ? 'Cœur envoyé' : 'Un cœur'}
+              </button>
+            ) : null}
+            {onRead && me && !mine ? <button type="button" className="linkbtn" onClick={() => { update((s) => markRead(s, note.id, me)); onRead(); }}>Lu</button> : null}
+            {mine ? <button type="button" className="linkbtn" onClick={() => update((s) => removeNote(s, note.id))}>Effacer</button> : null}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -301,7 +326,9 @@ function Notes({ state, me }: { state: AppState; me: PersonId | null }) {
   const online = !!useSyncStatus().current;
   const others = peopleOf(state).filter((p) => p.id !== me);
   const [text, setText] = useState('');
-  const [to, setTo] = useState<string>(others.length === 1 ? others[0].id : '');
+  const [picked, setTo] = useState<string>('');
+  // À deux, le mot est pour l'autre ; le choix ne vaut que s'il désigne encore quelqu'un d'autre que soi
+  const to = others.length === 1 ? others[0].id : others.some((p) => p.id === picked) ? picked : '';
   const list = useMemo(() => [...state.notes].sort((a, b) => b.at - a.at).slice(0, 40), [state.notes]);
   // Ouvrir les mots, c'est les lire
   useEffect(() => {

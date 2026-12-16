@@ -20,7 +20,7 @@ import { isStorageOk, parseBackup, replaceState, setDeviceMe, update, useNow, us
 import {
   AnimalAvatar, Avatar, Bar, Choice, Field, HardnessPicker, PickOrAdd, peopleOf, namesOf, LEVEL_COLOR, LEVEL_LABEL, type Modal, type SettingsTab, Sheet, useLeave, WhoButtons, chronoMinutes, formatClock, formatTime, personOf, pts,
 } from './common';
-import { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS, Cat, Icon } from './sprites';
+import { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS, Cat, Icon, coatLabel } from './sprites';
 import { SOUNDS, type SoundPrefs, loadPrefs, playSound, savePrefs } from './sounds';
 import { useMe, useSyncStatus } from '../sync/manager';
 import { HouseholdsPanel } from './Account';
@@ -996,7 +996,7 @@ function PersonCard({ p, editable, removable, nameEditable = editable }: { p: Pe
           );
         })}
       </div>
-      <span className="hint">{COATS[p.fur]?.label ?? ''}{p.acc && p.acc !== 'aucun' ? ', ' + ACCESSORIES[p.acc].label.toLowerCase() : ''}</span>
+      <span className="hint">{coatLabel(p.fur)}{p.acc && p.acc !== 'aucun' ? ', ' + ACCESSORIES[p.acc].label.toLowerCase() : ''}</span>
       <PhotoPicker photo={p.photo} onChange={(photo) => update((s) => setPerson(s, p.id, { photo }))} />
       <span className="field-label">Son quand {p.name} valide une tâche</span>
       <div className="choice" role="group" aria-label={'Son de ' + p.name}>

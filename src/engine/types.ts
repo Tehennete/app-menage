@@ -5,7 +5,11 @@ export type PersonId = string;
 export type ISODate = string;
 
 /** Pelage du chat qui représente la personne. */
-export type Coat = 'roux' | 'blanc' | 'noir' | 'gris' | 'smoking' | 'calico' | 'siamois' | 'ecaille' | 'bleu' | 'creme' | 'brun';
+/** Les pelages tout faits. */
+export type PresetCoat = 'roux' | 'blanc' | 'noir' | 'gris' | 'smoking' | 'calico' | 'siamois' | 'ecaille' | 'bleu' | 'creme' | 'brun';
+/** Un pelage composé à la main (motif, taches, couleurs, yeux), écrit en une courte chaîne : voir src/ui/coat.ts. */
+export type CustomCoat = `c:${string}`;
+export type Coat = PresetCoat | CustomCoat;
 export type Accessory =
   | 'aucun' | 'noeud' | 'lunettes' | 'couronne' | 'fleur' | 'foulard' | 'bonnet'
   | 'casque' | 'soleil' | 'casquette' | 'hautdeforme' | 'papillon' | 'paille' | 'aureole' | 'pirate' | 'sorcier' | 'beret';

@@ -227,6 +227,15 @@ h2.paw-title::before { content: ''; width: 14px; height: 10px; background: var(-
 .avatar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; }
 .avatar-opt { display: flex; align-items: center; justify-content: center; min-height: 52px; padding: 4px; background: var(--bg); border: 2px solid var(--line); }
 .avatar-opt.on { border-color: var(--accent); background: #3a3352; }
+/* Composer un pelage : des choix illustrés, puis des pastilles de couleur */
+/* Trois par rangée : cinq motifs et six sortes de taches tombent sur deux rangées pleines ou presque */
+.coat-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.coat-opt { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 64px; padding: 6px 2px 4px; background: var(--bg); border: 2px solid var(--line); font-size: 11px; line-height: 1.15; color: var(--muted); text-align: center; }
+.coat-opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--card)); color: var(--text); }
+.coat-live { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 6px 0 8px; background: var(--card); border-bottom: 2px solid var(--line); }
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.swatch { width: 34px; height: 34px; padding: 0; background: var(--fill); border: 2px solid var(--line); box-shadow: inset 0 0 0 2px var(--card); }
+.swatch.on { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--card), 0 0 0 2px var(--accent); }
 
 /* Code d'invitation */
 .invite { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px; border: 2px dashed var(--accent); text-align: center; }
@@ -358,15 +367,42 @@ span.thanks { cursor: default; }
 .likebtn.on { color: #ff6b9a; border-color: #ff6b9a; }
 .btn.dice { background: var(--card); }
 .picked { display: flex; align-items: center; gap: 10px; animation: card-in 0.35s cubic-bezier(.2, 1.4, .5, 1) backwards; }
-.paper { position: relative; padding: 10px 12px 8px; background: var(--paper, #ffe58a); color: #2a2236; border: 2px solid var(--line); box-shadow: 3px 3px 0 var(--line); transform: rotate(-0.6deg); }
-.paper:nth-child(even) { transform: rotate(0.5deg); }
-.paper::before { content: ''; position: absolute; top: -8px; left: 50%; width: 54px; height: 14px; margin-left: -27px; background: rgba(255, 255, 255, 0.55); border: 1px solid rgba(0, 0, 0, 0.12); }
-.paper-head { display: flex; align-items: center; gap: 8px; }
+/* Un petit mot : un papier de couleur en pixels, punaisé, le coin du bas corné. Pas de rotation, qui baverait les pixels. */
+.paper { position: relative; margin-top: 6px; color: #2a2236; filter: drop-shadow(3px 3px 0 var(--line)); }
+.paper:nth-child(even) .paper-sheet { margin-left: 4px; margin-right: -4px; }
+.paper-sheet {
+  position: relative; padding: 12px 12px 8px; background: var(--paper, #ffe58a); border: 2px solid var(--line);
+  /* Un bord clair en haut à gauche, sombre en bas à droite : l'épaisseur du papier, en pixels */
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.5), inset -2px -2px 0 rgba(42, 34, 54, 0.14);
+  /* Le coin corné : un escalier de pixels de 2 px taillé dans le papier */
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 16px), calc(100% - 2px) calc(100% - 16px), calc(100% - 2px) calc(100% - 14px), calc(100% - 4px) calc(100% - 14px), calc(100% - 4px) calc(100% - 12px), calc(100% - 6px) calc(100% - 12px), calc(100% - 6px) calc(100% - 10px), calc(100% - 8px) calc(100% - 10px), calc(100% - 8px) calc(100% - 8px), calc(100% - 10px) calc(100% - 8px), calc(100% - 10px) calc(100% - 6px), calc(100% - 12px) calc(100% - 6px), calc(100% - 12px) calc(100% - 4px), calc(100% - 14px) calc(100% - 4px), calc(100% - 14px) calc(100% - 2px), calc(100% - 16px) calc(100% - 2px), calc(100% - 16px) 100%, 0 100%);
+}
+/* Le dessous du coin replié, plus sombre, bordé comme le reste */
+.paper-sheet::after { content: ''; position: absolute; right: -2px; bottom: -2px; width: 18px; height: 18px; background: color-mix(in srgb, var(--paper, #ffe58a) 62%, #2a2236); border-top: 2px solid var(--line); border-left: 2px solid var(--line); box-sizing: border-box; }
+/* Une bande plus claire en haut, comme la colle d'un pense-bête */
+.paper-sheet::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: rgba(255, 255, 255, 0.35); }
+/* La punaise */
+.paper-pin { position: absolute; z-index: 1; top: -5px; left: 50%; width: 10px; height: 12px; margin-left: -5px; background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='12' shape-rendering='crispEdges'><path fill='%23e5484d' d='M2 0h6v2h-6zM0 2h2v2h-2zM4 2h6v2h-6zM0 4h10v2h-10zM2 6h6v2h-6z'/><path fill='%23ff9aa0' d='M2 2h2v2h-2z'/><path fill='%23a8323a' d='M8 4h2v2h-2zM6 6h2v2h-2z'/><path fill='%232a2236' d='M4 8h2v4h-2z'/></svg>") no-repeat; }
+.paper-head { position: relative; display: flex; align-items: center; gap: 8px; }
 .paper-time { font-size: 11px; opacity: 0.7; }
-.paper-text { margin: 8px 0 6px; white-space: pre-wrap; font-size: 15px; line-height: 1.4; }
-.paper-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+/* Le texte sur des lignes de cahier, une tous les 22 px */
+.paper-text { margin: 8px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--pixel); font-size: 15px; line-height: 22px; letter-spacing: 0.2px; background: linear-gradient(transparent 20px, rgba(42, 34, 54, 0.13) 20px) 0 0 / 100% 22px; }
+.paper-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-height: 28px; padding-right: 14px; }
+.paper-status { display: inline-flex; align-items: center; gap: 5px; font-family: var(--pixel); font-size: 11px; opacity: 0.75; }
+.paper-status.seen { opacity: 1; color: #1f7a4a; }
 .paper .linkbtn { color: #2a2236; }
-.paper .likebtn { background: rgba(255, 255, 255, 0.6); }
+.paper .likebtn { min-height: 30px; background: rgba(255, 255, 255, 0.6); color: #7a5a78; border-image-source: none; }
+.paper .likebtn.on { color: #e0457b; border-color: #e0457b; }
+/* Sur Aujourd'hui, les mots prennent moins de place ; les siens tiennent sur deux lignes */
+.today-notes { gap: 10px; }
+.today-notes .paper-sheet { padding: 10px 10px 4px; }
+.today-notes .paper-text { margin: 6px 0 4px; }
+.today-notes .paper-text.own { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* Un mot du jour déjà lu : il reste là, un peu en retrait */
+.today-notes .paper.kept { filter: drop-shadow(2px 2px 0 var(--line)); }
+.today-notes .paper.kept .paper-sheet { padding-bottom: 8px; background: color-mix(in srgb, var(--paper, #ffe58a) 82%, #2a2236); }
+.today-notes .paper.kept .paper-text { margin-bottom: 0; margin-right: 14px; }
+.paper .likebtn.mini { min-width: 34px; min-height: 30px; justify-content: center; padding: 0; }
 .paper-hearts { display: inline-flex; align-items: center; gap: 3px; color: #e0457b; }
 .note-arrival { animation: card-in 0.45s cubic-bezier(.2, 1.4, .5, 1) backwards; }
 

@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
-import type { Animal, AppState, ISODate, LogEntry, Species } from '../engine/types';
+import type { Animal, AppState, Coat, ISODate, LogEntry, Species } from '../engine/types';
 import { type CareRow, type LogIndex, ageLabel, careLevel, careOf, taskCycleShort } from '../engine/engine';
 import { addAnimal, linkAnimal, removeAnimal, uid, updateAnimal } from '../engine/actions';
 import { diffDays, formatRelative, formatShort } from '../engine/dates';
 import { update } from '../store';
 import { AnimalAvatar, Field, LEVEL_COLOR, type Modal, Sheet, formatTime, namesOf, useLeave } from './common';
-import { ACCESSORIES, ACCESSORY_IDS, BlinkCat, COATS, COAT_IDS, Cat, moodOf } from './sprites';
+import { ACCESSORIES, ACCESSORY_IDS, BlinkCat, COATS, COAT_IDS, Cat, coatLabel, moodOf } from './sprites';
+import { CoatMaker } from './CoatMaker';
 import { PhotoPicker } from './Sheets';
 import { ActivitiesPanel, type Editing, HealthEditor, HealthPanel, OutingsPanel } from './Health';
 import { SPECIES, formatWeight, outingsWeek, reminders, speciesLabel, weightTrend } from '../engine/health';
@@ -115,7 +116,7 @@ function AnimalView({ state, today, idx, animal, open, edit, close }: {
   const [tab, setTab] = useState<'soins' | 'activites' | 'sante' | 'sorties'>('soins');
   const [entry, setEntry] = useState<Editing | null>(null);
   const age = animal.born ? ageLabel(animal.born, today) : '';
-  const coat = animal.photo ? '' : COATS[animal.fur]?.label ?? '';
+  const coat = animal.photo ? '' : coatLabel(animal.fur);
   const trend = weightTrend(state, animal.id);
   const next = reminders(state, today, animal.id)[0];
   const week = outingsWeek(state, animal.id, today);
@@ -227,7 +228,7 @@ function LinkTasks({ state, animal, done }: { state: AppState; animal: Animal; d
 function AnimalEditor({ state, animal, onDone, close }: { state: AppState; animal: Animal | null; onDone: (newId?: string) => void; close: () => void }) {
   const [name, setName] = useState(animal?.name ?? '');
   const [species, setSpecies] = useState<Species>(animal?.species ?? 'chat');
-  const [fur, setFur] = useState(animal?.fur ?? COAT_IDS[(state.animals.length * 3 + 3) % COAT_IDS.length]);
+  const [fur, setFur] = useState<Coat>(animal?.fur ?? COAT_IDS[(state.animals.length * 3 + 3) % COAT_IDS.length]);
   const [acc, setAcc] = useState(animal?.acc ?? 'aucun');
   const [photo, setPhoto] = useState<string | null>(animal?.photo ?? null);
   const [born, setBorn] = useState(animal?.born ?? '');
@@ -274,6 +275,7 @@ function AnimalEditor({ state, animal, onDone, close }: { state: AppState; anima
           </button>
         ))}
       </div>
+      <CoatMaker fur={fur} species={species} acc={acc} onChange={setFur} />
       <span className="field-label">Accessoire</span>
       <div className="avatar-grid" role="group" aria-label="Accessoire">
         {ACCESSORY_IDS.map((a) => (

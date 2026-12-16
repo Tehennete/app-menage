@@ -56,21 +56,34 @@ describe('décors des cadres', () => {
       expect(rows.length).toBe(ROW_KINDS);
       const key = (c: (typeof cards)[number]) => JSON.stringify(c);
       expect([season, new Set(cards.map(key)).size]).toEqual([season, CARD_KINDS]);
-      expect([season, new Set(rows.map(key)).size >= ROW_KINDS - 1]).toEqual([season, true]);
-      // Toutes les cartes portent un dépôt, et deux objets d'une même carte ne sont jamais le même
-      expect([season, cards.every((c) => c.dep)]).toEqual([season, true]);
+      // Les tâches décorées le sont toutes différemment (les autres ne portent rien)
+      const decorated = rows.filter((c) => c.dep || c.items.length);
+      expect([season, new Set(decorated.map(key)).size]).toEqual([season, decorated.length]);
+      // Deux objets d'une même carte ne sont jamais le même
       for (const c of cards) expect(new Set(c.items.map((i) => i.img)).size).toBe(c.items.length);
-      // Des objets sur trois lignes sur sept, pas plus : le reste respire
-      expect([season, rows.filter((c) => c.items.length).length]).toEqual([season, 3]);
+    }
+  });
+
+  it('le décor reste léger : pas de neige sur tous les cadres, et des tâches qui ne portent rien', () => {
+    for (const season of seasons) {
+      const { cards, rows } = compose(season);
+      // Trois cartes sur cinq coiffées d'un dépôt, les deux autres avec seulement des objets posés
+      expect([season, cards.map((c) => !!c.dep)]).toEqual([season, [true, false, true, true, false]]);
+      expect([season, cards.every((c) => c.items.length >= 1)]).toEqual([season, true]);
+      // Sur sept tâches : deux avec un dépôt, deux avec un objet seul, trois sans rien
+      expect([season, rows.filter((c) => c.dep).length]).toEqual([season, 2]);
+      expect([season, rows.filter((c) => !c.dep && c.items.length).length]).toEqual([season, 2]);
+      expect([season, rows.filter((c) => !c.dep && !c.items.length).length]).toEqual([season, 3]);
     }
   });
 
   it("l'été, la mer bouge et le sable non ; seul l'été a des vagues", () => {
     const { cards, rows } = compose('ete');
-    expect(cards.filter((c) => c.dep?.tide).length).toBeGreaterThan(0);
-    expect(cards.filter((c) => c.dep && !c.dep.tide).length).toBeGreaterThan(0);
-    // Une ligne sur trois reste sèche
-    expect(rows.filter((c) => !c.dep).length).toBeGreaterThanOrEqual(2);
+    // Les cartes comme les lignes montrent les deux : de la mer et du sable
+    for (const list of [cards, rows]) {
+      expect(list.filter((c) => c.dep?.tide).length).toBeGreaterThan(0);
+      expect(list.filter((c) => c.dep && !c.dep.tide).length).toBeGreaterThan(0);
+    }
     for (const season of seasons.filter((s) => s !== 'ete')) expect(decoCss(season)).not.toContain('deco-tide');
   });
 });

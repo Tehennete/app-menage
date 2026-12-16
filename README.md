@@ -127,6 +127,8 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
 - `src/ui/Courses.tsx`, `src/ui/Finances.tsx` : leurs écrans ; `src/ui/tagIcons.ts` : les icônes des étiquettes
 - `src/ui/Animals.tsx` : les fiches des animaux ; `src/ui/Ceremony.tsx` : la remise des médailles
 - `src/ui/catArt.ts` : le pixel art des chats et du chien (pelages, humeurs, accessoires) et de la médaille
+- `src/ui/coat.ts` : le pelage sur mesure (motif, taches, poil, couleurs, yeux), écrit en une courte chaîne dans `fur` ;
+  `src/ui/CoatMaker.tsx` : l'écran pour le composer
 - `src/ui/sprites.tsx` : son rendu, et les icônes
 
 ## Règles principales
@@ -171,13 +173,18 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   à jour) ; sous-onglet Soldes : solde de chacun, virements pour tout remettre à zéro, détail
   de qui doit à qui entre chaque personne, derniers remboursements.
 - **Nous** (ou Ensemble, ou Perso) : envies et sorties avec « moi aussi » et tirage au hasard ;
-  petits mots qui s'affichent sur l'écran Aujourd'hui de la personne jusqu'à ce qu'elle les lise.
+  petits mots, dessinés comme des pense-bêtes en pixels. Sur l'écran Aujourd'hui, celui qui reçoit un mot le voit
+  tant qu'il ne l'a pas lu, puis jusqu'au soir ; celui qui l'a écrit le voit aussi, avec « Pas encore lu » ou « Lu »
+  (trois jours au plus s'il n'est pas lu, la journée s'il l'est).
 - **Plan de l'appartement** (Pièces > Plan) : une scène en pixel art par pièce, meublée d'après
   son nom, poussiéreuse ou brillante selon son état, avec les animaux qui s'y promènent.
 - **Statistiques** (Bilan > Statistiques) : points par semaine ou par mois face à ce qui était
   prévu, temps par pièce, tâches souvent faites en retard, tâches les plus faites.
 - **Animaux** : une fiche par animal (Pièces > Nos animaux), avec ses soins et la dernière fois.
   Les tâches qui parlent de chats ou de chien leur sont reliées d'office.
+  Son pelage se choisit parmi des modèles ou se compose (« Composer son pelage ») : un motif (lisse, tigré, tacheté,
+  pointes, écaille), des taches (museau, front, tour de l'œil, un ou deux côtés), le poil court ou long, puis les
+  couleurs du fond, du motif et des taches, et celle des yeux (vairons compris).
 - **Saisons** : une tâche peut n'être active que certains mois (arrosage d'été) ; hors saison, elle est en pause.
 - **Import** (Réglages > Sauvegarde > Importer) : un fichier `menage-import` remplace pièces et tâches
   en gardant personnes, avatars et historique.
@@ -188,7 +195,7 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
 
 Six thèmes de deux à trois semaines (Saint-Valentin, printemps, été, automne, Halloween, Noël) changent les couleurs, l'accessoire du chat du haut de page, ce qui flotte derrière les cartes et le décor des pièces. Les dates et les accessoires sont dans `src/ui/season.ts`, les couleurs à la fin de `src/styles.css`, le décor des pièces dans `seasonGround` et `seasonDecor` de `src/ui/roomHD.ts`. Chaque appareil peut les couper, en garder un ou les essayer tous (Réglages, onglet Moi).
 
-Pendant un thème, les cartes et les tâches portent aussi un décor à cheval sur leur bord du haut : un dépôt (neige, mer et sable, citrouilles, feuilles, herbe, cœurs) et de petits objets, avec de temps en temps le chat qui regarde par-dessus le cadre. Les objets sont dessinés à la main dans `src/ui/seasonArt.ts` (un caractère par pixel), les dépôts et le choix de ce que porte chaque cadre sont dans `src/ui/seasonDeco.ts`, qui écrit une petite feuille de style seulement pendant la saison. Deux cadres voisins ne portent jamais le même décor : il dépend du rang du cadre dans sa liste (cinq décors de cartes, sept de lignes). Chaque appareil peut garder les couleurs du thème sans ce décor (Réglages, onglet Moi).
+Pendant un thème, les cartes et les tâches portent aussi un décor à cheval sur leur bord du haut : un dépôt (neige, mer et sable, citrouilles, feuilles, herbe, cœurs) et de petits objets, avec de temps en temps le chat qui regarde par-dessus le cadre. Les objets sont dessinés à la main dans `src/ui/seasonArt.ts` (un caractère par pixel), les dépôts et le choix de ce que porte chaque cadre sont dans `src/ui/seasonDeco.ts`, qui écrit une petite feuille de style seulement pendant la saison. Le décor reste léger : il dépend du rang du cadre dans sa liste (cinq rangs de cartes, sept de lignes), et seuls certains rangs portent un dépôt (trois cartes sur cinq, deux lignes sur sept) ; d'autres n'ont qu'un objet posé, d'autres rien. La recette est en tête de `compose` (`DEPOSIT`, `CARD_ITEMS`, `ROW_ITEMS`, `PEEK`). L'été, la mer et le sable alternent d'un cadre décoré au suivant. Chaque appareil peut garder les couleurs du thème sans ce décor (Réglages, onglet Moi).
 
 Pour revoir tous les objets agrandis après une retouche, la planche se fait avec un petit script de capture (hors dépôt) ; les tests de `src/ui/seasonDeco.test.ts` vérifient que chaque dessin est bien formé et que chaque style tient sa promesse.
 

@@ -4,7 +4,7 @@ import { type Mood, type Palette, catArt, coatUi, medalArt } from './catArt';
 import { TAG_ICONS } from './tagIcons';
 
 export type { Mood } from './catArt';
-export { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS } from './catArt';
+export { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS, coatLabel } from './catArt';
 
 /* Pixel art rendu en SVG net à toutes les tailles. */
 

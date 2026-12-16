@@ -280,7 +280,7 @@ const MATERIAL: Record<Season, Material> = {
   printemps: { lay: grass, card: 4, row: 3 },
   valentin: { lay: scatter(HEARTS, HEART_PALS, [1, 7]), card: 4, row: 4 },
 };
-/** L'été a deux matières : la mer d'abord, le sable un cadre sur trois. */
+/** L'été a deux matières, la mer et le sable, qui alternent d'un cadre décoré au suivant. */
 const SEA = { card: 4, row: 3 };
 
 /* ---------- Les objets ---------- */
@@ -313,11 +313,16 @@ export const CARD_KINDS = 5;
 export const ROW_KINDS = 7;
 const TILE = 256;
 
-/** La recette : la part du bord couverte par le dépôt, le nombre d'objets selon le rang, et où le chat regarde par-dessus. */
+/**
+ * La recette, pensée pour rester légère : le dépôt (neige, mer, feuilles…) ne coiffe qu'une partie des cadres,
+ * d'autres ne portent qu'un objet ou deux posés là, et près de la moitié des tâches ne portent rien.
+ * Pour chaque rang : y a-t-il un dépôt, combien d'objets, et où le chat regarde par-dessus.
+ */
 const COVER = { card: 0.82, row: 0.55 };
-const CARD_ITEMS = [2, 1, 2, 1, 2];
+const DEPOSIT = { card: [true, false, true, true, false], row: [false, true, false, false, true, false, false] };
+const CARD_ITEMS = [2, 1, 1, 2, 2];
 const ROW_ITEMS = [0, 1, 0, 1, 0, 0, 1];
-const PEEK = { card: [1], row: [5] };
+const PEEK = { card: [1], row: [6] };
 /** Les rangs de cartes où quelque chose pend sous le bord (Halloween). */
 const HANG_CARDS = [0, 2, 4];
 
@@ -367,11 +372,12 @@ export function compose(season: Season): { images: string[]; cards: Comp[]; rows
     mat.lay(g, rolling(TILE, rnd, COVER[target]), mat[target], rnd, inside);
     tiles.push({ img: image(g), water: false });
 
+    // Parmi les cadres qui portent un dépôt, l'été alterne la mer et le sable ; les lignes commencent par le sable,
+    // pour qu'une page de tâches montre vite les deux
+    let turn = target === 'row' ? 1 : 0;
     return counts.map((count, k) => {
       const comp: Comp = { dep: null, items: [] };
-      // L'été : la mer, puis le sable ; sur les lignes, une sur trois reste sèche pour laisser respirer
-      const turn = tiles.length > 1 ? k % 3 : 0;
-      const tile = turn === 2 ? tiles[1] : turn === 1 && !isCard ? null : tiles[0];
+      const tile = !DEPOSIT[target][k] ? null : tiles.length > 1 && turn++ % 2 === 1 ? tiles[1] : tiles[0];
       const water = !!tile?.water;
       if (tile) comp.dep = { img: tile.img, x: `-${int(rnd, 0, TILE - 1) * U}px`, tide: water };
       // Les objets posés : le chat curieux d'abord quand c'est son rang, puis ce que donne la pioche
@@ -381,7 +387,8 @@ export function compose(season: Season): { images: string[]; cards: Comp[]; rows
         if (sp && !picks.includes(sp)) picks.push(sp);
       }
       if (rnd() < 0.5) picks.reverse();
-      const foot = water ? 0 : 1;
+      // Sans dépôt autour de lui, l'objet garde un petit tas à ses pieds : il ne flotte pas sur le cadre
+      const foot = water ? 0 : tile ? 1 : 2;
       if (picks.length === 2) {
         const zones = pick(rnd, [[[3, 30], [66, 96]], [[4, 26], [44, 62]], [[38, 56], [72, 97]]]);
         picks.forEach((sp, i) => comp.items.push({ img: drawn(sp, foot), pos: `${int(rnd, zones[i][0], zones[i][1])}% 0` }));

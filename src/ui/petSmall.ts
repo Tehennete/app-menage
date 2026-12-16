@@ -4,7 +4,8 @@
  * (corps, tête dessinée à la main, pattes et queue tracées), puis le pelage et un contour coloré.
  */
 import type { Coat, Species } from '../engine/types';
-import { COATS, type Palette } from './catArt';
+import { type Palette, coatDef } from './catArt';
+import { EYES, TINTS, parseCoat } from './coat';
 
 export const SW = 26; // largeur d'une image, contour compris
 export const SH = 18;
@@ -304,14 +305,62 @@ const SHADE = '#2e2350';
 /** Une image prête à afficher : lignes de couleurs (« » = transparent), contour coloré compris. */
 export function smallPet(fur: Coat, name: string, k: number, species: Species): string[][] {
   const g = species === 'oiseau' || species === 'tortue' ? simplePet(species, name, k) : draw(pose(name, k, species), species);
-  const def = COATS[fur] ?? COATS.gris;
+  const def = coatDef(fur);
   const p = def.pal;
   const F = p.F;
   const D = p.D;
   const P = p.P ?? p.D;
   const Q = p.Q ?? p.D;
+  // Un pelage sur mesure : son motif et ses taches, reportés sur le corps à cette petite échelle
+  const look = parseCoat(fur);
+  const T = look ? TINTS[look.patch].F : '#f7f3ff';
+  const U = look ? TINTS[look.patch2].F : '#f7f3ff';
+  const custom = (c: string, x: number, y: number, out: string): string => {
+    if (!look) return out;
+    const body = c === 'B' || c === 'H' || c === 'Q';
+    switch (look.motif) {
+      case 'tigre':
+        if ((c === 'B' && x % 3 === 0 && y <= 9) || (c === 'Q' && (x + y) % 3 === 0) || (c === 'H' && y <= 3 && x % 2 === 0)) out = P;
+        break;
+      case 'tachete':
+        if ((c === 'B' || c === 'H') && hash(x >> 1, y >> 1) % 4 === 0) out = P;
+        break;
+      case 'point':
+        if (c === 'H' || c === 'L' || c === 'l' || c === 'Q' || c === 'd') out = P;
+        break;
+      case 'ecaille':
+        if ((c === 'B' || c === 'H') && hash(x, y) % 3 === 0) out = P;
+        break;
+      default:
+    }
+    // Les taches, par-dessus : le ventre et le bout des pattes pour le plastron, de grandes plaques pour les côtés
+    const muzzle = c === 'H' && x >= 19 && y >= 5;
+    const paws = (c === 'L' || c === 'l') && y >= G - 1;
+    switch (look.patches) {
+      case 'museau':
+        if (muzzle) out = T;
+        break;
+      case 'plastron':
+        if (muzzle || paws || c === 'b') out = T;
+        break;
+      case 'oeil':
+        if (c === 'H' && y <= 4) out = T;
+        break;
+      case 'cote':
+        if (body && hash(x >> 2, y >> 1) % 5 < 2) out = T;
+        break;
+      case 'deux': {
+        const h = hash(x >> 2, y >> 1) % 5;
+        if (body && h < 2) out = h ? T : U;
+        break;
+      }
+      default:
+    }
+    return out;
+  };
   const color = (c: string, x: number, y: number): string | null => {
     if (c === '.') return null;
+    if (c === 'E' && look) return look.eyes === 'sombre' ? '#1a1626' : EYES[look.eyes].color;
     if (c === 'E') return p.E && fur !== 'roux' && fur !== 'gris' && fur !== 'blanc' && fur !== 'creme' && fur !== 'calico' ? p.E : '#1a1626';
     if (c === 'N') return species === 'chien' ? '#2a2236' : species === 'oiseau' ? '#f2994a' : '#ff8fb0';
     if (c === 'S') return D;
@@ -345,7 +394,7 @@ export function smallPet(fur: Coat, name: string, k: number, species: Species): 
         break;
       default:
     }
-    return out;
+    return custom(c, x, y, out);
   };
   const colored: (string | null)[][] = g.map((row, y) => row.map((c, x) => color(c, x, y)));
   // Contour coloré, comme dans les pièces : la teinte sombre de ce qu'il entoure

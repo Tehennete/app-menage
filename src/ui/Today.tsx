@@ -9,7 +9,7 @@ import { update, useNow } from '../store';
 import { Avatar, Bar, Cats, type Modal, chronoMinutes, clockOf, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar, HeadCat, WhoButtons, useLongPress } from './common';
 import { Cat, Icon, TagIcon, furColor } from './sprites';
 import { useMe } from '../sync/manager';
-import { unreadNotes } from '../engine/together';
+import { todayNotes } from '../engine/together';
 import { NoteCard } from './Together';
 import { playSound } from './sounds';
 import { dueText, reminderLabel, reminders } from '../engine/health';
@@ -190,6 +190,9 @@ export function Today({ state, today, idx, open }: Props) {
   /* Absences en cours */
   const away = people.map((p) => ({ p, a: absenceOn(state, p.id, today) })).filter((x) => x.a);
 
+  // Les mots à montrer ici ; l'instant présent est relu à chaque affichage, c'est assez pour un délai en jours
+  const notes = me ? todayNotes(state, me, Date.now()) : { received: [], sent: [] };
+
   /* Merci reçus depuis trois jours, pas encore vus sur cet appareil */
   const [seen, setSeen] = useState<string[]>(loadSeen);
   const thanks = me
@@ -240,13 +243,22 @@ export function Today({ state, today, idx, open }: Props) {
         })}
       </section>
 
-      {me
-        ? unreadNotes(state, me).slice(-3).map((n) => (
-            <div className="note-arrival" key={n.id}>
-              <NoteCard state={state} note={n} me={me} onRead={() => undefined} />
-            </div>
-          ))
-        : null}
+      {/* Les petits mots : ceux qu'on m'a laissés (à lire, puis ceux du jour déjà lus), et les miens tant qu'ils attendent d'être lus */}
+      {notes.received.length || notes.sent.length ? (
+        <section className="col today-notes" aria-label="Petits mots">
+          {notes.received.map((n) =>
+            me && !n.readBy.includes(me) ? (
+              <div className="note-arrival" key={n.id}>
+                <NoteCard state={state} note={n} me={me} onRead={() => undefined} />
+              </div>
+            ) : (
+              // Déjà lu : il reste là jusqu'au soir, replié sur deux lignes
+              <NoteCard key={n.id} state={state} note={n} me={me} kept />
+            ),
+          )}
+          {notes.sent.map((n) => <NoteCard key={n.id} state={state} note={n} me={me} />)}
+        </section>
+      ) : null}
 
       {thanks.length ? (
         <section className="card thanks-card" role="status">
