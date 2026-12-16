@@ -130,6 +130,8 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
 - `src/ui/coat.ts` : le pelage sur mesure (motif, taches, poil, couleurs, yeux), écrit en une courte chaîne dans `fur` ;
   `src/ui/CoatMaker.tsx` : l'écran pour le composer
 - `src/ui/sprites.tsx` : son rendu, et les icônes
+- `src/ui/roomHD.ts` : les scènes des pièces (64 × 48 pixels), leur saleté et leur lumière ;
+  `src/ui/furniture.ts` : les meubles ; `src/ui/roomCanvas.ts` : la toile et les règles du dessin
 
 ## Règles principales
 
@@ -178,6 +180,11 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   lu par ... » (trois jours au plus). Une fois lu, le mot s'enlève des deux côtés ; il reste dans l'onglet Mots.
 - **Plan de l'appartement** (Pièces > Plan) : une scène en pixel art par pièce, meublée d'après
   son nom, poussiéreuse ou brillante selon son état, avec les animaux qui s'y promènent.
+  Les meubles suivent les règles du pixel art de jeu vidéo : une silhouette qu'on reconnaît d'abord, une seule
+  lumière (en haut à gauche), trois ou quatre tons par matière (le reflet tire vers le jaune, l'ombre vers le
+  violet), et un trait sombre de la teinte du meuble autour de chaque objet. Pour en ajouter un : le dessiner sur
+  un calque (`layer`, `panel`, ou lettre par lettre avec `stamp`), puis le poser avec `place`, qui ajoute le
+  contour et l'ombre au sol.
 - **Statistiques** (Bilan > Statistiques) : points par semaine ou par mois face à ce qui était
   prévu, temps par pièce, tâches souvent faites en retard, tâches les plus faites.
 - **Animaux** : une fiche par animal (Pièces > Nos animaux), avec ses soins et la dernière fois.

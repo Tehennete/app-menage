@@ -1,10 +1,15 @@
 /*
- * Les pièces en grand (64 × 48 pixels) : la version détaillée, pour la page d'une pièce.
- * Dessinées en code, couleur par couleur : ombres, lumière de la fenêtre, veinure du parquet...
+ * Les pièces (64 × 48 pixels) : murs, sols, fenêtres, lumière, saleté selon l'état, et la scène de chaque genre.
+ * Dessinées en code, couleur par couleur. Les meubles sont dans furniture.ts, la toile et ses règles
+ * (lumière en haut à gauche, contour de la teinte du meuble, ombres violettes) dans roomCanvas.ts.
  */
 import type { Level } from '../engine/types';
 import type { RoomKind } from './roomKinds';
 import type { Season } from './season';
+import { type C, Canvas, FABRIC, INK, WOOD, dark, grey, hex, light, lineOf, mix } from './roomCanvas';
+import * as F from './furniture';
+
+export { mix };
 
 export const HD_W = 64;
 export const HD_H = 48;
@@ -13,97 +18,6 @@ const FLOOR = 24;
 /** Point de fuite : un peu au-dessus du milieu de la pièce. */
 const VX = 32;
 const VY = 9;
-
-type C = string;
-const INK = '#2a2236';
-
-/* ---------- Couleurs ---------- */
-
-const hex = (c: C) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-const toHex = (v: number[]) => '#' + v.map((x) => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0')).join('');
-export const mix = (a: C, b: C, t: number): C => {
-  const x = hex(a);
-  const y = hex(b);
-  return toHex(x.map((v, i) => v + (y[i] - v) * t));
-};
-const light = (c: C, t: number) => mix(c, '#ffffff', t);
-const dark = (c: C, t: number) => mix(c, '#000000', t);
-const grey = (c: C, t: number) => {
-  const [r, g, b] = hex(c);
-  const l = 0.3 * r + 0.59 * g + 0.11 * b;
-  return toHex([r, g, b].map((v) => v + (l - v) * t));
-};
-
-/* ---------- Toile ---------- */
-
-interface Light {
-  x: number;
-  y: number;
-  r: number;
-  color: C;
-  strength: number;
-}
-
-class Canvas {
-  px: (C | null)[][];
-  lights: Light[] = [];
-  /** Variété des plantes : chacune différente de la précédente. */
-  plants = 0;
-  props = false;
-  /** Dessiner les meubles en volume (dessus et côté visibles, vers le point de fuite). */
-  depth = false;
-  constructor(public w: number, public h: number) {
-    this.px = Array.from({ length: h }, () => Array<C | null>(w).fill(null));
-  }
-  set(x: number, y: number, c: C) {
-    if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.px[y][x] = c;
-  }
-  get(x: number, y: number): C | null {
-    return x >= 0 && y >= 0 && x < this.w && y < this.h ? this.px[y][x] : null;
-  }
-  rect(x: number, y: number, w: number, h: number, c: C) {
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.set(x + i, y + j, c);
-  }
-  hline(x: number, y: number, w: number, c: C) {
-    this.rect(x, y, w, 1, c);
-  }
-  vline(x: number, y: number, h: number, c: C) {
-    this.rect(x, y, 1, h, c);
-  }
-  /** Un volume : contour sombre, reflet en haut à gauche, ombre en bas à droite. */
-  box(x: number, y: number, w: number, h: number, c: C, opts: { outline?: boolean } = {}) {
-    this.rect(x, y, w, h, c);
-    this.hline(x + 1, y + 1, w - 2, light(c, 0.25));
-    this.vline(x + 1, y + 1, h - 2, light(c, 0.12));
-    this.hline(x + 1, y + h - 2, w - 2, dark(c, 0.2));
-    this.vline(x + w - 2, y + 1, h - 2, dark(c, 0.12));
-    if (opts.outline !== false) this.frame(x, y, w, h, INK);
-  }
-  frame(x: number, y: number, w: number, h: number, c: C) {
-    this.hline(x, y, w, c);
-    this.hline(x, y + h - 1, w, c);
-    this.vline(x, y, h, c);
-    this.vline(x + w - 1, y, h, c);
-  }
-  /** Ombre portée douce au sol sous un meuble. */
-  shadow(x: number, y: number, w: number) {
-    for (let i = 0; i < w; i++) {
-      const c = this.get(x + i, y);
-      if (c) this.set(x + i, y, dark(c, 0.28));
-      const d = this.get(x + i, y + 1);
-      if (d && i > 0 && i < w - 1) this.set(x + i, y + 1, dark(d, 0.14));
-    }
-  }
-  sprite(rows: string[], x: number, y: number, pal: Record<string, C>) {
-    rows.forEach((line, j) => [...line].forEach((ch, i) => ch !== '.' && pal[ch] && this.set(x + i, y + j, pal[ch])));
-  }
-  map(fn: (c: C, x: number, y: number) => C, x0 = 0, y0 = 0, w = this.w, h = this.h) {
-    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
-      const c = this.get(x, y);
-      if (c) this.set(x, y, fn(c, x, y));
-    }
-  }
-}
 
 /** Petit générateur pseudo-aléatoire, pour que chaque pièce garde ses détails au même endroit. */
 const seeded = (seed: string) => {
@@ -156,8 +70,6 @@ const floorStyle = (kind: RoomKind): FloorStyle => {
     default: return { mode: 'wood', a: WOOD, b: '' };
   }
 };
-const WOOD = '#c98f5a';
-const FABRIC: Record<string, C> = { rose: '#ff8fab', bleu: '#6c8cd5', vert: '#5cbf6a', jaune: '#ffd76a', violet: '#a78bdb', corail: '#f2994a' };
 
 /* ---------- Murs et sols ---------- */
 
@@ -367,47 +279,10 @@ function picture(cv: Canvas, x: number, y: number, w: number, h: number, scene: 
   if (scene === 'chat') cv.sprite(['K.K', 'KKK', '.K.'], x + Math.floor(w / 2) - 1, y + h - 4, { K: INK });
 }
 
-function plant(cv: Canvas, x: number, y: number, big = false) {
-  const leaf = '#5cbf6a';
-  const leafD = '#3a8f4b';
-  const kind = cv.props ? cv.plants++ % 3 : 0;
-  const h = big ? 12 : 7;
-  const potH = big ? 6 : 5;
-  // Le pot d'abord (sa terre se voit d'en haut), puis la plante qui en sort
-  const pot = ['#d9774a', '#e9e4da', '#6c8cd5'][kind];
-  solid(cv, x, y + h, 7, potH, 0.93, pot, '#5a3a28');
-  cv.box(x, y + h, 7, potH, pot);
-  cv.hline(x + 1, y + h + 1, 5, light(pot, 0.25));
-  cv.shadow(x, y + h + potH, 7);
-  if (kind === 1) {
-    // Monstera : grandes feuilles découpées sur des tiges
-    const leaves: [number, number, number][] = big ? [[-3, 1, 3], [3, 0, 3], [0, -2, 3], [-1, 5, 2], [3, 6, 2]] : [[-2, 1, 2], [2, 0, 2], [0, 3, 2]];
-    for (const [dx, dy, r] of leaves) {
-      cv.vline(x + 3, y + dy + r, h - dy - r, leafD);
-      for (let j = -r; j <= r; j++) for (let i = -r - 1; i <= r + 1; i++) if (i * i * 0.6 + j * j <= r * r && (i + 2 * j) % 4 !== 0) cv.set(x + 3 + dx + i, y + dy + r + j, i + j > 0 ? leafD : leaf);
-    }
-  } else if (kind === 2) {
-    // Plante grasse en boule, ou grand cactus avec ses bras
-    if (big) {
-      cv.rect(x + 2, y + 1, 3, h - 1, '#4fa65d');
-      cv.vline(x + 4, y + 1, h - 1, '#3a8f4b');
-      cv.rect(x, y + 4, 2, 4, '#4fa65d');
-      cv.rect(x + 5, y + 2, 2, 4, '#4fa65d');
-      cv.set(x + 1, y + 8, '#4fa65d');
-      cv.set(x + 5, y + 6, '#4fa65d');
-      for (let j = 2; j < h; j += 3) cv.set(x + 3, y + j, '#cfeec0');
-      cv.set(x + 3, y, '#ff8fab');
-    } else {
-      for (let j = 0; j < 4; j++) for (let i = -3; i <= 3; i++) if (Math.abs(i) <= 3 - (j === 0 ? 1 : 0)) cv.set(x + 3 + i, y + h - 4 + j, (i + j) % 2 ? '#7cc48a' : '#9ed8a5');
-      cv.set(x + 3, y + h - 5, '#ff8fab');
-    }
-  } else {
-    for (let j = 0; j < h; j++) {
-      const spread = Math.round(Math.sin((j / h) * Math.PI) * (big ? 4 : 3));
-      for (let i = -spread; i <= spread; i++) cv.set(x + 3 + i, y + j, (i + j) % 3 === 0 ? leafD : leaf);
-    }
-  }
-}
+/** Une plante en pot ; chacune d'une espèce différente de la précédente. */
+const plant = (cv: Canvas, x: number, y: number, big = false) => F.plant(cv, x, y, big, cv.props ? cv.plants++ : 0);
+const { bed, nightstand, sofa, coffeeTable, catTree } = F;
+const bookshelf = (cv: Canvas, x: number, y: number, w: number, h: number, seed: string) => F.bookshelf(cv, x, y, w, h, seeded(seed + 'livres'));
 
 function rug(cv: Canvas, x: number, y: number, w: number, h: number, c: C) {
   // Le tapis est à plat sur le sol : avec la perspective, il rétrécit vers le fond
@@ -432,294 +307,105 @@ function rug(cv: Canvas, x: number, y: number, w: number, h: number, c: C) {
   }
 }
 
-function lampStand(cv: Canvas, x: number, y: number) {
-  cv.sprite(['.YYYY.', 'YYYYYY', 'YyyyyY'], x, y, { Y: '#ffd76a', y: '#e8b84a' });
-  cv.vline(x + 2, y + 3, 14, '#8b93a1');
-  cv.vline(x + 3, y + 3, 14, '#5f6677');
-  cv.rect(x + 1, y + 17, 4, 1, INK);
-  // Halo autour de l'abat-jour
-  cv.map((c, px, py) => (Math.hypot(px - x - 3, py - y - 1) < 7 ? light(c, 0.12) : c), x - 6, y - 6, 15, 14);
-  cv.lights.push({ x: x + 3, y: y + 2, r: 16, color: '#ffd27a', strength: 0.5 });
-}
+const lampStand = F.floorLamp;
 
 /* ---------- Meubles ---------- */
 
-function bed(cv: Canvas, x: number, y: number) {
-  cv.box(x, y, 26, 11, '#7d4f30'); // tête de lit
-  cv.rect(x + 3, y + 3, 20, 5, '#a8713f');
-  cv.box(x - 1, y + 8, 28, 16, '#f4f0ff'); // matelas
-  cv.box(x + 2, y + 9, 10, 5, '#ffffff'); // oreillers
-  cv.box(x + 14, y + 9, 10, 5, '#ffffff');
-  // Couette à carreaux
-  for (let j = 0; j < 10; j++)
-    for (let i = 0; i < 26; i++) cv.set(x + i, y + 14 + j, (Math.floor(i / 4) + Math.floor(j / 3)) % 2 ? '#ff8fab' : '#ffb3c7');
-  cv.hline(x, y + 14, 26, '#d9607e');
-  cv.frame(x - 1, y + 13, 28, 12, INK);
-  cv.rect(x, y + 25, 2, 2, '#7d4f30');
-  cv.rect(x + 24, y + 25, 2, 2, '#7d4f30');
-  cv.shadow(x - 1, y + 25, 28);
-}
-
-function nightstand(cv: Canvas, x: number, y: number) {
-  solid(cv, x, y, 9, 10, 0.84, '#a8713f');
-  cv.box(x, y, 9, 10, '#a8713f');
-  cv.hline(x + 1, y + 4, 7, INK);
-  cv.set(x + 4, y + 2, '#ffd76a');
-  cv.set(x + 4, y + 7, '#ffd76a');
-  cv.shadow(x, y + 10, 9);
-  cv.sprite(['.YYY.', 'YYYYY', '..m..', '.mmm.'], x + 2, y - 4, { Y: '#ffd76a', m: '#8b93a1' });
-  cv.lights.push({ x: x + 4, y: y - 3, r: 14, color: '#ffd27a', strength: 0.5 });
-}
-
-function sofa(cv: Canvas, x: number, y: number, c: C) {
-  solid(cv, x, y + 4, 32, 12, 0.86, dark(c, 0.08));
-  solid(cv, x + 3, y, 26, 9, 0.93, c);
-  cv.box(x + 3, y, 26, 9, c); // dossier
-  cv.box(x, y + 4, 5, 12, dark(c, 0.08)); // accoudoirs
-  cv.box(x + 27, y + 4, 5, 12, dark(c, 0.08));
-  cv.box(x + 4, y + 8, 24, 7, light(c, 0.05)); // assise
-  cv.vline(x + 16, y + 9, 5, dark(c, 0.25));
-  cv.box(x + 6, y + 3, 7, 6, FABRIC.jaune); // coussins
-  cv.box(x + 20, y + 3, 7, 6, FABRIC.corail);
-  cv.rect(x + 2, y + 16, 2, 2, '#7d4f30');
-  cv.rect(x + 28, y + 16, 2, 2, '#7d4f30');
-  cv.shadow(x, y + 16, 32);
-}
-
-function coffeeTable(cv: Canvas, x: number, y: number) {
-  solid(cv, x, y, 18, 4, 0.83, '#a8713f');
-  cv.box(x, y, 18, 4, '#a8713f');
-  cv.vline(x + 1, y + 4, 3, '#7d4f30');
-  cv.vline(x + 16, y + 4, 3, '#7d4f30');
-  cv.shadow(x, y + 7, 18);
-  cv.sprite(['mm.', 'mmK'], x + 4, y - 2, { m: '#f4f0ff', K: INK }); // tasse
-  cv.rect(x + 10, y - 1, 5, 1, FABRIC.bleu); // livre
-}
-
-function bookshelf(cv: Canvas, x: number, y: number, w: number, h: number, seed: string) {
-  const rand = seeded(seed + 'livres');
-  solid(cv, x, y, w, h, 0.86, '#7d4f30');
-  cv.box(x, y, w, h, '#7d4f30');
-  const colors = Object.values(FABRIC);
-  for (let sy = y + 2; sy < y + h - 3; sy += 6) {
-    cv.hline(x + 1, sy + 5, w - 2, '#5a3820');
-    for (let bx = x + 2; bx < x + w - 2; ) {
-      const bw = 1 + Math.floor(rand() * 2);
-      const bh = 3 + Math.floor(rand() * 2);
-      if (rand() < 0.15) {
-        bx += 2;
-        continue;
-      }
-      cv.rect(bx, sy + 5 - bh, bw, bh, colors[Math.floor(rand() * colors.length)]);
-      bx += bw;
-    }
-  }
-}
-
 function kitchen(cv: Canvas) {
-  // Placards du haut
-  for (let i = 0; i < 3; i++) {
-    cv.box(22 + i * 8, 2, 8, 8, '#f1efe6');
-    cv.set(22 + i * 8 + 4, 7, INK);
-  }
-  // Plan de travail et meubles bas
-  solid(cv, 2, 14, 44, 16, 0.78, '#8b93a1');
-  cv.box(2, 14, 44, 3, '#8b93a1');
-  for (let i = 0; i < 4; i++) {
-    cv.box(2 + i * 11, 17, 11, 13, '#a8d8c0');
-    cv.hline(2 + i * 11 + 4, 19, 3, INK);
-  }
-  // Évier et robinet
-  cv.rect(6, 14, 10, 2, '#5f6677');
-  cv.sprite(['mmm.', 'm...', 'm...'], 10, 10, { m: '#c9ced6' });
-  // Plaques et four
-  cv.box(24, 13, 12, 2, '#3a3f5c');
-  cv.set(27, 13, '#ff6b6b');
-  cv.set(32, 13, '#ff6b6b');
-  cv.box(24, 17, 12, 13, '#c9ced6');
-  cv.box(26, 20, 8, 6, '#3a3f5c');
-  cv.hline(27, 21, 6, '#ffb84d');
-  cv.sprite(['.KK.', 'KrrK', 'KrrK', '.KK.'], 26, 9, { K: INK, r: '#e05252' }); // casserole
-  cv.shadow(2, 30, 44);
-  // Frigo avec magnets
-  solid(cv, 48, 3, 13, 29, 0.82, '#e6e8ef');
-  cv.box(48, 3, 13, 29, '#f4f4f8');
-  cv.hline(49, 14, 11, INK);
-  cv.vline(50, 6, 6, '#8b93a1');
-  cv.vline(50, 17, 8, '#8b93a1');
-  cv.set(55, 7, '#ff6b6b');
-  cv.set(57, 9, '#ffd76a');
-  cv.set(54, 18, '#7fd4ff');
-  cv.rect(56, 19, 3, 3, '#ffffff');
-  cv.shadow(48, 32, 13);
+  F.kitchenRun(cv);
+  F.fridge(cv, 48, 3);
 }
 
+/** Une table et ses chaises : une rangée derrière, une de profil au bout. */
 function diningTable(cv: Canvas, x: number, y: number) {
-  cv.box(x + 2, y - 10, 5, 12, '#a8713f'); // chaise, derrière la table
-  cv.hline(x + 3, y - 7, 3, '#7d4f30');
-  solid(cv, x, y, 20, 4, 0.83, '#b7794a');
-  cv.box(x, y, 20, 4, '#b7794a');
-  cv.vline(x + 2, y + 4, 6, '#7d4f30');
-  cv.vline(x + 17, y + 4, 6, '#7d4f30');
-  cv.shadow(x, y + 10, 20);
-  cv.sprite(['.r.', 'rrr', 'ggg'], x + 8, y - 3, { r: '#ff6b6b', g: '#5cbf6a' }); // corbeille de fruits
+  F.chairBack(cv, x + 3, y - 7, 8, F.WALNUT);
+  F.table(cv, x, y, 20);
+  F.chairSide(cv, x + 21, y - 2, true, F.WALNUT);
+  F.fruitBowl(cv, x + 10, y - 4);
 }
 
 function bathroom(cv: Canvas, toiletOnly: boolean) {
   if (!toiletOnly) {
-    // Baignoire et rideau de douche
+    // La tringle, le rideau de douche et la baignoire
     cv.hline(2, 3, 30, '#8b93a1');
-    for (let j = 4; j < 30; j++) for (let i = 0; i < 6; i++) cv.set(2 + i, j, i % 2 ? '#7fc8ff' : '#a6dbff');
-    solid(cv, 2, 22, 30, 12, 0.74, '#f4f4f8', '#e6eef5');
-    cv.box(2, 22, 30, 12, '#f4f4f8');
-    cv.rect(8, 23, 22, 2, '#7fc8ff');
-    cv.sprite(['mm', 'm.', 'm.'], 26, 18, { m: '#c9ced6' });
-    cv.shadow(2, 34, 30);
-    // Serviette
-    cv.hline(52, 12, 10, '#8b93a1');
-    cv.box(53, 12, 8, 11, FABRIC.vert);
-    cv.hline(54, 20, 6, '#ffffff');
+    F.showerCurtain(cv, 2, 4, 20);
+    F.bathtub(cv, 2, 22);
+    F.towel(cv, 52, 12, FABRIC.vert);
     rug(cv, 8, 40, 16, 4, '#7fc8ff');
   }
-  // Lavabo et miroir
+  // Le miroir et le lavabo
   const sx = toiletOnly ? 4 : 38;
-  cv.box(sx, 3, 11, 10, '#bfe6ff');
-  cv.frame(sx, 3, 11, 10, '#c9ced6');
-  cv.set(sx + 3, 5, '#ffffff');
-  cv.set(sx + 4, 6, '#ffffff');
-  solid(cv, sx - 1, 16, 13, 4, 0.8, '#f4f4f8');
-  cv.box(sx - 1, 16, 13, 4, '#f4f4f8');
-  cv.rect(sx + 2, 16, 7, 2, '#7fc8ff');
-  cv.box(sx + 4, 20, 5, 14, '#f4f4f8');
-  cv.shadow(sx + 3, 34, 7);
-  cv.sprite(['P', 'P'], sx + 12, 12, { P: '#ff8fab' }); // brosse à dents
+  F.mirror(cv, sx, 3, 11, 10);
+  F.sink(cv, sx - 1, 15);
+  cv.sprite(['P', 'P'], sx + 12, 15, { P: '#ff8fab' }); // brosse à dents
   if (toiletOnly) {
-    // Toilettes
-    cv.box(28, 12, 12, 10, '#f4f4f8');
-    solid(cv, 26, 22, 16, 5, 0.82, '#f4f4f8', '#e6eef5');
-    cv.box(26, 22, 16, 5, '#f4f4f8');
-    cv.box(29, 27, 10, 8, '#f4f4f8');
-    cv.shadow(29, 35, 10);
-    solid(cv, 46, 18, 6, 6, 0.86, '#ffffff');
-    cv.box(46, 18, 6, 6, '#ffffff'); // papier
-    cv.frame(46, 18, 6, 6, '#c9ced6');
+    F.toilet(cv, 27, 13);
+    F.paperRoll(cv, 44, 17);
+    F.toiletBrush(cv, 44, 27);
     plant(cv, 55, 26);
   }
 }
 
 function office(cv: Canvas) {
-  solid(cv, 4, 20, 34, 4, 0.8, '#b7794a');
-  cv.box(4, 20, 34, 4, '#b7794a'); // bureau
-  cv.box(6, 24, 4, 12, '#a8713f');
-  cv.box(32, 24, 4, 12, '#a8713f');
-  cv.shadow(4, 36, 34);
-  // Écran qui brille
-  cv.box(12, 6, 18, 12, '#3a3f5c');
-  for (let j = 0; j < 6; j++) cv.hline(14, 8 + j * 1.4 | 0, 3 + ((j * 5) % 9), ['#7fd4ff', '#8fd16a', '#ffd76a'][j % 3]);
-  cv.rect(19, 18, 4, 2, '#5f6677');
-  cv.map((c, x, y) => (Math.hypot(x - 21, y - 12) < 14 ? light(c, 0.08) : c), 4, 0, 36, 24);
-  cv.rect(14, 19, 12, 1, '#c9ced6'); // clavier
-  cv.sprite(['.YY', 'YY.', 'm..', 'm..', 'mm.'], 32, 15, { Y: '#ffd76a', m: '#8b93a1' }); // lampe
-  cv.lights.push({ x: 21, y: 12, r: 18, color: '#bfe9ff', strength: 0.35 }, { x: 34, y: 16, r: 12, color: '#ffd27a', strength: 0.45 });
-  // Chaise
-  cv.box(17, 28, 10, 8, FABRIC.bleu);
-  cv.box(16, 35, 12, 3, dark(FABRIC.bleu, 0.15));
-  cv.vline(21, 38, 4, '#5f6677');
-  cv.hline(17, 42, 10, '#3a3f5c');
-  cv.shadow(16, 43, 12);
+  F.desk(cv, 4, 20, 34);
+  F.monitor(cv, 12, 5);
+  cv.rect(14, 19, 10, 1, '#dfe3ea'); // clavier
+  cv.set(26, 19, '#dfe3ea'); // souris
+  F.deskLamp(cv, 31, 13);
+  F.officeChair(cv, 15, 27, FABRIC.bleu);
 }
 
 function cabinet(cv: Canvas, seed: string) {
   bookshelf(cv, 2, 3, 12, 20, seed);
   picture(cv, 17, 5, 8, 6, 'montagne');
   picture(cv, 27, 5, 8, 6, 'mer');
-  for (const ax of [6, 40]) {
-    solid(cv, ax - 1, 22, 18, 13, 0.86, FABRIC.violet);
-    cv.box(ax, 22, 16, 8, FABRIC.violet);
-    cv.box(ax - 1, 27, 4, 8, dark(FABRIC.violet, 0.1));
-    cv.box(ax + 13, 27, 4, 8, dark(FABRIC.violet, 0.1));
-    cv.box(ax + 2, 29, 12, 5, light(FABRIC.violet, 0.1));
-    cv.shadow(ax - 1, 35, 18);
-  }
-  solid(cv, 25, 33, 12, 3, 0.83, '#b7794a');
-  cv.box(25, 33, 12, 3, '#b7794a');
-  cv.vline(26, 36, 4, '#7d4f30');
-  cv.vline(35, 36, 4, '#7d4f30');
-  cv.rect(28, 31, 4, 2, '#ffffff'); // boîte de mouchoirs
-  cv.shadow(25, 40, 12);
+  F.armchair(cv, 5, 21, FABRIC.violet);
+  F.armchair(cv, 40, 21, FABRIC.violet);
+  F.sideTable(cv, 25, 33, 12);
+  F.tissueBox(cv, 28, 29);
 }
 
 function terrace(cv: Canvas) {
   plant(cv, 2, 20, true);
   plant(cv, 55, 22, true);
-  // Cactus en pot
-  cv.sprite(['.g.', 'ggg', 'g.g', '.g.', '.g.'], 12, 28, { g: '#3a8f4b' });
-  cv.box(11, 33, 5, 4, '#d9774a');
-  // Transat
-  for (let i = 0; i < 18; i++) cv.rect(28 + i, 30 - Math.floor(i / 2.5), 1, 3, i % 3 ? FABRIC.bleu : '#ffffff');
-  cv.hline(26, 33, 22, '#7d4f30');
-  cv.vline(28, 33, 5, '#7d4f30');
-  cv.vline(45, 33, 5, '#7d4f30');
-  cv.shadow(26, 38, 22);
-  // Petite table ronde et un verre
-  solid(cv, 17, 34, 8, 2, 0.84, '#c9ced6');
-  cv.box(17, 34, 8, 2, '#c9ced6');
-  cv.vline(21, 36, 5, '#8b93a1');
-  cv.rect(19, 41, 5, 1, '#8b93a1');
-  cv.sprite(['A', 'A'], 20, 32, { A: '#ffb84d' });
+  F.plant(cv, 10, 27, false, 2);
+  // Le coin café : un guéridon et deux chaises de jardin
+  const garden = F.rampOf('#58b0a0');
+  F.chairSide(cv, 21, 31, false, garden);
+  F.bistroTable(cv, 28, 33);
+  F.glass(cv, 30, 29);
+  F.mug(cv, 34, 31);
+  F.chairSide(cv, 40, 31, true, garden);
 }
 
 function entrance(cv: Canvas) {
-  // Porte
-  cv.box(4, 3, 14, 21, '#a8713f');
-  cv.frame(5, 5, 12, 8, '#7d4f30');
-  cv.frame(5, 14, 12, 8, '#7d4f30');
-  cv.rect(15, 14, 2, 2, '#ffd76a');
+  F.door(cv, 4, 3, 14, 21);
   rug(cv, 2, 26, 18, 4, '#c27ba0');
-  // Portemanteau et manteaux
-  cv.hline(24, 4, 14, '#7d4f30');
-  cv.box(25, 5, 5, 12, FABRIC.bleu);
-  cv.box(31, 5, 5, 10, FABRIC.corail);
-  cv.sprite(['.yy.', 'yyyy'], 33, 1, { y: '#ffd76a' }); // chapeau
-  // Meuble à chaussures
-  solid(cv, 24, 26, 14, 8, 0.82, '#a8713f');
-  cv.box(24, 26, 14, 8, '#a8713f');
-  cv.sprite(['rr.bb', 'rrrbbb'], 26, 24, { r: '#e05252', b: '#3a3f5c' });
-  cv.shadow(24, 34, 14);
-  // Miroir et console avec les clés
-  cv.box(43, 4, 9, 11, '#bfe6ff');
-  cv.set(45, 6, '#ffffff');
-  solid(cv, 41, 17, 14, 3, 0.82, '#b7794a');
-  cv.box(41, 17, 14, 3, '#b7794a');
-  cv.vline(42, 20, 10, '#7d4f30');
-  cv.vline(53, 20, 10, '#7d4f30');
+  // La patère, deux manteaux et un chapeau
+  cv.hline(23, 4, 17, '#7d4f30');
+  cv.hline(23, 5, 17, '#5a3820');
+  F.coat(cv, 24, 5, FABRIC.bleu);
+  F.coat(cv, 32, 5, FABRIC.corail);
+  F.hat(cv, 31, 0);
+  F.shoeCabinet(cv, 24, 26);
+  // Le miroir, la console et le vide-poches
+  F.mirror(cv, 43, 4, 9, 11, F.OAK);
+  F.consoleTable(cv, 41, 17, 14);
   cv.sprite(['.m.', 'mym'], 46, 15, { m: '#c9ced6', y: '#ffd76a' });
-  cv.shadow(41, 30, 14);
 }
 
 function storage(cv: Canvas) {
   solid(cv, 2, 3, 24, 20, 0.84, '#c9ced6');
   cv.box(2, 3, 24, 20, '#c9ced6');
-  for (const sy of [9, 15]) cv.hline(3, sy, 22, '#8b93a1');
+  cv.rect(3, 4, 22, 18, '#aeb6c5');
+  for (const sy of [9, 15, 21]) cv.hline(3, sy, 22, '#eef1f6');
   // Boîtes et bacs posés sur les étagères (x, haut, hauteur, couleur)
-  const boxes: [number, number, number, C][] = [[4, 5, 4, '#d9a066'], [12, 4, 5, '#7fc8ff'], [19, 6, 3, '#d9a066'], [4, 11, 4, '#ff8fab'], [13, 10, 5, '#d9a066'], [4, 17, 5, '#8fd16a'], [14, 18, 4, '#d9a066']];
-  for (const [bx, by, bh, c] of boxes) cv.box(bx, by, 7, bh, c);
-  // Armoire métallique à deux portes
-  solid(cv, 33, 12, 15, 20, 0.85, '#b9c1d6');
-  cv.box(32, 12, 16, 20, '#c3cadb');
-  cv.vline(40, 13, 18, '#8b93a1');
-  cv.rect(38, 21, 1, 3, '#5f6677');
-  cv.rect(42, 21, 1, 3, '#5f6677');
-  for (const vy of [15, 16]) {
-    cv.hline(34, vy, 4, '#8b93a1');
-    cv.hline(43, vy, 4, '#8b93a1');
-  }
-  cv.shadow(32, 32, 16);
-  // Panier à linge
-  solid(cv, 51, 26, 10, 9, 0.84, '#d9a066', '#7a5a3a');
-  cv.box(51, 26, 10, 9, '#d9a066');
-  cv.sprite(['.bb.r', 'bbrrr'], 52, 24, { b: FABRIC.bleu, r: FABRIC.rose });
-  cv.shadow(51, 35, 10);
+  const boxes: [number, number, number, C][] = [[4, 5, 4, '#d9a066'], [12, 4, 5, '#7fc8ff'], [19, 6, 3, '#d9a066'], [4, 11, 4, '#ff8fab'], [13, 10, 5, '#d9a066'], [4, 17, 4, '#8fd16a'], [14, 17, 4, '#d9a066']];
+  for (const [bx, by, bh, c] of boxes) F.storageBox(cv, bx, by, 6, bh, c);
+  F.locker(cv, 32, 12);
+  // Le panier à linge
+  cv.sprite(['.bb.r', 'bbrrr'], 53, 25, { b: FABRIC.bleu, r: FABRIC.rose });
+  F.basket(cv, 51, 27, 10, 8);
   // Ampoule au plafond
   cv.vline(29, 0, 5, INK);
   cv.rect(28, 5, 3, 3, '#ffd76a');
@@ -974,37 +660,13 @@ function garland(cv: Canvas, x0: number, x1: number, y: number, sag: number) {
   }
 }
 
-function petBowls(cv: Canvas, x: number, y: number) {
-  cv.sprite(['.KKKK.', 'KccccK', '.KKKK.'], x, y, { K: '#e05252', c: '#a8713f' });
-  cv.sprite(['.KKKK.', 'KwwwwK', '.KKKK.'], x + 7, y, { K: '#6c8cd5', w: '#bfe6ff' });
-}
-
-/** Un arbre à chat : niche, plateformes en moquette, poteaux en corde, pompon qui pend. */
-function catTree(cv: Canvas, x: number, y: number) {
-  const rope = '#e3cfa6';
-  const carpet = '#f0e6d6';
-  const post = (px: number, top: number, h: number) => {
-    for (let j = 0; j < h; j++) cv.rect(px, top + j, 2, 1, j % 2 ? rope : dark(rope, 0.18));
-  };
-  post(x + 2, y + 3, 15);
-  post(x + 8, y + 9, 9);
-  solid(cv, x, y, 7, 3, 0.93, carpet);
-  cv.box(x, y, 7, 3, carpet); // plateforme du haut
-  solid(cv, x + 4, y + 7, 8, 6, 0.93, carpet);
-  cv.box(x + 4, y + 7, 8, 6, carpet); // niche
-  cv.rect(x + 7, y + 9, 3, 3, '#5a4a3a');
-  solid(cv, x - 1, y + 17, 14, 3, 0.93, carpet);
-  cv.box(x - 1, y + 17, 14, 3, carpet); // socle
-  cv.vline(x + 6, y + 3, 2, INK); // pompon
-  cv.set(x + 6, y + 5, '#ff8fab');
-  cv.shadow(x - 1, y + 20, 14);
-}
+const petBowls = F.petBowls;
 
 function extras(cv: Canvas, kind: RoomKind) {
   switch (kind) {
     case 'chambre':
       garland(cv, 36, 61, 3, 3);
-      shelf(cv, 25, 15, 10, 'bf');
+      shelf(cv, 24, 14, 10, 'bf');
       cv.sprite(['ww.ww', 'pp.pp'], 8, 44, { w: '#f4f0ff', p: '#ff8fab' }); // chaussons
       break;
     case 'salon':
@@ -1014,7 +676,7 @@ function extras(cv: Canvas, kind: RoomKind) {
     case 'cuisine':
       cv.hline(37, 10, 8, '#8b93a1'); // barre et ustensiles
       cv.sprite(['m.m.m', 'm.m.m', 'K.m.K', '..K..'], 38, 11, { m: '#c9ced6', K: INK });
-      petBowls(cv, 47, 42);
+      petBowls(cv, 47, 43);
       break;
     case 'bain':
       cv.sprite(['.yy.', 'yyyo', '.yy.'], 20, 19, { y: '#ffd23f', o: '#f2994a' }); // canard
@@ -1024,14 +686,13 @@ function extras(cv: Canvas, kind: RoomKind) {
     case 'wc':
       cv.box(18, 4, 8, 10, '#ffd76a'); // affiche
       cv.sprite(['.K.K', 'KKKK', '.KK.'], 20, 7, { K: INK });
-      for (let i = 0; i < 3; i++) cv.box(46, 25 + i * 3, 6, 3, '#ffffff');
       break;
     case 'bureau':
       cv.box(31, 3, 10, 9, '#c98f5a'); // tableau de liège
       cv.rect(33, 5, 3, 3, '#ffd76a');
       cv.rect(37, 4, 2, 3, '#ff8fab');
       cv.rect(35, 8, 3, 2, '#7fd4ff');
-      cv.sprite(['mm.', 'mmK'], 9, 18, { m: '#ff8fab', K: INK }); // tasse
+      F.mug(cv, 8, 18, '#ff8fab');
       break;
     case 'cabinet':
       clock(cv, 39, 8);
@@ -1042,17 +703,12 @@ function extras(cv: Canvas, kind: RoomKind) {
       break;
     case 'entree':
     case 'logement':
-      solid(cv, 19, 28, 4, 8, 0.88, '#3a3f5c');
-      cv.box(19, 28, 4, 8, '#3a3f5c'); // porte-parapluie
-      cv.vline(20, 22, 6, '#e05252');
-      cv.sprite(['.rr.', 'rrrr'], 19, 21, { r: '#e05252' });
+      F.umbrellaStand(cv, 18, 22);
       clock(cv, 58, 18);
       break;
     case 'rangement':
-      cv.vline(28, 16, 18, '#a8713f'); // balai
-      cv.sprite(['.yyy.', 'yyyyy', 'y.y.y'], 26, 34, { y: '#e8b84a' });
-      solid(cv, 30, 36, 6, 5, 0.86, '#6c8cd5', '#bfe6ff');
-      cv.box(30, 36, 6, 5, '#6c8cd5'); // seau
+      F.broom(cv, 26, 14, 22);
+      F.bucket(cv, 23, 35);
       break;
     default:
       clock(cv, 26, 8);
@@ -1060,17 +716,7 @@ function extras(cv: Canvas, kind: RoomKind) {
   }
 }
 
-function plantHanging(cv: Canvas, x: number, y: number) {
-  // Suspension en macramé, pot blanc, lianes qui retombent
-  cv.vline(x + 1, y, 4, '#d9c7a8');
-  cv.vline(x + 5, y, 4, '#d9c7a8');
-  cv.set(x + 3, y, '#d9c7a8');
-  cv.box(x, y + 4, 7, 4, '#e9e4da');
-  for (let i = 0; i < 7; i++) cv.set(x + i, y + 3, i % 2 ? '#3a8f4b' : '#5cbf6a');
-  const vines: [number, number][] = [[0, 6], [2, 9], [4, 5], [6, 8]];
-  for (const [dx, len] of vines)
-    for (let j = 0; j < len; j++) cv.set(x + dx + (j % 3 === 2 ? 1 : 0), y + 8 + j, j % 2 ? '#3a8f4b' : '#5cbf6a');
-}
+const plantHanging = (cv: Canvas, x: number, y: number) => F.hangingPlant(cv, x - 1, y);
 
 /* ---------- Dehors : ciel, haies, arbres ---------- */
 
@@ -1490,12 +1136,7 @@ function pegboard(cv: Canvas, x: number, y: number) {
 }
 
 function workbench(cv: Canvas, x: number, y: number, w: number) {
-  solid(cv, x, y, w, 3, 0.86, '#b7794a');
-  cv.box(x, y, w, 3, '#b7794a');
-  cv.box(x + 1, y + 3, 3, 10, '#7d4f30');
-  cv.box(x + w - 4, y + 3, 3, 10, '#7d4f30');
-  cv.hline(x + 4, y + 8, w - 8, '#a8713f');
-  cv.shadow(x, y + 13, w);
+  F.workbench(cv, x, y, w);
 }
 
 function garage(cv: Canvas, level: Level | null, seed: string) {
@@ -1530,21 +1171,11 @@ function garage(cv: Canvas, level: Level | null, seed: string) {
 
 /** Une caisse ou un carton posé au sol. */
 function crate(cv: Canvas, x: number, y: number, w: number, h: number, c: C) {
-  solid(cv, x, y, w, h, 0.9, c);
-  cv.box(x, y, w, h, c);
-  cv.hline(x + 1, y + Math.floor(h / 2), w - 2, dark(c, 0.22));
-  cv.shadow(x, y + h, w);
+  F.carton(cv, x, y, w, h, c);
 }
 
 /** Lave-linge ou sèche-linge. */
-function machine(cv: Canvas, x: number, y: number, door: C) {
-  solid(cv, x + 1, y, 15, 20, 0.85, '#f4f4f8');
-  cv.box(x, y, 16, 20, '#f4f4f8');
-  cv.hline(x + 1, y + 3, 14, '#c9ced6');
-  for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) if (i * i + j * j <= 26) cv.set(x + 8 + i, y + 11 + j, i * i + j * j >= 18 ? '#8b93a1' : door);
-  cv.set(x + 12, y + 1, '#8fd16a');
-  cv.shadow(x, y + 20, 16);
-}
+const machine = F.washer;
 
 function stairs(cv: Canvas) {
   picture(cv, 10, 5, 7, 6, 'mer');
@@ -1617,11 +1248,7 @@ function cellar(cv: Canvas, level: Level | null, seed: string) {
   // Cartons, tonneau
   crate(cv, 3, 30, 11, 8, '#d9a066');
   crate(cv, 5, 24, 8, 6, '#c98f5a');
-  solid(cv, 44, 28, 10, 10, 0.9, '#a8713f', '#7d4f30');
-  cv.box(44, 28, 10, 10, '#a8713f');
-  cv.hline(45, 30, 8, '#5f6677');
-  cv.hline(45, 35, 8, '#5f6677');
-  cv.shadow(44, 38, 10);
+  F.barrel(cv, 44, 28);
   if (level === 'todo' || level === 'urgent') cv.sprite(WEB.slice(0, 5).map((r) => r.slice(0, 5)), 28, 2, { X: '#d6d3e0' });
 }
 
@@ -1646,12 +1273,7 @@ function attic(cv: Canvas) {
   }
   cv.hline(0, 0, HD_W, '#5a3820');
   // Malle
-  solid(cv, 10, 27, 17, 9, 0.88, '#7d4f30');
-  cv.box(10, 27, 17, 9, '#8a5a36');
-  cv.hline(11, 30, 15, '#5a3820');
-  cv.rect(17, 29, 3, 3, '#ffd76a');
-  for (const cx of [10, 25]) cv.rect(cx, 27, 2, 2, '#e8b84a');
-  cv.shadow(10, 36, 17);
+  F.trunk(cv, 10, 27);
   // Cartons et valises
   crate(cv, 42, 27, 12, 9, '#d9a066');
   crate(cv, 44, 20, 9, 7, '#c9a777');
@@ -1660,8 +1282,7 @@ function attic(cv: Canvas) {
   cv.box(3, 31, 6, 3, '#c94545');
   cv.shadow(2, 38, 8);
   // Mannequin de couture
-  cv.sprite(['.ppp.', 'ppppp', 'ppppp', '.ppp.', '.ppp.', 'ppppp', '..m..', '..m..', '..m..', '.mmm.'], 31, 26, { p: '#e9c9b0', m: '#5f6677' });
-  cv.shadow(31, 36, 5);
+  F.mannequin(cv, 31, 26);
 }
 
 function dining(cv: Canvas, level: Level | null) {
@@ -1669,29 +1290,19 @@ function dining(cv: Canvas, level: Level | null) {
   sunbeam(cv, 11, 12, 0.1);
   picture(cv, 28, 6, 9, 6, 'montagne');
   // Buffet et bouquet
-  solid(cv, 40, 13, 16, 11, 0.86, '#a8713f');
-  cv.box(40, 13, 16, 11, '#a8713f');
-  cv.frame(41, 15, 7, 8, '#7d4f30');
-  cv.frame(48, 15, 7, 8, '#7d4f30');
-  cv.set(46, 19, '#ffd76a');
-  cv.set(49, 19, '#ffd76a');
-  cv.shadow(40, 24, 16);
-  cv.sprite(['.r.y.', 'rgryg', '.ggg.', '..b..', '.bbb.', '.bbb.'], 45, 7, { r: '#e05252', y: '#ffd23f', g: '#3a8f4b', b: '#7fd4ff' });
+  F.sideboard(cv, 40, 13, 16, 11);
+  F.vase(cv, 45, 6);
   pendant(cv, 31, 4);
   rug(cv, 9, 37, 46, 8, '#b56a6a');
   // Chaises derrière la table
-  for (const cx of [19, 28, 37]) {
-    cv.box(cx, 22, 6, 9, '#a8713f');
-    cv.hline(cx + 1, 25, 4, '#7d4f30');
-  }
-  // Grande table et chemin de table
-  solid(cv, 15, 30, 32, 4, 0.86, '#b7794a');
-  cv.box(15, 30, 32, 4, '#b7794a');
-  cv.rect(26, 30, 10, 4, '#f4f0ff');
-  cv.vline(17, 34, 7, '#7d4f30');
-  cv.vline(44, 34, 7, '#7d4f30');
-  cv.shadow(15, 41, 32);
-  cv.sprite(['.r.', 'rrr', 'ggg'], 29, 27, { r: '#ff6b6b', g: '#5cbf6a' }); // corbeille de fruits
+  for (const cx of [19, 28, 37]) F.chairBack(cv, cx, 22, 8, F.WALNUT);
+  // Grande table, chemin de table, et une chaise à chaque bout
+  F.chairSide(cv, 8, 28, false, F.WALNUT);
+  F.chairSide(cv, 48, 28, true, F.WALNUT);
+  F.table(cv, 15, 30, 32);
+  cv.rect(26, 30, 10, 2, '#fbf7ee');
+  cv.rect(26, 32, 10, 2, '#ddd5c3');
+  F.fruitBowl(cv, 28, 26);
   // La vaisselle qui reste
   const plate = (x: number) => {
     cv.hline(x, 29, 4, '#f4f0ff');
@@ -1737,10 +1348,7 @@ function laundry(cv: Canvas, level: Level | null) {
   cv.box(54, 21, 4, 8, '#f4f0ff');
   cv.shadow(45, 38, 12);
   // Le panier : le tas de linge grandit
-  solid(cv, 3, 31, 10, 8, 0.88, '#d9a066', '#7a5a3a');
-  cv.box(3, 31, 10, 8, '#d9a066');
-  for (let x = 5; x < 12; x += 2) cv.vline(x, 33, 5, '#b98d5c');
-  cv.shadow(3, 39, 10);
+  F.basket(cv, 3, 31, 10, 8);
   const pile = level === 'urgent' ? 7 : level === 'todo' ? 4 : 2;
   const cloth = [FABRIC.bleu, FABRIC.rose, '#f4f0ff', FABRIC.jaune, FABRIC.vert, FABRIC.violet, FABRIC.corail];
   for (let r = 0; r < pile; r++) {
@@ -1770,19 +1378,12 @@ function dressingRoom(cv: Canvas, level: Level | null) {
   cv.hline(10, 20, 32, '#c9b79c');
   [['#e05252', 11], ['#3a3f5c', 16], ['#f4f0ff', 21], ['#a8713f', 26], ['#6c8cd5', 31], ['#ffd76a', 36]].forEach(([c, x]) => cv.sprite(['ss.', 'sss'], x as number, 21, { s: c as C }));
   // Miroir en pied
-  cv.box(46, 4, 8, 20, '#bfe6ff');
-  cv.frame(46, 4, 8, 20, '#c98a1b');
-  cv.set(48, 7, '#ffffff');
-  cv.set(49, 8, '#ffffff');
-  cv.set(50, 16, '#ffffff');
+  F.mirror(cv, 46, 4, 8, 20, F.rampOf('#d9a23a'));
   cv.rect(30, 1, 4, 1, '#ffd76a');
   cv.lights.push({ x: 32, y: 3, r: 26, color: '#fff1c2', strength: 0.45 });
   rug(cv, 13, 37, 36, 7, '#c9a0c9');
   // Pouf
-  solid(cv, 24, 31, 12, 6, 0.88, FABRIC.rose);
-  cv.box(24, 31, 12, 6, FABRIC.rose);
-  cv.hline(25, 34, 10, dark(FABRIC.rose, 0.2));
-  cv.shadow(24, 37, 12);
+  F.pouf(cv, 24, 31, FABRIC.rose);
   if (level === 'urgent') cv.sprite(['.bbbb.', 'bbbbbb', 'yy..bb'], 27, 28, { b: FABRIC.bleu, y: FABRIC.jaune }); // tas sur le pouf
 }
 
@@ -1819,12 +1420,7 @@ function pantry(cv: Canvas) {
   cv.vline(22, 20, 2, '#d9c7a8');
   cv.sprite(['ww', 'ww'], 21, 21, { w: '#f4f0ff' });
   // Congélateur
-  solid(cv, 46, 8, 10, 26, 0.9, '#e6e8ef');
-  cv.box(46, 8, 10, 26, '#f4f4f8');
-  cv.hline(47, 18, 8, INK);
-  cv.vline(48, 11, 5, '#8b93a1');
-  cv.vline(48, 21, 7, '#8b93a1');
-  cv.shadow(46, 34, 10);
+  F.fridge(cv, 46, 6);
   // Cagette de pommes, sac de pommes de terre, pack d'eau
   crate(cv, 10, 30, 12, 6, '#d9a066');
   for (let i = 0; i < 5; i++) cv.rect(11 + i * 2, 29, 2, 1, i % 2 ? '#e05252' : '#8fd16a');
@@ -1849,24 +1445,8 @@ function kidsRoom(cv: Canvas) {
     if ((x - 28) % 4 === 1) cv.sprite(['ccc', '.c.'], x - 1, yy + 1, { c: ['#e05252', '#ffd23f', '#5cbf6a', '#6c8cd5'][((x - 28) / 4) % 4 | 0] });
   }
   shelf(cv, 26, 13, 11, 'bp');
-  // Petit lit
-  cv.box(40, 13, 16, 9, '#f4f0ff');
-  cv.box(39, 20, 18, 11, '#ffffff');
-  cv.box(41, 21, 7, 4, '#ffffff');
-  for (let j = 0; j < 5; j++) for (let i = 0; i < 16; i++) cv.set(40 + i, 25 + j, (i * 3 + j * 5) % 7 === 0 ? '#ffd76a' : '#7fd4ff');
-  cv.hline(40, 25, 16, '#4fa8d8');
-  cv.frame(39, 24, 18, 7, INK);
-  cv.rect(40, 31, 2, 2, '#c9ced6');
-  cv.rect(54, 31, 2, 2, '#c9ced6');
-  cv.shadow(39, 31, 18);
-  cv.sprite(['b.b', 'bbb', 'bBb', 'bbb'], 50, 17, { b: '#a8713f', B: '#e8d3a8' }); // ours
-  // Coffre à jouets
-  solid(cv, 22, 26, 13, 8, 0.88, FABRIC.rose);
-  cv.box(22, 26, 13, 8, FABRIC.rose);
-  cv.hline(23, 29, 11, dark(FABRIC.rose, 0.25));
-  cv.set(28, 30, '#ffd76a');
-  cv.shadow(22, 34, 13);
-  cv.sprite(['.rr.', 'rwwr', '.rr.'], 25, 23, { r: '#e05252', w: '#ffffff' }); // ballon qui dépasse
+  F.kidBed(cv, 39, 13);
+  F.toyChest(cv, 22, 26, FABRIC.rose);
   rug(cv, 8, 37, 30, 7, '#8fd16a');
   // Cubes bien rangés
   cv.box(11, 32, 3, 3, '#e05252');
@@ -1882,24 +1462,15 @@ function guestRoom(cv: Canvas) {
   picture(cv, 26, 5, 9, 6, 'mer');
   rug(cv, 30, 39, 24, 6, '#d9b98a');
   plant(cv, 1, 24);
-  bed(cv, 9, 12);
-  // Une couette verte plutôt que rose, et des serviettes pliées pour les invités
-  const swap: Record<string, C> = { '#ff8fab': '#8fd1a0', '#ffb3c7': '#c4ead0', '#d9607e': '#5fae78' };
-  cv.map((c) => swap[c] ?? c, 8, 24, 30, 14);
+  // Une couette verte, et des serviettes pliées pour les invités
+  bed(cv, 9, 12, '#8fd1a0');
   cv.rect(17, 28, 9, 2, '#ffffff');
   cv.hline(17, 29, 9, '#d6d8e0');
   cv.rect(18, 26, 7, 2, '#7fd4ff');
   cv.hline(18, 27, 7, '#4fa8d8');
   nightstand(cv, 38, 24);
   // Valise
-  solid(cv, 49, 30, 9, 8, 0.9, '#f2994a');
-  cv.box(49, 30, 9, 8, '#f2994a');
-  cv.vline(52, 31, 6, '#c96f23');
-  cv.vline(55, 31, 6, '#c96f23');
-  cv.hline(52, 28, 3, INK);
-  cv.set(52, 29, INK);
-  cv.set(54, 29, INK);
-  cv.shadow(49, 38, 9);
+  F.suitcase(cv, 49, 28, '#f2994a');
 }
 
 function sunroom(cv: Canvas, level: Level | null, seed: string) {
@@ -1916,27 +1487,12 @@ function sunroom(cv: Canvas, level: Level | null, seed: string) {
   plant(cv, 1, 20, true);
   plant(cv, 56, 21, true);
   rug(cv, 14, 37, 36, 7, '#7fb4a0');
-  // Deux fauteuils en rotin
-  for (const ax of [9, 41]) {
-    const rattan = '#d9b98a';
-    cv.box(ax + 1, 18, 12, 9, rattan);
-    for (let j = 20; j < 26; j += 2) for (let i = ax + 3; i < ax + 12; i += 2) cv.set(i, j, '#b98d5c');
-    solid(cv, ax, 24, 14, 9, 0.9, rattan);
-    cv.box(ax, 24, 3, 9, rattan);
-    cv.box(ax + 11, 24, 3, 9, rattan);
-    cv.box(ax + 2, 26, 10, 4, '#f4f0ff');
-    cv.rect(ax + 3, 30, 8, 3, '#b98d5c');
-    cv.shadow(ax, 33, 14);
-  }
+  // Deux fauteuils en rotin et leur coussin blanc
+  for (const ax of [8, 40]) F.armchair(cv, ax, 19, '#d9b98a', '#f6f1e6');
   // Guéridon, théière et tasse
-  solid(cv, 27, 29, 10, 2, 0.88, '#f4f4f8');
-  cv.hline(27, 29, 10, '#f4f4f8');
-  cv.hline(27, 30, 10, '#8b93a1');
-  cv.vline(31, 31, 6, '#c9ced6');
-  cv.vline(32, 31, 6, '#8b93a1');
-  cv.hline(29, 37, 6, '#8b93a1');
+  F.bistroTable(cv, 27, 29);
   cv.sprite(['.bb.', 'bbbb', 'bbbb'], 28, 26, { b: '#6c8cd5' });
-  cv.sprite(['mm', 'mm'], 34, 27, { m: '#ffffff' });
+  F.mug(cv, 33, 27);
 }
 
 function workshop(cv: Canvas, level: Level | null, seed: string) {
@@ -1957,14 +1513,9 @@ function workshop(cv: Canvas, level: Level | null, seed: string) {
   cv.hline(35, 22, 15, '#7d4f30');
   cv.shadow(37, 36, 11);
   // Guitare contre le mur
-  cv.sprite(['..k..', '..n..', '..n..', '..n..', '..n..', '.bbb.', 'bbbbb', 'bbkbb', 'bbbbb', '.bbb.'], 51, 22, { n: '#7d4f30', b: '#e8a04a', k: INK });
-  cv.shadow(51, 32, 5);
+  F.guitar(cv, 51, 19);
   // Tabouret et pots de peinture
-  cv.hline(29, 30, 7, '#c98f5a');
-  cv.hline(29, 31, 7, '#7d4f30');
-  cv.vline(30, 32, 5, '#7d4f30');
-  cv.vline(34, 32, 5, '#7d4f30');
-  cv.shadow(29, 37, 7);
+  F.stool(cv, 29, 30);
   cv.box(2, 33, 5, 5, '#6c8cd5');
   cv.box(8, 34, 4, 4, '#e05252');
   cv.shadow(2, 38, 10);
@@ -1991,7 +1542,7 @@ function gym(cv: Canvas) {
   cv.vline(11, 25, 9, '#3a3f5c');
   cv.vline(28, 25, 9, '#3a3f5c');
   cv.shadow(10, 34, 20);
-  ['#e05252', '#6c8cd5', '#5cbf6a', '#ffd76a'].forEach((c, i) => cv.sprite(['c.c', 'cmc', 'c.c'], 11 + i * 5, 20, { c, m: '#c9ced6' }));
+  ['#e05252', '#6c8cd5', '#5cbf6a'].forEach((c, i) => F.dumbbell(cv, 11 + i * 6, 20, c));
   // Tapis de course
   solid(cv, 40, 32, 17, 3, 0.9, '#3a3f5c');
   cv.box(40, 32, 17, 3, '#3a3f5c');
@@ -2003,12 +1554,7 @@ function gym(cv: Canvas) {
   cv.set(53, 15, '#e05252');
   cv.hline(45, 22, 10, '#c9ced6');
   cv.shadow(40, 35, 17);
-  // Ballon de gym
-  for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) {
-    const d = i * i + j * j;
-    if (d <= 27) cv.set(34 + i, 31 + j, d >= 20 ? '#9c5f80' : i + j < -3 ? '#e0a8c8' : '#c27ba0');
-  }
-  cv.shadow(30, 37, 9);
+  F.gymBall(cv, 29, 26);
   rug(cv, 8, 39, 22, 4, '#a78bdb'); // tapis de yoga
   cv.sprite(['.kk.', 'k..k', 'kkkk', 'kkkk'], 3, 33, { k: '#3a3f5c' }); // kettlebell
 }
@@ -2085,9 +1631,7 @@ function petCorner(cv: Canvas, level: Level | null) {
   cv.hline(25, 7, 16, '#3a3f5c');
   cv.lights.push({ x: 33, y: 10, r: 14, color: '#bfe9ff', strength: 0.4 });
   // Bac à litière
-  solid(cv, 6, 30, 15, 6, 0.86, '#6c8cd5', '#e8d3a8');
-  cv.box(6, 30, 15, 6, '#6c8cd5');
-  cv.hline(7, 30, 13, '#e8d3a8');
+  F.litterBox(cv, 6, 30);
   if (level === 'todo' || level === 'urgent') for (let i = 0; i < (level === 'urgent' ? 5 : 2); i++) cv.set(8 + i * 2 + (i % 2), 30, '#7a5a3a');
   cv.shadow(6, 36, 15);
   catTree(cv, 45, 15);
@@ -2256,7 +1800,7 @@ const lum = (c: C) => {
   return 0.3 * r + 0.59 * g + 0.11 * b;
 };
 
-/** Contours colorés : le trait noir prend la teinte sombre de ce qu'il entoure (plus doux, plus lisible). */
+/** Contours colorés : le trait noir prend la teinte sombre de ce qu'il entoure, comme le contour des meubles (roomCanvas). */
 function selout(cv: Canvas) {
   const src = cv.px.map((r) => [...r]);
   for (let y = 0; y < cv.h; y++)
@@ -2265,7 +1809,7 @@ function selout(cv: Canvas) {
       const around = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => src[y + dy]?.[x + dx]).filter((c): c is C => !!c && c !== INK);
       if (!around.length) continue;
       const darkest = around.reduce((a, b) => (lum(a) < lum(b) ? a : b));
-      cv.px[y][x] = mix(darkest, SHADE, 0.62);
+      cv.px[y][x] = lineOf(darkest);
     }
 }
 
@@ -2292,9 +1836,9 @@ export function perchesOf(kind: RoomKind): Perch[] {
     case 'chambre':
       return [p(39, 58, 31, true, true), p(10, 20, 15)];
     case 'salon':
-      return [p(20, 42, 28, true, true), p(24, 37, 37), p(8, 9, 25, false, true), p(45, 55, 15)];
+      return [p(20, 42, 28, true, true), p(24, 37, 37), p(7, 13, 25, false, true), p(45, 55, 15)];
     case 'cuisine':
-      return [p(6, 42, 13), p(11, 25, 37)];
+      return [p(6, 42, 13), p(8, 24, 37)];
     case 'bain':
       return [p(6, 29, 22)];
     case 'wc':
@@ -2339,7 +1883,7 @@ export function perchesOf(kind: RoomKind): Perch[] {
     case 'dressing':
       return [p(25, 34, 30, true, true)];
     case 'cellier':
-      return [p(47, 54, 7)];
+      return [p(47, 57, 5)];
     case 'enfant':
       return [p(41, 55, 27, true, true), p(23, 33, 25)];
     case 'amis':
@@ -2353,7 +1897,7 @@ export function perchesOf(kind: RoomKind): Perch[] {
     case 'communes':
       return [p(11, 34, 4), p(33, 39, 25)];
     case 'animaux':
-      return [p(45, 51, 14, false, true), p(26, 39, 6), p(8, 18, 31)];
+      return [p(51, 57, 15, false, true), p(26, 39, 6), p(8, 18, 31)];
     default:
       return [p(25, 39, 32), p(10, 20, 15)];
   }
@@ -2379,7 +1923,8 @@ export function roomArtHD(kind: RoomKind, level: Level | null, seed: string, sty
   const cv = new Canvas(HD_W, HD_H);
   cv.props = style.props;
   cv.depth = style.depth;
-  cv.plants = [...kind].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+  // Chaque pièce commence par une plante différente
+  cv.plants = [...kind].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 9973, 7);
   wall(cv, kind);
   if (style.depth) {
     perspectiveFloor(cv, kind, seed);
@@ -2411,8 +1956,8 @@ export function roomArtHD(kind: RoomKind, level: Level | null, seed: string, sty
     case 'cuisine':
       windowAt(cv, 5, 2, 12, 8, '#ffffff');
       kitchen(cv);
-      diningTable(cv, 8, 38);
-      plant(cv, 40, 34);
+      diningTable(cv, 6, 38);
+      plant(cv, 37, 33);
       break;
     case 'bain':
       bathroom(cv, false);
