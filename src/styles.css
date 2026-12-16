@@ -398,11 +398,6 @@ span.thanks { cursor: default; }
 .today-notes .paper-sheet { padding: 10px 10px 4px; }
 .today-notes .paper-text { margin: 6px 0 4px; }
 .today-notes .paper-text.own { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-/* Un mot du jour déjà lu : il reste là, un peu en retrait */
-.today-notes .paper.kept { filter: drop-shadow(2px 2px 0 var(--line)); }
-.today-notes .paper.kept .paper-sheet { padding-bottom: 8px; background: color-mix(in srgb, var(--paper, #ffe58a) 82%, #2a2236); }
-.today-notes .paper.kept .paper-text { margin-bottom: 0; margin-right: 14px; }
-.paper .likebtn.mini { min-width: 34px; min-height: 30px; justify-content: center; padding: 0; }
 .paper-hearts { display: inline-flex; align-items: center; gap: 3px; color: #e0457b; }
 .note-arrival { animation: card-in 0.45s cubic-bezier(.2, 1.4, .5, 1) backwards; }
 
@@ -664,6 +659,10 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 
 .updatebar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(72px + env(safe-area-inset-bottom)); width: calc(100% - 24px); max-width: 456px; z-index: 40; display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; background: var(--card); border: 2px solid var(--accent); box-shadow: 3px 3px 0 var(--line); font-size: 13px; }
 .updatebar-row { display: flex; align-items: center; gap: 8px; }
+/* Le « i » du bandeau : carré, bordé de la couleur d'accent, en relief ; enfoncé quand la liste est ouverte */
+.infobtn { display: flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; padding: 0; background: var(--bg); border: 2px solid var(--accent); box-shadow: 3px 3px 0 var(--line); color: var(--accent); font-family: var(--pixel); font-weight: 700; font-size: 22px; line-height: 1; }
+.infobtn:active, .infobtn.on { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--line); }
+.infobtn.on { background: var(--accent); color: var(--line); }
 .updatenews { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow-y: auto; padding-bottom: 8px; border-bottom: 2px solid var(--line); }
 .newslist { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; line-height: 1.35; }
 .newsdate { color: var(--muted); font-size: 12px; margin-top: 6px; }

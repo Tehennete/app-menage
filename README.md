@@ -173,9 +173,9 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   à jour) ; sous-onglet Soldes : solde de chacun, virements pour tout remettre à zéro, détail
   de qui doit à qui entre chaque personne, derniers remboursements.
 - **Nous** (ou Ensemble, ou Perso) : envies et sorties avec « moi aussi » et tirage au hasard ;
-  petits mots, dessinés comme des pense-bêtes en pixels. Sur l'écran Aujourd'hui, celui qui reçoit un mot le voit
-  tant qu'il ne l'a pas lu, puis jusqu'au soir ; celui qui l'a écrit le voit aussi, avec « Pas encore lu » ou « Lu »
-  (trois jours au plus s'il n'est pas lu, la journée s'il l'est).
+  petits mots, dessinés comme des pense-bêtes en pixels. Sur l'écran Aujourd'hui ne restent que les mots qui attendent
+  d'être lus : celui qui en reçoit un le voit jusqu'à ce qu'il le lise, celui qui l'a écrit le voit avec « Pas encore
+  lu par ... » (trois jours au plus). Une fois lu, le mot s'enlève des deux côtés ; il reste dans l'onglet Mots.
 - **Plan de l'appartement** (Pièces > Plan) : une scène en pixel art par pièce, meublée d'après
   son nom, poussiéreuse ou brillante selon son état, avec les animaux qui s'y promènent.
 - **Statistiques** (Bilan > Statistiques) : points par semaine ou par mois face à ce qui était
@@ -201,7 +201,7 @@ Pour revoir tous les objets agrandis après une retouche, la planche se fait ave
 
 ## Nouveautés affichées dans l'app
 
-Quand une nouvelle version est en ligne, le bandeau « Nouvelle version prête » a un bouton « Quoi de neuf ? » qui dit ce qui change avant de recharger. La liste est aussi dans Réglages, onglet Moi.
+Quand une nouvelle version est en ligne, le bandeau « Nouvelle version prête » a un bouton « i » qui dit ce qui change avant de recharger. La liste est aussi dans Réglages, onglet Moi.
 
 Elle vient de `src/nouveautes.json`, la plus récente en premier. **À chaque mise en ligne qui change quelque chose de visible, ajouter une entrée en tête** : un `id` plus grand que le précédent (date du jour et numéro, par exemple `2026-12-16-1`), la `date`, et une à trois phrases courtes dans `items`. Sans nouvelle entrée, le bouton affiche « Des corrections et de petites améliorations ».
 

@@ -243,19 +243,14 @@ export function Today({ state, today, idx, open }: Props) {
         })}
       </section>
 
-      {/* Les petits mots : ceux qu'on m'a laissés (à lire, puis ceux du jour déjà lus), et les miens tant qu'ils attendent d'être lus */}
+      {/* Les petits mots qui attendent d'être lus : ceux qu'on m'a laissés, puis les miens. Lus, ils s'enlèvent. */}
       {notes.received.length || notes.sent.length ? (
         <section className="col today-notes" aria-label="Petits mots">
-          {notes.received.map((n) =>
-            me && !n.readBy.includes(me) ? (
-              <div className="note-arrival" key={n.id}>
-                <NoteCard state={state} note={n} me={me} onRead={() => undefined} />
-              </div>
-            ) : (
-              // Déjà lu : il reste là jusqu'au soir, replié sur deux lignes
-              <NoteCard key={n.id} state={state} note={n} me={me} kept />
-            ),
-          )}
+          {notes.received.map((n) => (
+            <div className="note-arrival" key={n.id}>
+              <NoteCard state={state} note={n} me={me} onRead={() => undefined} />
+            </div>
+          ))}
           {notes.sent.map((n) => <NoteCard key={n.id} state={state} note={n} me={me} />)}
         </section>
       ) : null}

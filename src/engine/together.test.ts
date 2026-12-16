@@ -84,26 +84,29 @@ describe('petits mots', () => {
     // Pas lu : il reste affiché trois jours chez celle qui l'a écrit, puis s'efface de l'écran
     expect(todayNotes(s, 'p1', T0 + 2 * 24 * H).sent).toHaveLength(1);
     expect(todayNotes(s, 'p1', T0 + 4 * 24 * H).sent).toHaveLength(0);
-    // Lu : elle le sait jusqu'au lendemain ; la lectrice le garde sous les yeux jusqu'au soir, plus le lendemain
+    // Lu : le mot s'enlève des deux côtés, tout de suite
     s = markRead(s, mine.id, 'p2');
     expect(noteWaiting(s, s.notes[0])).toEqual([]);
-    expect(todayNotes(s, 'p2', T0 + H).received.map((n) => n.id)).toEqual([mine.id]);
-    expect(todayNotes(s, 'p2', T0 + 13 * H).received).toHaveLength(1);
-    expect(todayNotes(s, 'p2', T0 + 15 * H).received).toEqual([]);
-    expect(todayNotes(s, 'p1', T0 + 12 * H).sent).toHaveLength(1);
-    expect(todayNotes(s, 'p1', T0 + 30 * H).sent).toHaveLength(0);
+    expect(todayNotes(s, 'p2', T0 + H)).toEqual({ received: [], sent: [] });
+    expect(todayNotes(s, 'p1', T0 + H)).toEqual({ received: [], sent: [] });
     // Un mot pour tout le monde attend chacun des autres ; les plus récents d'abord, pas plus de trois reçus
     for (let i = 0; i < 5; i++) s = addNote(s, 'p2', null, 'Mot ' + i, T0 + 100 + i);
     expect(todayNotes(s, 'p1', T0 + H).received.map((n) => n.text)).toEqual(['Mot 4', 'Mot 3', 'Mot 2']);
-    // Un mot lu passe après ceux qui restent à lire
+    // Un mot lu laisse sa place au suivant ; un mot non lu de la veille reste tant qu'il n'est pas lu
     const read4 = markRead(s, s.notes.find((n) => n.text === 'Mot 4')!.id, 'p1');
     expect(todayNotes(read4, 'p1', T0 + H).received.map((n) => n.text)).toEqual(['Mot 3', 'Mot 2', 'Mot 1']);
-    const allRead = s.notes.reduce((acc, n) => markRead(acc, n.id, 'p1'), s);
-    expect(todayNotes(allRead, 'p1', T0 + H).received.map((n) => n.text)).toEqual(['Mot 4', 'Mot 3', 'Mot 2']);
-    // Un mot non lu de la veille reste, lui, tant qu'il n'est pas lu
     expect(todayNotes(s, 'p1', T0 + 30 * H).received).toHaveLength(3);
-    expect(todayNotes(allRead, 'p1', T0 + 30 * H).received).toHaveLength(0);
-    expect(todayNotes(s, 'p2', T0 + H).sent.map((n) => n.text)).toEqual(['Mot 4', 'Mot 3']);
+    const allRead = s.notes.reduce((acc, n) => markRead(acc, n.id, 'p1'), s);
+    expect(todayNotes(allRead, 'p1', T0 + H).received).toEqual([]);
+    // Un mot pour tout le monde, à trois : il reste chez celle qui l'a écrit tant que tout le monde ne l'a pas lu
+    let trio = { ...seedState('2026-12-07'), people: [...seedState('2026-12-07').people, { id: 'p3', name: 'Sam', fur: 'gris' as const }] };
+    trio = addNote(trio, 'p1', null, 'À tous', T0);
+    trio = markRead(trio, trio.notes[0].id, 'p2');
+    expect(todayNotes(trio, 'p1', T0 + H).sent).toHaveLength(1);
+    expect(todayNotes(trio, 'p2', T0 + H).received).toEqual([]);
+    expect(todayNotes(trio, 'p3', T0 + H).received).toHaveLength(1);
+    trio = markRead(trio, trio.notes[0].id, 'p3');
+    expect(todayNotes(trio, 'p1', T0 + H).sent).toEqual([]);
     // Seul au foyer, un mot n'attend personne
     const solo = { ...s, people: s.people.map((p) => (p.id === 'p2' ? { ...p, left: true } : p)) };
     expect(todayNotes(addNote(solo, 'p1', null, 'À moi-même', T0), 'p1', T0 + H).sent).toEqual([]);

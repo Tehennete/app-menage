@@ -272,7 +272,7 @@ const tintOf = (n: Note) => NOTE_TINTS[[...n.id].reduce((a, c) => a + c.charCode
  * Un petit mot : un papier de couleur punaisé, le coin corné, avec le chat de qui l'a écrit.
  * Sur les siens, on lit si l'autre l'a déjà vu.
  */
-export function NoteCard({ state, note, me, onRead, kept }: { state: AppState; note: Note; me: PersonId | null; onRead?: () => void; kept?: boolean }) {
+export function NoteCard({ state, note, me, onRead }: { state: AppState; note: Note; me: PersonId | null; onRead?: () => void }) {
   const from = personOf(state, note.from);
   const hearted = !!me && (note.hearts ?? []).includes(me);
   const mine = me === note.from;
@@ -287,36 +287,28 @@ export function NoteCard({ state, note, me, onRead, kept }: { state: AppState; n
         ? `Lu par ${namesOf(state, seen)}, pas encore par ${namesOf(state, waiting)}`
         : `Pas encore lu par ${namesOf(state, waiting)}`;
   return (
-    <div className={'paper' + (kept ? ' kept' : '')} style={{ '--paper': tintOf(note) } as CSSProperties}>
+    <div className="paper" style={{ '--paper': tintOf(note) } as CSSProperties}>
       <span className="paper-pin" aria-hidden="true" />
       <div className="paper-sheet">
         <div className="paper-head">
           <Avatar person={from} size={30} />
           <span className="col tight grow">
             <span className="px">{mine ? 'Vous' : from.name}{note.to && note.to !== me ? ` à ${personOf(state, note.to).name}` : ''}</span>
-            <span className="paper-time">{agoLabel(note.at, Date.now())}{kept ? ', lu' : ''}</span>
+            <span className="paper-time">{agoLabel(note.at, Date.now())}</span>
           </span>
           {(note.hearts ?? []).length ? <span className="paper-hearts" aria-label={'Un cœur de ' + namesOf(state, note.hearts ?? [])}><Icon name="heart" size={12} /> <Cats state={state} ids={note.hearts ?? []} size={16} /></span> : null}
-          {/* Un mot gardé jusqu'au soir tient en peu de place : le cœur, s'il n'est pas encore donné, monte dans l'en-tête */}
-          {kept && me && !hearted ? (
-            <button type="button" className="likebtn mini" aria-label="Un cœur" title="Un cœur" onClick={() => { playSound('ronron', false); update((s) => toggleHeart(s, note.id, me)); }}>
-              <Icon name="heart" size={12} />
+        </div>
+        <p className={'paper-text' + (mine ? ' own' : '')}>{note.text}</p>
+        <div className="paper-actions">
+          {status ? <span className={'paper-status grow' + (waiting.length ? '' : ' seen')}>{waiting.length ? null : <Icon name="check" size={12} />}{status}</span> : null}
+          {!mine && me ? (
+            <button type="button" className={'likebtn' + (hearted ? ' on' : '')} aria-pressed={hearted} onClick={() => { if (!hearted) playSound('ronron', false); update((s) => toggleHeart(s, note.id, me)); onRead?.(); }}>
+              <Icon name="heart" size={12} /> {hearted ? 'Cœur envoyé' : 'Un cœur'}
             </button>
           ) : null}
+          {onRead && me && !mine ? <button type="button" className="linkbtn" onClick={() => { update((s) => markRead(s, note.id, me)); onRead(); }}>Lu</button> : null}
+          {mine ? <button type="button" className="linkbtn" onClick={() => update((s) => removeNote(s, note.id))}>Effacer</button> : null}
         </div>
-        <p className={'paper-text' + (mine || kept ? ' own' : '')}>{note.text}</p>
-        {kept ? null : (
-          <div className="paper-actions">
-            {status ? <span className={'paper-status grow' + (waiting.length ? '' : ' seen')}>{waiting.length ? null : <Icon name="check" size={12} />}{status}</span> : null}
-            {!mine && me ? (
-              <button type="button" className={'likebtn' + (hearted ? ' on' : '')} aria-pressed={hearted} onClick={() => { if (!hearted) playSound('ronron', false); update((s) => toggleHeart(s, note.id, me)); onRead?.(); }}>
-                <Icon name="heart" size={12} /> {hearted ? 'Cœur envoyé' : 'Un cœur'}
-              </button>
-            ) : null}
-            {onRead && me && !mine ? <button type="button" className="linkbtn" onClick={() => { update((s) => markRead(s, note.id, me)); onRead(); }}>Lu</button> : null}
-            {mine ? <button type="button" className="linkbtn" onClick={() => update((s) => removeNote(s, note.id))}>Effacer</button> : null}
-          </div>
-        )}
       </div>
     </div>
   );

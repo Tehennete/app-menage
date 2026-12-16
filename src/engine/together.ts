@@ -188,27 +188,17 @@ export const noteReaders = (state: AppState, n: Note): PersonId[] =>
 /** Parmi ceux à qui le mot est destiné, qui ne l'a pas encore lu. */
 export const noteWaiting = (state: AppState, n: Note): PersonId[] => noteReaders(state, n).filter((p) => !n.readBy.includes(p));
 
-/** Le jour d'un instant, à l'heure de l'appareil. */
-const sameDay = (a: number, b: number): boolean => new Date(a).toDateString() === new Date(b).toDateString();
-
 /**
- * Les mots à montrer sur l'écran Aujourd'hui.
- * Ceux qu'on m'a laissés : tant que je ne les ai pas lus, puis jusqu'au soir pour ceux du jour, comme un mot
- * qu'on laisse sur le frigo. Les miens : tant qu'ils attendent d'être lus (trois jours au plus) ou viennent de l'être
- * (dans la journée). Les mots à lire d'abord, puis les plus récents ; quelques-uns seulement, la suite est dans
- * Foyer, onglet Mots.
+ * Les mots à montrer sur l'écran Aujourd'hui : seulement ceux qui attendent d'être lus.
+ * Ceux qu'on m'a laissés, tant que je ne les ai pas lus ; les miens, tant que quelqu'un à qui ils sont destinés
+ * ne les a pas lus (trois jours au plus). Une fois lu, un mot s'enlève : il reste dans Foyer, onglet Mots.
+ * Les plus récents d'abord, quelques-uns seulement.
  */
 export function todayNotes(state: AppState, me: PersonId, now: number): { received: Note[]; sent: Note[] } {
   const recent = (a: Note, b: Note) => b.at - a.at;
-  const unread = (n: Note) => !n.readBy.includes(me);
-  const received = state.notes
-    .filter((n) => n.from !== me && (n.to === null || n.to === me))
-    .filter((n) => unread(n) || sameDay(n.at, now))
-    .sort((a, b) => Number(unread(b)) - Number(unread(a)) || recent(a, b))
-    .slice(0, 3);
+  const received = unreadNotes(state, me).sort(recent).slice(0, 3);
   const sent = state.notes
-    .filter((n) => n.from === me && noteReaders(state, n).length > 0)
-    .filter((n) => (noteWaiting(state, n).length ? now - n.at < 3 * DAY : now - n.at < DAY))
+    .filter((n) => n.from === me && noteWaiting(state, n).length > 0 && now - n.at < 3 * DAY)
     .sort(recent)
     .slice(0, 2);
   return { received, sent };

@@ -13,7 +13,7 @@ export function NewsList({ releases }: { releases: Release[] }) {
   );
 }
 
-/** « Nouvelle version prête » : un toucher recharge l'app, au moment choisi ; « Quoi de neuf ? » dit ce qui change. */
+/** « Nouvelle version prête » : un toucher recharge l'app, au moment choisi ; le bouton « i » dit ce qui change. */
 export function UpdateBar() {
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState(false);
@@ -40,12 +40,11 @@ export function UpdateBar() {
         </div>
       ) : null}
       <div className="updatebar-row">
-        <span className="grow">Nouvelle version de l'app prête.</span>
-        <button type="button" className="sq small" aria-label="Plus tard" onClick={() => setReady(false)}>✕</button>
-      </div>
-      <div className="grid2">
-        <button type="button" className="btn small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Refermer' : 'Quoi de neuf ?'}</button>
+        <span className="grow">Nouvelle version prête.</span>
+        {/* Le « i » : un vrai bouton, en relief, qui s'enfonce quand la liste est ouverte */}
+        <button type="button" className={'infobtn' + (open ? ' on' : '')} aria-expanded={open} aria-label="Quoi de neuf dans cette version ?" title="Quoi de neuf ?" onClick={() => setOpen(!open)}>i</button>
         <button type="button" className="btn small ok" onClick={() => location.reload()}>Recharger</button>
+        <button type="button" className="sq small" aria-label="Plus tard" onClick={() => setReady(false)}>✕</button>
       </div>
     </div>
   );
