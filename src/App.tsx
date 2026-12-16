@@ -10,7 +10,7 @@ import { Cat, Icon, type IconName } from './ui/sprites';
 import { Today } from './ui/Today';
 import { Rooms } from './ui/Rooms';
 import { warmRooms } from './ui/Apartment';
-import { useSeason } from './ui/season';
+import { decoMix, useSeason } from './ui/season';
 import { PushPresence } from './ui/Reminders';
 import { SeasonArena, SeasonSky } from './ui/SeasonUI';
 import { Week } from './ui/Week';
@@ -219,6 +219,8 @@ export function App() {
   const setModal = openModal;
   // Transition entre les pages : la nouvelle arrive du côté de son onglet
   const page = tab === 'menage' ? 'menage:' + sub + (sub === 'rooms' && nav.room !== undefined ? ':' + nav.room : '') : tab;
+  // Le décor de saison des cadres change un peu d'une page à l'autre
+  const deco = decoMix(page);
   const prevPage = useRef(page);
   const dir = useRef<'from-right' | 'from-left'>('from-right');
   if (prevPage.current !== page) {
@@ -325,7 +327,7 @@ export function App() {
                 <Rooms state={state} today={today} idx={idx} open={setModal} room={room} openRoom={(id) => go({ room: id ?? 'global' })} back={back} />
               </div>
             ) : (
-              <div key={page} className={'page ' + dir.current}>
+              <div key={page} className={'page ' + dir.current} data-mix={deco.mix} style={{ '--d-shift': deco.shift } as CSSProperties}>
                 {sub === 'today' ? <Today state={state} today={today} idx={idx} open={setModal} /> : null}
                 {sub === 'rooms' ? <Rooms state={state} today={today} idx={idx} open={setModal} room={room} openRoom={(id) => go({ room: id ?? 'global' })} back={back} /> : null}
                 {sub === 'week' ? <Week state={state} today={today} idx={idx} open={setModal} /> : null}
@@ -333,7 +335,7 @@ export function App() {
             )}
           </>
         ) : (
-          <div key={page} className={'page ' + dir.current}>
+          <div key={page} className={'page ' + dir.current} data-mix={deco.mix} style={{ '--d-shift': deco.shift } as CSSProperties}>
             <Suspense fallback={null}>
               {tab === 'courses' ? <Courses state={state} open={setModal} /> : null}
               {tab === 'finances' ? <Finances state={state} today={today} open={setModal} /> : null}

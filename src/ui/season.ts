@@ -107,3 +107,21 @@ export const useDecoOn = (): boolean => useSyncExternalStore(subscribe, () => de
 
 /** L'ordre de l'arène : la date d'abord, puis les six thèmes dans l'année, puis sans thème. */
 export const ARENA_ORDER: SeasonChoice[] = ['auto', ...SEASONS.map((s) => s.id), 'off'];
+
+/** Les pages principales, dans l'ordre : chacune a son mélange de décor. */
+const DECO_PAGES = ['menage:today', 'menage:rooms', 'menage:week', 'courses', 'finances', 'nous', 'bilan'];
+
+/**
+ * D'une page à l'autre, le décor des cadres ne se répète pas : les rangs tournent (`mix`, lu par la feuille de
+ * src/ui/seasonDeco.ts) et les motifs répétés sont décalés (`shift`). Même page, même décor à chaque visite.
+ */
+export function decoMix(page: string): { mix: number; shift: string } {
+  let i = DECO_PAGES.indexOf(page);
+  if (i < 0) {
+    // Une page de pièce : un numéro tiré de son nom
+    let h = 7;
+    for (let k = 0; k < page.length; k++) h = (h * 31 + page.charCodeAt(k)) >>> 0;
+    i = h % 21;
+  }
+  return { mix: i % 3, shift: `${-(i % 7) * 74}px` };
+}

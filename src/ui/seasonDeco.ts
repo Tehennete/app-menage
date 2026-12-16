@@ -268,20 +268,23 @@ const HEART_PALS = [
 
 interface Material {
   lay: Lay;
+  /** Une matière pleine (neige, sable) : un tas s'arrête net, sans laisser un trait d'une rangée au bout. */
+  solid?: boolean;
   /** Hauteur au-dessus du cadre sur une carte, sur une ligne (en rangées). */
   card: number;
   row: number;
 }
 const MATERIAL: Record<Season, Material> = {
-  noel: { lay: snow, card: 5, row: 3 },
-  ete: { lay: sand, card: 4, row: 3 },
+  noel: { lay: snow, solid: true, card: 5, row: 3 },
+  ete: { lay: sand, solid: true, card: 4, row: 3 },
   halloween: { lay: patch, card: 5, row: 4 },
   automne: { lay: scatter(LEAVES, LEAF_PALS, [0, 5]), card: 3, row: 3 },
   printemps: { lay: grass, card: 4, row: 3 },
   valentin: { lay: scatter(HEARTS, HEART_PALS, [1, 7]), card: 4, row: 4 },
 };
-/** L'été a deux matières, la mer et le sable, qui alternent d'un cadre décoré au suivant. */
+/** L'été a deux matières : le sable en tas, et la mer, qui coiffe la première carte et un rang de temps en temps. */
 const SEA = { card: 4, row: 3 };
+const SEA_RANKS = { card: [4], row: [4] };
 
 /* ---------- Les objets ---------- */
 
@@ -298,36 +301,98 @@ export function spriteGrid(sp: Sprite, season: Season, foot: number, rnd: Rnd): 
   return g;
 }
 
+/* ---------- Les formes d'un dépôt ----------
+   Un dépôt n'est pas toujours une bande le long du bord : il s'entasse dans un coin, fait une butte, quelques
+   paquets… Chaque forme est une liste de calques ; chaque calque a son profil (0 à 1 par colonne) et sa place. */
+
+/** `chape` : tout le bord est coiffé. `gauche`, `droite` : une congère contre un coin. `coins` : un petit tas dans
+ *  chaque coin. `butte` : un tas quelque part sur le bord, et un petit tombé à côté. `mer` : l'eau, l'été. */
+export type Form = 'chape' | 'gauche' | 'droite' | 'coins' | 'butte' | 'mer';
+
+/** Une ondulation douce entre 0 et 1, pour qu'aucun tas ne soit lisse. */
+const ripple = (n: number, rnd: Rnd): number[] => {
+  const [a, b, c] = [rnd() * 6.3, rnd() * 6.3, rnd() * 6.3];
+  const [f1, f2, f3] = [0.09 + rnd() * 0.08, 0.24 + rnd() * 0.15, 0.55 + rnd() * 0.3];
+  return Array.from({ length: n }, (_, x) => 0.5 + 0.25 * Math.sin(x * f1 + a) + 0.15 * Math.sin(x * f2 + b) + 0.1 * Math.sin(x * f3 + c));
+};
+const heap = (env: number[], peak: number): number[] => env.map((e) => Math.max(0, Math.min(1, e * peak)));
+/** Une congère : épaisse contre le coin (à gauche), elle s'arrondit puis descend jusqu'à rien. */
+const drift = (n: number, rnd: Rnd, peak = 1): number[] => {
+  const round = 0.9 + rnd() * 0.9;
+  // Une bosse de plus quelque part sur la pente : la neige ne tombe jamais en biseau régulier
+  const [at, wide] = [0.25 + rnd() * 0.4, 0.1 + rnd() * 0.1];
+  return heap(
+    ripple(n, rnd).map((v, x) => {
+      const t = x / n;
+      const bump = 0.22 * Math.exp(-((t - at) ** 2) / (2 * wide * wide));
+      return (Math.pow(Math.cos((Math.PI / 2) * t), round) + bump * (1 - t)) * (0.8 + 0.3 * v);
+    }),
+    peak,
+  );
+};
+/** Une butte : un tas arrondi dont le sommet penche d'un côté ou de l'autre. */
+const mound = (n: number, rnd: Rnd, peak = 1): number[] => {
+  const lean = 0.3 + rnd() * 0.4;
+  return heap(
+    ripple(n, rnd).map((v, x) => {
+      const t = (x + 0.5) / n;
+      const u = t < lean ? t / lean : (1 - t) / (1 - lean);
+      return Math.pow(Math.sin((Math.PI / 2) * u), 1.15) * (0.82 + 0.28 * v);
+    }),
+    peak,
+  );
+};
+/** Une chape : le bord est couvert partout, mince par endroits, et la neige s'amoncelle en quelques bosses. */
+const cap = (n: number, rnd: Rnd): number[] => {
+  const base = rolling(n, rnd, 1);
+  const humps = Array.from({ length: 5 }, () => ({ at: rnd() * n, wide: 9 + rnd() * 16, tall: 0.35 + rnd() * 0.35 }));
+  // Le motif se répète : chaque bosse compte aussi d'un bord à l'autre
+  const near = (x: number, at: number) => Math.min(Math.abs(x - at), n - Math.abs(x - at));
+  return base.map((v, x) => Math.min(1, 0.3 + 0.35 * ((v - 0.45) / 0.55) + humps.reduce((sum, h) => sum + h.tall * Math.exp(-(near(x, h.at) ** 2) / (2 * h.wide * h.wide)), 0)));
+};
+
 /* ---------- La composition d'un cadre ---------- */
 
+/** Un calque du dépôt : une image, sa place le long du bord, et si elle se répète. */
+interface Layer {
+  img: string;
+  pos: string;
+  repeat: boolean;
+}
 export interface Comp {
-  /** Le dépôt : une image et son décalage, répétée le long du bord ; la mer va et vient. */
-  dep: { img: string; x: string; tide?: boolean } | null;
+  /** Le dépôt : sa forme et ses calques ; la mer va et vient (son décalage est alors dans `x`). */
+  dep: { form: Form; layers: Layer[]; tide?: boolean; x?: string } | null;
   /** Les objets, avec leur position. */
   items: { img: string; pos: string }[];
 }
 const NONE: Comp = { dep: null, items: [] };
 
 /** Combien de cadres différents avant de recommencer : des nombres premiers, pour que cartes et lignes ne se suivent pas. */
-export const CARD_KINDS = 5;
-export const ROW_KINDS = 7;
+export const CARD_KINDS = 7;
+export const ROW_KINDS = 11;
+/** D'une page à l'autre, les rangs tournent : la même liste ne porte pas le même décor partout (voir decoMix). */
+export const MIXES = 3;
+const TURN = { card: 3, row: 4 };
 const TILE = 256;
 
 /**
- * La recette, pensée pour rester légère : le dépôt (neige, mer, feuilles…) ne coiffe qu'une partie des cadres,
- * d'autres ne portent qu'un objet ou deux posés là, et près de la moitié des tâches ne portent rien.
- * Pour chaque rang : y a-t-il un dépôt, combien d'objets, et où le chat regarde par-dessus.
+ * La recette, pensée pour rester légère et variée. La première carte de chaque page est coiffée sur toute sa
+ * largeur ; ailleurs le dépôt prend une forme différente à chaque rang (congère à gauche, butte, petits tas dans
+ * les coins…), d'autres cadres ne portent qu'un objet ou deux, et près de la moitié des tâches ne portent rien.
+ * Pour chaque rang : quelle forme de dépôt (ou aucune), combien d'objets, et où le chat regarde par-dessus.
  */
-const COVER = { card: 0.82, row: 0.55 };
-const DEPOSIT = { card: [true, false, true, true, false], row: [false, true, false, false, true, false, false] };
-const CARD_ITEMS = [2, 1, 1, 2, 2];
-const ROW_ITEMS = [0, 1, 0, 1, 0, 0, 1];
-const PEEK = { card: [1], row: [6] };
+const FORMS: { card: (Form | null)[]; row: (Form | null)[] } = {
+  card: ['gauche', null, 'butte', null, 'coins', null, 'droite'],
+  row: [null, 'droite', null, null, 'butte', null, null, null, 'gauche', null, null],
+};
+const CARD_ITEMS = [2, 1, 1, 2, 1, 2, 2];
+const ROW_ITEMS = [0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0];
+const PEEK = { card: [1, 5], row: [6] };
 /** Les rangs de cartes où quelque chose pend sous le bord (Halloween). */
-const HANG_CARDS = [0, 2, 4];
+const HANG_CARDS = [0, 2, 4, 6];
 
-/** Toutes les compositions d'un thème : les images, et pour chaque rang de carte et de ligne ce qu'il porte. */
-export function compose(season: Season): { images: string[]; cards: Comp[]; rows: Comp[] } {
+/** Toutes les compositions d'un thème : les images, ce que porte chaque rang de carte et de ligne, et la première carte. */
+export function compose(season: Season): { images: string[]; cards: Comp[]; rows: Comp[]; hero: NonNullable<Comp['dep']> } {
   const rnd = prng(`${season}/paysage`);
   const mat = MATERIAL[season];
   const images: string[] = [];
@@ -354,32 +419,57 @@ export function compose(season: Season): { images: string[]; cards: Comp[]; rows
     };
   };
 
-  const build = (target: 'card' | 'row', counts: number[]): Comp[] => {
+  /** Le dépôt d'un cadre, dans la forme demandée. */
+  const deposit = (form: Form, target: 'card' | 'row'): NonNullable<Comp['dep']> => {
     const isCard = target === 'card';
     const inside = isCard ? 3 : 1;
+    const h = mat[target];
+    // Un tas monte plus haut qu'une couche étalée, sans sortir du calque ni mordre sur la ligne du dessus
+    const tall = Math.min(LEDGE - 1, h + 2);
+    const layer = (env: number[], maxH: number, pos: string, repeat = false, lay: Lay = mat.lay): Layer => {
+      const g = grid(env.length);
+      lay(g, env, maxH, rnd, inside);
+      // Un tas de neige ou de sable a un bord net : une colonne d'une seule rangée, c'est un trait qui traîne
+      if (!repeat && mat.solid && lay === mat.lay) {
+        for (let x = 0; x < env.length; x++) if (g.reduce((n, row) => n + (row[x] ? 1 : 0), 0) < 2) g.forEach((row) => (row[x] = null));
+      }
+      return { img: image(g), pos, repeat };
+    };
+    // Un motif répété ne commence pas au même endroit d'un cadre à l'autre, ni d'une page à l'autre (--d-shift)
+    const start = () => `calc(-${int(rnd, 0, TILE - 1) * U}px + var(--d-shift, 0px))`;
+    const w = (a: number, b: number) => int(rnd, isCard ? a : Math.round(a * 0.75), isCard ? b : Math.round(b * 0.75));
+    switch (form) {
+      case 'mer':
+        return { form, tide: true, x: start(), layers: [layer(rolling(TILE, rnd, 1), SEA[target], 'var(--d-depx) 0', true, waves)] };
+      case 'chape':
+        return { form, layers: [layer(cap(TILE, rnd), Math.min(LEDGE - 1, h + 1), `${start()} 0`, true)] };
+      case 'gauche':
+        return { form, layers: [layer(drift(w(76, 124), rnd), tall, '0 0')] };
+      case 'droite':
+        return { form, layers: [layer(drift(w(76, 124), rnd).reverse(), tall, '100% 0')] };
+      case 'coins':
+        return { form, layers: [layer(drift(w(40, 64), rnd, 0.9), tall - 1, '0 0'), layer(drift(w(30, 52), rnd, 0.75).reverse(), tall - 1, '100% 0')] };
+      case 'butte': {
+        const at = int(rnd, 20, 80);
+        // Un petit tas tombé à côté, du côté où il reste de la place
+        const side = at < 50 ? int(rnd, at + 36, 95) : int(rnd, 5, at - 36);
+        return { form, layers: [layer(mound(w(80, 116), rnd), tall, `${at}% 0`), layer(mound(w(22, 34), rnd, 0.9), tall - 1, `${side}% 0`)] };
+      }
+    }
+  };
+
+  const build = (target: 'card' | 'row', counts: number[]): Comp[] => {
+    const isCard = target === 'card';
     const draw = deck(isCard ? standing : standing.filter(small));
     const drawWater = deck(isCard ? afloat : afloat.filter(small));
     const drawHanger = deck(hangers);
     const drawPeek = deck(peeks);
-    // Les dépôts : un long motif dont chaque cadre montre un bout différent. L'été, c'est la mer, et du sable un cadre sur trois.
-    const tiles: { img: string; water: boolean }[] = [];
-    if (season === 'ete') {
-      const sea = grid(TILE);
-      waves(sea, rolling(TILE, rnd, 1), SEA[target], rnd, inside);
-      tiles.push({ img: image(sea), water: true });
-    }
-    const g = grid(TILE);
-    mat.lay(g, rolling(TILE, rnd, COVER[target]), mat[target], rnd, inside);
-    tiles.push({ img: image(g), water: false });
-
-    // Parmi les cadres qui portent un dépôt, l'été alterne la mer et le sable ; les lignes commencent par le sable,
-    // pour qu'une page de tâches montre vite les deux
-    let turn = target === 'row' ? 1 : 0;
     return counts.map((count, k) => {
       const comp: Comp = { dep: null, items: [] };
-      const tile = !DEPOSIT[target][k] ? null : tiles.length > 1 && turn++ % 2 === 1 ? tiles[1] : tiles[0];
-      const water = !!tile?.water;
-      if (tile) comp.dep = { img: tile.img, x: `-${int(rnd, 0, TILE - 1) * U}px`, tide: water };
+      // L'été, certains rangs portent la mer à la place du sable
+      const form: Form | null = season === 'ete' && SEA_RANKS[target].includes(k) ? 'mer' : FORMS[target][k];
+      if (form) comp.dep = deposit(form, target);
+      const water = form === 'mer';
       // Les objets posés : le chat curieux d'abord quand c'est son rang, puis ce que donne la pioche
       const picks: Sprite[] = [];
       for (let i = 0; i < count; i++) {
@@ -387,8 +477,8 @@ export function compose(season: Season): { images: string[]; cards: Comp[]; rows
         if (sp && !picks.includes(sp)) picks.push(sp);
       }
       if (rnd() < 0.5) picks.reverse();
-      // Sans dépôt autour de lui, l'objet garde un petit tas à ses pieds : il ne flotte pas sur le cadre
-      const foot = water ? 0 : tile ? 1 : 2;
+      // Chaque objet garde un petit tas à ses pieds : hors du dépôt, il ne flotte pas sur le cadre
+      const foot = water ? 0 : 2;
       if (picks.length === 2) {
         const zones = pick(rnd, [[[3, 30], [66, 96]], [[4, 26], [44, 62]], [[38, 56], [72, 97]]]);
         picks.forEach((sp, i) => comp.items.push({ img: drawn(sp, foot), pos: `${int(rnd, zones[i][0], zones[i][1])}% 0` }));
@@ -406,26 +496,43 @@ export function compose(season: Season): { images: string[]; cards: Comp[]; rows
 
   const cards = build('card', CARD_ITEMS);
   const rows = build('row', ROW_ITEMS);
-  return { images, cards, rows };
+  // La première carte de la page : coiffée d'un bout à l'autre (l'été, la mer)
+  const hero = deposit(season === 'ete' ? 'mer' : 'chape', 'card');
+  return { images, cards, rows, hero };
 }
 
 /* ---------- La feuille de style ---------- */
 
-const vars = (c: Comp): string =>
+const depVars = (dep: Comp['dep']): string =>
   [
-    `--d-dep:${c.dep ? c.dep.img : 'none'}`,
-    `--d-depx:${c.dep ? c.dep.x : '0px'}`,
-    `--d-tide:${c.dep?.tide ? 'deco-tide' : 'none'}`,
-    `--d-img:${c.items.length ? c.items.map((i) => i.img).join(',') : 'none'}`,
-    `--d-pos:${c.items.length ? c.items.map((i) => i.pos).join(',') : '0 0'}`,
+    `--d-dep:${dep ? dep.layers.map((l) => l.img).join(',') : 'none'}`,
+    `--d-depp:${dep ? dep.layers.map((l) => l.pos).join(',') : '0 0'}`,
+    `--d-depr:${dep ? dep.layers.map((l) => (l.repeat ? 'repeat-x' : 'no-repeat')).join(',') : 'no-repeat'}`,
+    `--d-depx:${dep?.x ?? '0px'}`,
+    `--d-tide:${dep?.tide ? 'deco-tide' : 'none'}`,
   ].join(';');
+const vars = (c: Comp): string =>
+  [depVars(c.dep), `--d-img:${c.items.length ? c.items.map((i) => i.img).join(',') : 'none'}`, `--d-pos:${c.items.length ? c.items.map((i) => i.pos).join(',') : '0 0'}`].join(';');
 
-/** La feuille de style du décor : les images, puis ce que porte chaque rang de carte et de ligne. */
+/**
+ * La feuille de style du décor : les images, ce que porte chaque rang de carte et de ligne (les rangs tournent d'un
+ * mélange de page à l'autre), puis la première carte de la page, toujours coiffée.
+ */
 export function decoCss(season: Season): string {
-  const { images, cards, rows } = compose(season);
-  const scope = ':root[data-deco] .screen';
-  const rules = [`:root[data-deco]{${images.map((u, i) => `--di${i}:${u}`).join(';')}}`, `${scope} :is(.card,.row){${vars(NONE)}}`];
-  cards.forEach((c, k) => c !== NONE && rules.push(`${scope} .card:nth-child(${CARD_KINDS}n+${k + 1}){${vars(c)}}`));
-  rows.forEach((c, k) => c !== NONE && rules.push(`${scope} .row:nth-child(${ROW_KINDS}n+${k + 1}){${vars(c)}}`));
+  const { images, cards, rows, hero } = compose(season);
+  const root = ':root[data-deco]';
+  const rules = [`${root}{${images.map((u, i) => `--di${i}:${u}`).join(';')}}`, `${root} .screen :is(.card,.row){${vars(NONE)}}`];
+  for (let mix = 0; mix < MIXES; mix++) {
+    const scope = mix ? `${root} [data-mix="${mix}"] .screen` : `${root} .screen`;
+    const put = (kind: 'card' | 'row', list: Comp[]) =>
+      list.forEach((base, k) => {
+        const c = list[(k + mix * TURN[kind]) % list.length];
+        // Le premier mélange part de zéro ; les suivants remplacent ce que le premier a posé à ce rang
+        if (c !== NONE || (mix && base !== NONE)) rules.push(`${scope} .${kind}:nth-child(${list.length}n+${k + 1}){${vars(c)}}`);
+      });
+    put('card', cards);
+    put('row', rows);
+  }
+  rules.push(`${root} .screen>.card:not(.card~.card){${depVars(hero)}}`);
   return rules.join('\n');
 }

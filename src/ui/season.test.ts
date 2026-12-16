@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARENA_ORDER, SEASONS, seasonDates, seasonFor, seasonOn } from './season';
+import { ARENA_ORDER, SEASONS, decoMix, seasonDates, seasonFor, seasonOn } from './season';
 import { ACCESSORIES } from './catArt';
 import { roomArtHD } from './roomHD';
 import { ROOM_KINDS } from './roomKinds';
@@ -52,5 +52,22 @@ describe('thèmes de saison', () => {
         expect(perRow.every((w) => w === themed.w)).toBe(true);
       }
     }
+  });
+
+  it('le décor des cadres change d’une page à l’autre, et reste le même à chaque visite', () => {
+    const pages = ['menage:today', 'menage:rooms', 'menage:week', 'courses', 'finances', 'nous', 'bilan'];
+    const mixes = pages.map((p) => decoMix(p));
+    // Chaque page principale a son décalage ; trois mélanges se partagent les pages, jamais le même deux fois de suite
+    expect(new Set(mixes.map((m) => m.shift)).size).toBe(pages.length);
+    expect(mixes.map((m) => m.mix)).toEqual([0, 1, 2, 0, 1, 2, 0]);
+    expect(decoMix('menage:today')).toEqual({ mix: 0, shift: '0px' });
+    expect(decoMix('nous')).toEqual(decoMix('nous'));
+    // Une page de pièce tire le sien de son nom
+    const rooms = ['menage:rooms:r1', 'menage:rooms:r2', 'menage:rooms:cuisine', 'menage:rooms:global'].map((p) => decoMix(p));
+    for (const m of rooms) {
+      expect([0, 1, 2]).toContain(m.mix);
+      expect(m.shift).toMatch(/^-?\d+px$/);
+    }
+    expect(new Set(rooms.map((m) => m.mix + '/' + m.shift)).size).toBeGreaterThan(1);
   });
 });
