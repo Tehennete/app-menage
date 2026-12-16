@@ -170,6 +170,10 @@ Dans l'app : Réglages > Rappels sur cet appareil > Activer, puis « Envoyer un 
 
 Six thèmes de deux à trois semaines (Saint-Valentin, printemps, été, automne, Halloween, Noël) changent les couleurs, l'accessoire du chat du haut de page, ce qui flotte derrière les cartes et le décor des pièces. Les dates et les accessoires sont dans `src/ui/season.ts`, les couleurs à la fin de `src/styles.css`, le décor des pièces dans `seasonGround` et `seasonDecor` de `src/ui/roomHD.ts`. Chaque appareil peut les couper, en garder un ou les essayer tous (Réglages, onglet Moi).
 
+Pendant un thème, les cartes et les tâches portent aussi un décor à cheval sur leur bord du haut : un dépôt (neige, mer et sable, citrouilles, feuilles, herbe, cœurs) et de petits objets, avec de temps en temps le chat qui regarde par-dessus le cadre. Les objets sont dessinés à la main dans `src/ui/seasonArt.ts` (un caractère par pixel), les dépôts et le choix de ce que porte chaque cadre sont dans `src/ui/seasonDeco.ts`, qui écrit une petite feuille de style seulement pendant la saison. Deux cadres voisins ne portent jamais le même décor : il dépend du rang du cadre dans sa liste (cinq décors de cartes, sept de lignes). Quatre styles existent (tout décoré, quelques objets, les cartes seulement, un tas dans un coin), au choix par appareil dans Réglages, onglet Moi, où l'arène permet de les comparer en se promenant dans l'app.
+
+Pour revoir tous les objets agrandis après une retouche, la planche se fait avec un petit script de capture (hors dépôt) ; les tests de `src/ui/seasonDeco.test.ts` vérifient que chaque dessin est bien formé et que chaque style tient sa promesse.
+
 ## Nouveautés affichées dans l'app
 
 Quand une nouvelle version est en ligne, le bandeau « Nouvelle version prête » a un bouton « i » qui dit ce qui change avant de recharger. La liste est aussi dans Réglages, onglet Moi.

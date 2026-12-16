@@ -93,5 +93,28 @@ export const useSeasonArena = (): boolean => useSyncExternalStore(subscribe, () 
 /** Le thème en cours sur cet appareil. */
 export const useSeason = (today: ISODate): Season | null => seasonFor(useSeasonChoice(), today);
 
+/* ---------- Le décor des cadres : ce qui se pose sur les cartes et les tâches pendant un thème ---------- */
+
+export type DecoStyle = 'paysage' | 'touches' | 'cartes' | 'coins';
+/** Le choix sur cet appareil : un des styles, ou pas de décor (les couleurs du thème restent). */
+export type DecoChoice = DecoStyle | 'off';
+export const DECOS: { id: DecoStyle; letter: string; label: string; about: string }[] = [
+  { id: 'paysage', letter: 'A', label: 'Paysage', about: 'tous les cadres décorés' },
+  { id: 'touches', letter: 'B', label: 'Touches', about: 'quelques objets, rien d’autre' },
+  { id: 'cartes', letter: 'C', label: 'Cartes en fête', about: 'les cartes seulement' },
+  { id: 'coins', letter: 'D', label: 'Coins', about: 'un petit tas dans un coin' },
+];
+export const DECO_DEFAULT: DecoStyle = 'paysage';
+const DECO_KEY = 'menage.season.deco';
+const isDeco = (v: unknown): v is DecoChoice => v === 'off' || DECOS.some((d) => d.id === v);
+const storedDeco = read(DECO_KEY);
+let deco: DecoChoice = isDeco(storedDeco) ? storedDeco : DECO_DEFAULT;
+export function setDecoChoice(next: DecoChoice) {
+  deco = next;
+  write(DECO_KEY, next === DECO_DEFAULT ? null : next);
+  emit();
+}
+export const useDecoChoice = (): DecoChoice => useSyncExternalStore(subscribe, () => deco);
+
 /** L'ordre de l'arène : la date d'abord, puis les six thèmes dans l'année, puis sans thème. */
 export const ARENA_ORDER: SeasonChoice[] = ['auto', ...SEASONS.map((s) => s.id), 'off'];
