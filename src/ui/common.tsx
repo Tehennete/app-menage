@@ -30,7 +30,7 @@ export type Modal =
   | { kind: 'incomes'; fromSettings?: boolean }
   | { kind: 'recurring'; id: string | null; fromSettings?: boolean };
 
-export type SettingsTab = 'moi' | 'foyer' | 'menage' | 'courses' | 'finances';
+export type SettingsTab = 'moi' | 'foyer' | 'menage' | 'courses' | 'finances' | 'notifs';
 
 /*
  * Garde de sortie : un formulaire avec des modifications non enregistrées s'inscrit ici.

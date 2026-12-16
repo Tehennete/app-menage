@@ -4,6 +4,7 @@
  */
 import type { AppState, ISODate, PersonId } from '../engine/types';
 import { type PlanRow, cycleShort, dayPlan } from '../engine/engine';
+import { thanksOf } from '../engine/actions';
 import { reminderLabel, reminders } from '../engine/health';
 import { unreadNotes } from '../engine/together';
 import { addDays } from '../engine/dates';
@@ -18,16 +19,49 @@ export interface NotifyPrefs {
   /** Résumé du soir : ce qui reste aujourd'hui, ce qui attend demain, les mots non lus. */
   evening: boolean;
   eveningAt: string;
+  /** Soins des animaux (vaccin, vermifuge...) : une semaine avant, le jour même, puis en retard. À l'heure du matin. */
+  care: boolean;
+  /** Le jour où les revenus sont à mettre à jour. À l'heure du matin. */
+  income: boolean;
+  /** Entre nous, dès que ça arrive : un petit mot laissé, une tâche proposée (ou la réponse), un merci. */
+  notes: boolean;
+  swaps: boolean;
+  thanks: boolean;
 }
 
-export const DEFAULT_PREFS: NotifyPrefs = { morning: true, morningAt: '08:30', fixed: true, evening: false, eveningAt: '20:30' };
+export const DEFAULT_PREFS: NotifyPrefs = {
+  morning: true, morningAt: '08:30', fixed: true, evening: false, eveningAt: '20:30',
+  care: true, income: true, notes: true, swaps: true, thanks: true,
+};
+
+/**
+ * Des préférences complètes à partir de ce qu'un appareil a enregistré, peut-être avec une ancienne version :
+ * les soins des animaux suivaient alors le résumé du matin, et ce qui est nouveau est allumé.
+ */
+export function fullPrefs(saved: Partial<NotifyPrefs> | null | undefined): NotifyPrefs {
+  const p = saved && typeof saved === 'object' ? saved : {};
+  const base = { ...DEFAULT_PREFS, ...p };
+  return { ...base, care: p.care ?? base.morning };
+}
 
 export interface Note {
-  /** Identifiant du rappel dans la journée, pour ne jamais l'envoyer deux fois. */
+  /** Identifiant du rappel, pour ne jamais l'envoyer deux fois. */
   tag: string;
   title: string;
   body: string;
+  /** D'autres identifiants que cette notification règle aussi (plusieurs mercis annoncés en une fois). */
+  covers?: string[];
 }
+
+/**
+ * Ce qui se passe entre nous (mot, tâche proposée, merci) porte l'identifiant de la chose elle-même :
+ * le serveur s'en souvient d'un jour sur l'autre, pour qu'un mot laissé à 23 h 55 ne sonne pas deux fois.
+ */
+export const isEventTag = (tag: string): boolean => /^(mot|echange|reponse|merci):/.test(tag);
+/** Passé ce délai, ce qui n'a pas pu être annoncé ne l'est plus (serveur en panne, appareil abonné après coup). */
+const EVENT_FRESH_MS = 12 * 3_600_000;
+/** Les mercis d'une même demi-heure sont annoncés ensemble. */
+const THANKS_FRESH_MS = 30 * 60_000;
 
 /** Fenêtres d'envoi : un rappel en retard (serveur en pause) part encore un moment, puis plus du tout. */
 const SUMMARY_WINDOW = 180;
@@ -49,6 +83,15 @@ const listText = (rows: PlanRow[], max = 4): string => {
   return names.slice(0, max).join(', ') + ` et ${names.length - max} autre${names.length - max > 1 ? 's' : ''}`;
 };
 const plural = (n: number, w: string) => `${n} ${w}${n > 1 ? 's' : ''}`;
+const quoted = (names: string[]): string => {
+  const q = names.map((n) => `« ${n} »`);
+  return q.length > 3 ? `${q.slice(0, 3).join(', ')} et ${plural(q.length - 3, 'autre')}` : q.length > 1 ? `${q.slice(0, -1).join(', ')} et ${q[q.length - 1]}` : q.join('');
+};
+/** Un texte sur une ligne, coupé proprement s'il est long. */
+const clip = (text: string, max: number): string => {
+  const t = text.replace(/\s+/g, ' ').trim();
+  return t.length <= max ? t : t.slice(0, max - 1).replace(/\s+\S*$/, '') + '…';
+};
 
 /** Date et heure locales (« 2026-12-10 », « 08:05 ») dans un fuseau horaire. */
 export function localNow(at: Date, timeZone: string): { today: ISODate; clock: string } {
@@ -62,8 +105,11 @@ export function localNow(at: Date, timeZone: string): { today: ISODate; clock: s
   return { today: `${get('year')}-${get('month')}-${get('day')}`, clock: `${get('hour')}:${get('minute')}` };
 }
 
-/** Les rappels à envoyer maintenant à cette personne (hors ceux déjà envoyés aujourd'hui). */
-export function notesFor(state: AppState, person: PersonId, prefs: NotifyPrefs, today: ISODate, clock: string, sent: Set<string>): Note[] {
+/**
+ * Les rappels à envoyer maintenant à cette personne. `sent` : ce qui est déjà parti aujourd'hui, et les
+ * annonces « entre nous » parties hier ; `nowMs` : l'instant présent, pour savoir ce qui vient d'arriver.
+ */
+export function notesFor(state: AppState, person: PersonId, prefs: NotifyPrefs, today: ISODate, clock: string, sent: Set<string>, nowMs: number = Date.now()): Note[] {
   const me = state.people.find((p) => p.id === person && !p.left);
   if (!me) return [];
   const plan = dayPlan(state, today);
@@ -89,8 +135,8 @@ export function notesFor(state: AppState, person: PersonId, prefs: NotifyPrefs, 
       }
     }
   }
-  // Santé des animaux : une semaine avant, le jour même, puis chaque semaine de retard, avec le résumé du matin
-  if (prefs.morning && inWindow(clock, prefs.morningAt, SUMMARY_WINDOW)) {
+  // Santé des animaux : une semaine avant, le jour même, puis chaque semaine de retard, à l'heure du matin
+  if (prefs.care && inWindow(clock, prefs.morningAt, SUMMARY_WINDOW)) {
     for (const r of reminders(state, today)) {
       const step = r.days === 7 ? 'j-7' : r.days === 0 ? 'j0' : r.days < 0 && -r.days % 7 === 0 ? 'retard' + -r.days : null;
       if (!step) continue;
@@ -100,16 +146,64 @@ export function notesFor(state: AppState, person: PersonId, prefs: NotifyPrefs, 
       add({ tag: `sante:${r.entry.id}:${step}`, title: `${pet.name} : ${reminderLabel(r.entry)}`, body: `Rappel ${when}.` });
     }
   }
-  // Le jour du rappel « revenus » (répartition des dépenses selon les revenus), à l'heure du résumé du matin
+  // Le jour du rappel « revenus » (répartition des dépenses selon les revenus), à l'heure du matin
   const rem = incomeReminderOf(state);
-  if (rem && inWindow(clock, prefs.morningAt, SUMMARY_WINDOW) && reminderMonth(rem, monthOf(today)) && reminderDay(rem, monthOf(today)) === today) {
+  if (prefs.income && rem && inWindow(clock, prefs.morningAt, SUMMARY_WINDOW) && reminderMonth(rem, monthOf(today)) && reminderDay(rem, monthOf(today)) === today) {
     add({ tag: 'revenus', title: `${me.name}, revenus à mettre à jour`, body: 'C’est le jour : saisissez vos revenus (ou dites que rien n’a changé), la répartition des dépenses suivra.' });
   }
   if (prefs.evening && inWindow(clock, prefs.eveningAt, SUMMARY_WINDOW)) {
     const n = eveningSummary(state, person, today, open);
     if (n) add(n);
   }
+  for (const n of eventNotes(state, person, prefs, today, nowMs, sent)) add(n);
   return notes;
+}
+
+/**
+ * Ce qui vient de se passer entre nous : un mot laissé pour moi, une tâche qu'on me propose (ou la réponse
+ * à ma proposition), un merci. Annoncé dès que possible, tant que c'est récent et que ça compte encore.
+ */
+export function eventNotes(state: AppState, person: PersonId, prefs: NotifyPrefs, today: ISODate, nowMs: number, sent: Set<string>): Note[] {
+  const out: Note[] = [];
+  const nameOf = (id: PersonId) => state.people.find((p) => p.id === id)?.name ?? "Quelqu'un";
+  // Une horloge d'appareil en avance ne doit pas faire taire l'annonce : seul le trop vieux est écarté
+  const fresh = (at: number, span = EVENT_FRESH_MS) => nowMs - at < span;
+
+  if (prefs.notes) {
+    for (const n of unreadNotes(state, person)) {
+      if (fresh(n.at)) out.push({ tag: 'mot:' + n.id, title: `${nameOf(n.from)} vous a laissé un mot`, body: clip(n.text, 160) });
+    }
+  }
+  if (prefs.swaps) {
+    for (const s of state.swaps) {
+      const task = state.tasks.find((t) => t.id === s.taskId);
+      if (!task || s.date < today || !fresh(s.at)) continue;
+      const day = s.date === today ? "aujourd'hui" : s.date === addDays(today, 1) ? 'demain' : `le ${Number(s.date.slice(8))}`;
+      if (s.to === person && s.status === 'pending') {
+        out.push({ tag: 'echange:' + s.id, title: `${nameOf(s.from)} vous propose une tâche`, body: `« ${task.name} », ${day}. À accepter ou refuser dans l'app.` });
+      } else if (s.from === person && s.status !== 'pending') {
+        const yes = s.status === 'accepted';
+        out.push({ tag: 'reponse:' + s.id, title: `${nameOf(s.to)} ${yes ? 'prend' : 'ne prend pas'} « ${task.name} »`, body: yes ? `C'est noté pour ${day}.` : `Elle reste pour vous, ${day}.` });
+      }
+    }
+  }
+  if (prefs.thanks) {
+    // Les mercis reçus depuis peu, pas encore annoncés : une seule notification pour tous
+    const got = state.log
+      .filter((e) => e.by.includes(person) && !!e.thankedAt && fresh(e.thankedAt, THANKS_FRESH_MS) && thanksOf(e).some((p) => p !== person) && !sent.has('merci:' + e.id))
+      .sort((a, b) => (b.thankedAt ?? 0) - (a.thankedAt ?? 0));
+    if (got.length) {
+      const who = [...new Set(got.flatMap((e) => thanksOf(e)).filter((p) => p !== person))].map(nameOf);
+      const names = [...new Set(got.map((e) => e.name))];
+      out.push({
+        tag: 'merci:' + got[0].id,
+        title: `${who.length > 1 ? who.slice(0, -1).join(', ') + ' et ' + who[who.length - 1] : who[0]} vous ${who.length > 1 ? 'disent' : 'dit'} merci`,
+        body: `Pour ${quoted(names)}.`,
+        covers: got.slice(1).map((e) => 'merci:' + e.id),
+      });
+    }
+  }
+  return out;
 }
 
 /**
@@ -141,4 +235,21 @@ export function eveningSummary(state: AppState, person: PersonId, today: ISODate
   if (!lines.length) return null;
   const title = !open.length && !unread.length && next.length ? `${me.name}, demain` : `${me.name}, le résumé du soir`;
   return { tag: 'soir', title, body: lines.join('\n') };
+}
+
+/**
+ * Ce changement fait sur l'appareil doit-il être annoncé tout de suite aux autres ? Oui pour un mot qu'on
+ * vient de laisser, une tâche qu'on propose, une réponse à une proposition. Les mercis attendent le passage
+ * suivant, pour être annoncés ensemble.
+ */
+export function worthAnnouncing(prev: AppState, next: AppState): boolean {
+  if (next.notes !== prev.notes) {
+    const before = new Set(prev.notes.map((n) => n.id));
+    if (next.notes.some((n) => !before.has(n.id))) return true;
+  }
+  if (next.swaps !== prev.swaps) {
+    const before = new Map(prev.swaps.map((s) => [s.id, s.status]));
+    if (next.swaps.some((s) => before.get(s.id) !== s.status)) return true;
+  }
+  return false;
 }

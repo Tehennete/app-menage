@@ -6,6 +6,8 @@ import {
   LOCAL, type Scope, applyExternal, copyScope, getDeviceMe, getScope, getState, isReady, peekScope, setChangeListener, setScope, update,
   useStoreInfo,
 } from '../store';
+import { announceNow } from '../notify/client';
+import { worthAnnouncing } from '../notify/plan';
 import { type SyncMeta, markChanges } from './core';
 import { toEntities } from './entities';
 import {
@@ -98,8 +100,18 @@ function schedulePush() {
   if (pushTimer) clearTimeout(pushTimer);
   pushTimer = setTimeout(() => {
     pushTimer = null;
-    void session?.syncNow();
+    void session?.syncNow().then(announceIfSent);
   }, 600);
+}
+
+/** Le foyer où quelque chose (un mot laissé, une tâche proposée) attend d'être annoncé aux autres. */
+let announce: string | null = null;
+/** Une fois la modification partie vers le serveur, on lui demande de prévenir les autres tout de suite. */
+function announceIfSent() {
+  if (!announce || announce !== sessionScope || !session || session.pending > 0) return;
+  const hid = announce;
+  announce = null;
+  void announceNow(hid);
 }
 
 function stopSession() {
@@ -173,6 +185,7 @@ async function check() {
   if (!uid) return;
   if (households === null || households.some((h) => h.claimed.length < 2)) await loadHouseholds();
   await session?.syncNow();
+  announceIfSent();
 }
 
 async function attach(userId: string | null, userEmail: string | null) {
@@ -194,6 +207,7 @@ export function initSync() {
     if (scope === LOCAL) return;
     if (session && sessionScope === scope) {
       session.localChange(prev, next);
+      if (worthAnnouncing(prev, next)) announce = scope;
       schedulePush();
     } else {
       // Foyer en ligne sans session ouverte : on note ce qui change, pour l'envoyer plus tard

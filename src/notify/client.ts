@@ -3,7 +3,7 @@
  * L'envoi lui-même est fait par la fonction « notify » sur Supabase.
  */
 import { supabase } from '../sync/client';
-import { DEFAULT_PREFS, type NotifyPrefs } from './plan';
+import { DEFAULT_PREFS, type NotifyPrefs, fullPrefs } from './plan';
 
 const PREFS_KEY = 'menage.notify.v1';
 const vapidKey = (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined) ?? '';
@@ -23,7 +23,7 @@ export function pushSupport(): PushSupport {
 export function loadNotifyPrefs(): NotifyPrefs {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
-    return raw ? { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<NotifyPrefs>) } : DEFAULT_PREFS;
+    return raw ? fullPrefs(JSON.parse(raw) as Partial<NotifyPrefs>) : DEFAULT_PREFS;
   } catch {
     return DEFAULT_PREFS;
   }
@@ -150,4 +150,32 @@ export async function sendTest(): Promise<void> {
     throw new Error(detail ? `Le serveur de rappels refuse : ${detail}${status}.` : msg + status);
   }
   if ((data as { result?: string } | null)?.result !== 'ok') throw new Error("L'envoi a échoué. Désactivez puis réactivez les rappels sur cet appareil.");
+}
+
+/**
+ * Demande au serveur d'annoncer tout de suite au foyer ce qui vient d'y être fait (un mot laissé, une tâche
+ * proposée), sans attendre son passage toutes les 5 minutes. Sans réponse, tant pis : le passage suivant s'en charge.
+ */
+export async function announceNow(household: string): Promise<void> {
+  if (!supabase || !vapidKey) return;
+  try {
+    await supabase.functions.invoke('notify', { body: { household } });
+  } catch {
+    /* pas de réseau, fonction pas à jour : le passage programmé prendra le relais */
+  }
+}
+
+/** Un nom stable pour cet appareil, pour dire au foyer qui a activé les notifications. */
+export function deviceId(): string {
+  const KEY = 'menage.device';
+  try {
+    let id = localStorage.getItem(KEY);
+    if (!id) {
+      id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      localStorage.setItem(KEY, id);
+    }
+    return id;
+  } catch {
+    return 'appareil';
+  }
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { checkTask, seedState } from '../engine/actions';
+import { answerSwap, checkTask, proposeSwap, seedState, setPushDevice, toggleThanks } from '../engine/actions';
 import { dayPlan } from '../engine/engine';
-import { DEFAULT_PREFS, localNow, notesFor } from './plan';
+import { addNote, markRead } from '../engine/together';
+import { DEFAULT_PREFS, eventNotes, fullPrefs, isEventTag, localNow, notesFor, worthAnnouncing } from './plan';
 
 const MON = '2026-12-07';
 
@@ -99,5 +100,133 @@ describe('rappels de santé des animaux', () => {
     expect(notes('p2', '15:45')).toEqual([]);
     s = checkTask(s, first.id, ['p2'], MON, t(16));
     expect(notes('p2', '17:30', ['suite:suite:15:30']).map((n) => n.tag)).toEqual(['suite:suite:17:30']);
+  });
+});
+
+describe('notifications entre nous', () => {
+  // Un lundi à 14 h, heure de Paris
+  const NOW = new Date('2026-12-07T13:00:00Z').getTime();
+  const QUIET = { ...DEFAULT_PREFS, morning: false, fixed: false };
+  const at = (s: ReturnType<typeof seedState>, who: string, sent: string[] = [], now = NOW, prefs = QUIET) => notesFor(s, who, prefs, MON, '14:00', new Set(sent), now);
+
+  it("un petit mot : la personne à qui il est destiné est prévenue une fois, tant qu'elle ne l'a pas lu", () => {
+    let s = addNote(seedState(MON), 'p2', 'p1', 'Pense au pain\n  en rentrant !', NOW - 60_000);
+    const id = s.notes[0].id;
+    expect(at(s, 'p1')).toEqual([{ tag: 'mot:' + id, title: 'Jennifer vous a laissé un mot', body: 'Pense au pain en rentrant !' }]);
+    // Pas pour celle qui l'a écrit, pas deux fois, pas si on a coupé ce type de notification
+    expect(at(s, 'p2')).toEqual([]);
+    expect(at(s, 'p1', ['mot:' + id])).toEqual([]);
+    expect(at(s, 'p1', [], NOW, { ...QUIET, notes: false })).toEqual([]);
+    // Lu dans l'app avant le passage du serveur : plus rien à annoncer
+    expect(at(markRead(s, id, 'p1'), 'p1')).toEqual([]);
+    // Resté sans annonce pendant une panne : encore annoncé quelques heures après, plus le lendemain
+    expect(at(s, 'p1', [], NOW + 6 * 3_600_000).length).toBe(1);
+    expect(at(s, 'p1', [], NOW + 13 * 3_600_000)).toEqual([]);
+    // Un mot pour tout le monde prévient tous les autres ; un long mot est coupé proprement
+    s = addNote(s, 'p1', null, 'mot '.repeat(80), NOW);
+    const [long] = at(s, 'p2');
+    expect(long.title).toBe('Hugo vous a laissé un mot');
+    expect(long.body.length).toBeLessThanOrEqual(160);
+    expect(long.body.endsWith('…')).toBe(true);
+  });
+
+  it("l'horloge en avance de l'appareil de l'autre n'empêche pas l'annonce", () => {
+    const s = addNote(seedState(MON), 'p2', 'p1', 'Coucou', NOW + 5 * 60_000);
+    expect(at(s, 'p1').length).toBe(1);
+  });
+
+  it('une tâche proposée prévient celui à qui on la propose, la réponse prévient celui qui a proposé', () => {
+    const base = seedState(MON);
+    const task = dayPlan(base, MON).rows.find((r) => r.assigned === 'p1')!.task;
+    let s = proposeSwap(base, task.id, MON, 'p1', 'p2', NOW);
+    const id = s.swaps[0].id;
+    expect(at(s, 'p2')).toEqual([{ tag: 'echange:' + id, title: 'Hugo vous propose une tâche', body: `« ${task.name} », aujourd'hui. À accepter ou refuser dans l'app.` }]);
+    expect(at(s, 'p1')).toEqual([]);
+    expect(at(s, 'p2', [], NOW, { ...QUIET, swaps: false })).toEqual([]);
+    s = answerSwap(s, id, true, NOW + 120_000);
+    expect(at(s, 'p2', ['echange:' + id], NOW + 130_000)).toEqual([]);
+    expect(at(s, 'p1', [], NOW + 130_000)).toEqual([{ tag: 'reponse:' + id, title: `Jennifer prend « ${task.name} »`, body: "C'est noté pour aujourd'hui." }]);
+    const no = answerSwap(proposeSwap(base, task.id, MON, 'p1', 'p2', NOW), s.swaps[0].id, false, NOW);
+    expect(at({ ...no, swaps: no.swaps.map((x) => ({ ...x, status: 'declined' as const })) }, 'p1')[0].title).toBe(`Jennifer ne prend pas « ${task.name} »`);
+    // Une proposition pour un jour passé ne s'annonce plus
+    expect(notesFor(s, 'p1', QUIET, '2026-12-08', '09:00', new Set(), NOW + 130_000)).toEqual([]);
+  });
+
+  it('les mercis du moment sont annoncés ensemble, et jamais deux fois', () => {
+    let s = seedState(MON);
+    // Hugo fait deux tâches du jour (peu importe à qui elles revenaient), Jennifer le remercie pour les deux
+    for (const r of dayPlan(s, MON).rows.slice(0, 2)) s = checkTask(s, r.task.id, ['p1'], MON, NOW - 3_600_000);
+    const [a, b] = s.log.filter((e) => e.by.includes('p1') && e.date === MON);
+    s = toggleThanks(s, a.id, 'p2', NOW - 120_000);
+    s = toggleThanks(s, b.id, 'p2', NOW - 60_000);
+    const [n] = at(s, 'p1');
+    expect(n).toEqual({ tag: 'merci:' + b.id, title: 'Jennifer vous dit merci', body: `Pour « ${b.name} » et « ${a.name} ».`, covers: ['merci:' + a.id] });
+    // Le serveur retient les deux : au passage suivant, rien ; un nouveau merci n'annonce que lui
+    expect(at(s, 'p1', ['merci:' + b.id, 'merci:' + a.id])).toEqual([]);
+    expect(at(s, 'p2')).toEqual([]);
+    expect(at(s, 'p1', [], NOW, { ...QUIET, thanks: false })).toEqual([]);
+    // Un merci repris n'est plus annoncé, un vieux merci non plus
+    expect(at(toggleThanks(toggleThanks(s, a.id, 'p2', NOW), b.id, 'p2', NOW), 'p1')).toEqual([]);
+    expect(at(s, 'p1', [], NOW + 45 * 60_000)).toEqual([]);
+  });
+
+  it('seul ce qui vient d’arriver entre nous garde son identifiant d’un jour à l’autre', () => {
+    expect(['mot:a', 'echange:b', 'reponse:c', 'merci:d'].every(isEventTag)).toBe(true);
+    expect(['matin', 'soir', 'heure:t1', 'suite:t:15:30', 'sante:x:j0', 'revenus', 'essai'].some(isEventTag)).toBe(false);
+    // Tout ce que eventNotes produit est reconnu comme tel
+    const s = addNote(seedState(MON), 'p2', 'p1', 'Coucou', NOW);
+    expect(eventNotes(s, 'p1', DEFAULT_PREFS, MON, NOW, new Set()).every((n) => isEventTag(n.tag))).toBe(true);
+  });
+
+  it("l'app demande une annonce immédiate pour un mot ou une proposition, pas pour le reste", () => {
+    const base = seedState(MON);
+    const task = dayPlan(base, MON).rows[0].task;
+    const noted = addNote(base, 'p1', 'p2', 'Coucou', NOW);
+    expect(worthAnnouncing(base, noted)).toBe(true);
+    expect(worthAnnouncing(noted, markRead(noted, noted.notes[0].id, 'p2'))).toBe(false);
+    const proposed = proposeSwap(base, task.id, MON, 'p1', 'p2', NOW);
+    expect(worthAnnouncing(base, proposed)).toBe(true);
+    expect(worthAnnouncing(proposed, answerSwap(proposed, proposed.swaps[0].id, true, NOW))).toBe(true);
+    const checked = checkTask(base, task.id, ['p1'], MON, NOW);
+    expect(worthAnnouncing(base, checked)).toBe(false);
+    expect(worthAnnouncing(checked, toggleThanks(checked, checked.log[checked.log.length - 1].id, 'p2', NOW))).toBe(false);
+    expect(worthAnnouncing(base, setPushDevice(base, 'p1', 'tel', true))).toBe(false);
+  });
+});
+
+describe('réglages des notifications', () => {
+  it('un appareil réglé avec une ancienne version garde ses choix ; ce qui est nouveau est allumé', () => {
+    expect(fullPrefs(null)).toEqual(DEFAULT_PREFS);
+    expect(fullPrefs({ morningAt: '07:45' }).morningAt).toBe('07:45');
+    // Les soins des animaux suivaient le résumé du matin : qui l'avait coupé ne les reçoit pas d'un coup
+    const old = fullPrefs({ morning: false, morningAt: '08:30', fixed: true, evening: false, eveningAt: '20:30' });
+    expect([old.care, old.income, old.notes, old.swaps, old.thanks]).toEqual([false, true, true, true, true]);
+    expect(fullPrefs({ morning: false, care: true }).care).toBe(true);
+    expect(fullPrefs('nimporte' as never)).toEqual(DEFAULT_PREFS);
+  });
+
+  it('les soins des animaux et le rappel des revenus se coupent chacun de leur côté', async () => {
+    const { saveHealth } = await import('../engine/health');
+    const { setRule } = await import('../engine/share');
+    let s = seedState(MON);
+    s = { ...s, health: [], animals: [{ id: 'm', name: 'Mimi', species: 'chat', fur: 'roux' }] };
+    s = saveHealth(s, { animal: 'm', kind: 'vaccin', date: '2025-12-07', name: 'Rage', next: MON }, null, 1);
+    s = setRule(s, { mode: 'revenus', reminder: { every: 1, kind: 'date', day: 7, nth: 1, weekday: 0, start: '2026-12' } });
+    const tags = (prefs: Partial<typeof DEFAULT_PREFS>) => notesFor(s, 'p1', { ...DEFAULT_PREFS, morning: false, fixed: false, ...prefs }, MON, '08:35', new Set(), 0).map((n) => n.tag.split(':')[0]).sort();
+    expect(tags({})).toEqual(['revenus', 'sante']);
+    expect(tags({ care: false })).toEqual(['revenus']);
+    expect(tags({ income: false })).toEqual(['sante']);
+    expect(tags({ care: false, income: false })).toEqual([]);
+  });
+
+  it("le foyer sait sur quels appareils chacun a activé les notifications", () => {
+    let s = setPushDevice(seedState(MON), 'p1', 'tel-hugo', true);
+    expect(s.people.find((p) => p.id === 'p1')!.pushDevices).toEqual(['tel-hugo']);
+    expect(setPushDevice(s, 'p1', 'tel-hugo', true)).toBe(s);
+    s = setPushDevice(s, 'p1', 'tablette', true);
+    s = setPushDevice(s, 'p1', 'tel-hugo', false);
+    expect(s.people.find((p) => p.id === 'p1')!.pushDevices).toEqual(['tablette']);
+    expect(s.people.find((p) => p.id === 'p2')!.pushDevices).toBeUndefined();
+    expect(setPushDevice(s, 'inconnu', 'x', true)).toBe(s);
   });
 });

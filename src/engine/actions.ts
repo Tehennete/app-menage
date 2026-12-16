@@ -268,6 +268,17 @@ export function addPerson(state: AppState, name: string, id: string = uid(), tod
 }
 
 /** Une personne quitte le foyer : son historique reste, elle sort de la répartition. */
+/** Note sur la personne que cet appareil reçoit ses notifications, ou ne les reçoit plus : le foyer voit ainsi qui en a. */
+export function setPushDevice(state: AppState, person: PersonId, device: string, on: boolean): AppState {
+  const p = state.people.find((x) => x.id === person);
+  if (!p || !device) return state;
+  const list = p.pushDevices ?? [];
+  if (list.includes(device) === on) return state;
+  // Huit appareils au plus : les plus anciens (téléphone changé, app réinstallée) finissent par sortir de la liste
+  const next = on ? [...list, device].slice(-8) : list.filter((d) => d !== device);
+  return { ...state, people: state.people.map((x) => (x.id === person ? { ...x, pushDevices: next } : x)) };
+}
+
 export function removePerson(state: AppState, id: string, now: number): AppState {
   if (state.people.filter((p) => !p.left).length <= 1) return state;
   return {

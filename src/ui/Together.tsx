@@ -5,7 +5,7 @@ import {
   toggleLike, unreadNotes, updateWish,
 } from '../engine/together';
 import { update } from '../store';
-import { useMe } from '../sync/manager';
+import { useMe, useSyncStatus } from '../sync/manager';
 import { AnimalAvatar, Avatar, Cats, HeadCat, type Modal, namesOf, peopleOf, personOf, useWide } from './common';
 import { activityStatus, dueText, formatWeight, reminderLabel, reminders, speciesLabel, weightTrend } from '../engine/health';
 import { ageLabel } from '../engine/engine';
@@ -298,6 +298,7 @@ export function NoteCard({ state, note, me, onRead }: { state: AppState; note: N
 }
 
 function Notes({ state, me }: { state: AppState; me: PersonId | null }) {
+  const online = !!useSyncStatus().current;
   const others = peopleOf(state).filter((p) => p.id !== me);
   const [text, setText] = useState('');
   const [to, setTo] = useState<string>(others.length === 1 ? others[0].id : '');
@@ -310,6 +311,16 @@ function Notes({ state, me }: { state: AppState; me: PersonId | null }) {
   }, [me, state]);
 
   if (!me) return <p className="note">Choisissez d'abord qui utilise cet appareil (Réglages), pour signer vos mots.</p>;
+  // Qui sera prévenu par une notification, et qui trouvera le mot en ouvrant l'app (foyer en ligne seulement)
+  const readers = to ? others.filter((p) => p.id === to) : others;
+  const warned = readers.filter((p) => (p.pushDevices ?? []).length > 0).map((p) => p.id);
+  const unwarned = readers.filter((p) => !(p.pushDevices ?? []).length).map((p) => p.id);
+  const delivery = !online || !readers.length
+    ? ''
+    : [
+        warned.length ? `Une notification préviendra ${namesOf(state, warned)}.` : '',
+        unwarned.length ? `${namesOf(state, unwarned)} ${unwarned.length > 1 ? "n'ont" : "n'a"} pas activé les notifications : le mot ${unwarned.length > 1 ? 'les' : "l'"}attendra dans l'app.` : '',
+      ].filter(Boolean).join(' ');
   const send = (e?: FormEvent) => {
     e?.preventDefault();
     if (!text.trim()) return;
@@ -332,6 +343,7 @@ function Notes({ state, me }: { state: AppState; me: PersonId | null }) {
           )}
           <button type="submit" className="btn primary small" disabled={!text.trim()}>Laisser le mot</button>
         </div>
+        {delivery ? <span className="sub" role="status">{delivery}</span> : null}
       </form>
       {list.length ? (
         <div className="col">

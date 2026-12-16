@@ -7,7 +7,7 @@
  * objets (::after). Ce module choisit, pour chaque rang dans la liste, quel dépôt, quels objets et à quel endroit.
  */
 import { SPRITES, type Sprite } from './seasonArt';
-import type { DecoStyle, Season } from './season';
+import type { Season } from './season';
 
 /** Un pixel d'art fait 2 px d'écran, comme les bordures. */
 const U = 2;
@@ -98,11 +98,6 @@ function rolling(n: number, rnd: Rnd, cover: number): number[] {
     return edge * (0.45 + 0.55 * v);
   });
 }
-/** Un tas qui s'appuie sur un coin et s'amincit. */
-const drift = (n: number, rnd: Rnd, side: 'left' | 'right'): number[] => {
-  const out = Array.from({ length: n }, (_, x) => Math.min(1, (x + 3) / 8) * Math.pow(1 - x / n, 0.75) * (0.86 + 0.14 * rnd()));
-  return side === 'left' ? out : out.reverse();
-};
 /** Une petite bosse sous un objet. */
 const bump = (n: number): number[] => Array.from({ length: n }, (_, x) => Math.pow(Math.sin((Math.PI * (x + 0.5)) / n), 0.6));
 
@@ -306,8 +301,8 @@ export function spriteGrid(sp: Sprite, season: Season, foot: number, rnd: Rnd): 
 /* ---------- La composition d'un cadre ---------- */
 
 export interface Comp {
-  /** Le dépôt : une image, son décalage, répétée ou calée dans un coin. */
-  dep: { img: string; x: string; repeat: boolean; tide?: boolean } | null;
+  /** Le dépôt : une image et son décalage, répétée le long du bord ; la mer va et vient. */
+  dep: { img: string; x: string; tide?: boolean } | null;
   /** Les objets, avec leur position. */
   items: { img: string; pos: string }[];
 }
@@ -318,34 +313,17 @@ export const CARD_KINDS = 5;
 export const ROW_KINDS = 7;
 const TILE = 256;
 
-interface Recipe {
-  /** Part du bord couverte par le dépôt (0 : aucun), et hauteur en plus. */
-  cover: [card: number, row: number];
-  extra: number;
-  /** Le dépôt n'est qu'un tas dans un coin. */
-  corner?: boolean;
-  /** Nombre d'objets par carte et par ligne, selon le rang. */
-  cards: number[];
-  rows: number[];
-  /** Les rangs où le chat regarde par-dessus le cadre (il compte parmi les objets). */
-  peekCards: number[];
-  peekRows: number[];
-  /** Hauteur du petit tas sous les objets. */
-  foot: number;
-}
-const RECIPES: Record<DecoStyle, Recipe> = {
-  paysage: { cover: [0.82, 0.55], extra: 0, cards: [2, 1, 2, 1, 2], rows: [0, 1, 0, 1, 0, 0, 1], peekCards: [1], peekRows: [5], foot: 1 },
-  touches: { cover: [0, 0], extra: 0, cards: [2, 1, 2, 2, 1], rows: [1, 0, 1, 0, 0, 1, 0], peekCards: [1, 4], peekRows: [5], foot: 2 },
-  cartes: { cover: [1, 0], extra: 1, cards: [3, 2, 3, 2, 3], rows: [0, 0, 0, 0, 0, 0, 0], peekCards: [1, 3], peekRows: [], foot: 1 },
-  coins: { cover: [1, 1], extra: 1, corner: true, cards: [1, 1, 1, 1, 1], rows: [0, 0, 1, 0, 0, 1, 0], peekCards: [3], peekRows: [], foot: 1 },
-};
-/** Sur quelles lignes le tas de coin apparaît (style « coins ») : pas toutes, pour laisser respirer. */
-const ROW_CORNERS = [true, false, true, true, false, true, false];
+/** La recette : la part du bord couverte par le dépôt, le nombre d'objets selon le rang, et où le chat regarde par-dessus. */
+const COVER = { card: 0.82, row: 0.55 };
+const CARD_ITEMS = [2, 1, 2, 1, 2];
+const ROW_ITEMS = [0, 1, 0, 1, 0, 0, 1];
+const PEEK = { card: [1], row: [5] };
+/** Les rangs de cartes où quelque chose pend sous le bord (Halloween). */
+const HANG_CARDS = [0, 2, 4];
 
-/** Toutes les compositions d'un thème dans un style : les images, et pour chaque rang de carte et de ligne ce qu'il porte. */
-export function compose(season: Season, style: DecoStyle): { images: string[]; cards: Comp[]; rows: Comp[] } {
-  const rnd = prng(`${season}/${style}`);
-  const recipe = RECIPES[style];
+/** Toutes les compositions d'un thème : les images, et pour chaque rang de carte et de ligne ce qu'il porte. */
+export function compose(season: Season): { images: string[]; cards: Comp[]; rows: Comp[] } {
+  const rnd = prng(`${season}/paysage`);
   const mat = MATERIAL[season];
   const images: string[] = [];
   const image = (g: Grid): string => `var(--di${images.push(svg(g)) - 1})`;
@@ -356,13 +334,10 @@ export function compose(season: Season, style: DecoStyle): { images: string[]; c
   const afloat = all.filter((sp) => sp.water);
   const hangers = all.filter((sp) => sp.hang);
   const small = (sp: Sprite) => sp.rows.length <= 7 && width(sp) <= 10;
-  const cache = new Map<string, { img: string; w: number }>();
-  const drawn = (sp: Sprite, foot: number) => {
+  const cache = new Map<string, string>();
+  const drawn = (sp: Sprite, foot: number): string => {
     const key = sp.id + '/' + foot;
-    if (!cache.has(key)) {
-      const g = spriteGrid(sp, season, foot, rnd);
-      cache.set(key, { img: image(g), w: g[0].length * U });
-    }
+    if (!cache.has(key)) cache.set(key, image(spriteGrid(sp, season, foot, rnd)));
     return cache.get(key)!;
   };
   /** Une pioche qui fait le tour des objets avant d'en redonner un. */
@@ -376,84 +351,54 @@ export function compose(season: Season, style: DecoStyle): { images: string[]; c
 
   const build = (target: 'card' | 'row', counts: number[]): Comp[] => {
     const isCard = target === 'card';
-    const cover = recipe.cover[isCard ? 0 : 1];
-    const maxH = (isCard ? mat.card : mat.row) + (cover > 0 ? recipe.extra : 0);
     const inside = isCard ? 3 : 1;
     const draw = deck(isCard ? standing : standing.filter(small));
     const drawWater = deck(isCard ? afloat : afloat.filter(small));
     const drawHanger = deck(hangers);
     const drawPeek = deck(peeks);
-    const peekAt = isCard ? recipe.peekCards : recipe.peekRows;
     // Les dépôts : un long motif dont chaque cadre montre un bout différent. L'été, c'est la mer, et du sable un cadre sur trois.
     const tiles: { img: string; water: boolean }[] = [];
-    if (cover > 0 && !recipe.corner) {
-      if (season === 'ete') {
-        const sea = grid(TILE);
-        waves(sea, rolling(TILE, rnd, 1), isCard ? SEA.card : SEA.row, rnd, inside);
-        tiles.push({ img: image(sea), water: true });
-      }
-      const g = grid(TILE);
-      mat.lay(g, rolling(TILE, rnd, cover), maxH, rnd, inside);
-      tiles.push({ img: image(g), water: false });
+    if (season === 'ete') {
+      const sea = grid(TILE);
+      waves(sea, rolling(TILE, rnd, 1), SEA[target], rnd, inside);
+      tiles.push({ img: image(sea), water: true });
     }
+    const g = grid(TILE);
+    mat.lay(g, rolling(TILE, rnd, COVER[target]), mat[target], rnd, inside);
+    tiles.push({ img: image(g), water: false });
+
     return counts.map((count, k) => {
       const comp: Comp = { dep: null, items: [] };
-      let water = false;
-      let cornerSide: 'left' | 'right' | null = null;
-      if (recipe.corner) {
-        if (isCard || ROW_CORNERS[k]) {
-          cornerSide = k % 2 ? 'right' : 'left';
-          const g = grid(isCard ? int(rnd, 38, 52) : int(rnd, 22, 32));
-          mat.lay(g, drift(g[0].length, rnd, cornerSide), maxH + (isCard ? 1 : 0), rnd, inside);
-          comp.dep = { img: image(g), x: cornerSide === 'left' ? '0px' : '100%', repeat: false };
-        }
-      } else if (tiles.length) {
-        // L'été : la mer, puis le sable ; sur les lignes, une sur trois reste sèche pour laisser respirer
-        const turn = tiles.length > 1 ? k % 3 : 0;
-        const tile = turn === 2 ? tiles[1] : turn === 1 && !isCard ? null : tiles[0];
-        if (tile) {
-          water = tile.water;
-          comp.dep = { img: tile.img, x: `-${int(rnd, 0, TILE - 1) * U}px`, repeat: true, tide: water };
-        }
-      }
-      // Les objets posés
-      const n = recipe.corner && !cornerSide ? 0 : count;
+      // L'été : la mer, puis le sable ; sur les lignes, une sur trois reste sèche pour laisser respirer
+      const turn = tiles.length > 1 ? k % 3 : 0;
+      const tile = turn === 2 ? tiles[1] : turn === 1 && !isCard ? null : tiles[0];
+      const water = !!tile?.water;
+      if (tile) comp.dep = { img: tile.img, x: `-${int(rnd, 0, TILE - 1) * U}px`, tide: water };
+      // Les objets posés : le chat curieux d'abord quand c'est son rang, puis ce que donne la pioche
       const picks: Sprite[] = [];
-      for (let i = 0; i < n; i++) {
-        const sp = i === 0 && peekAt.includes(k) ? drawPeek() : water ? drawWater() : draw();
+      for (let i = 0; i < count; i++) {
+        const sp = i === 0 && PEEK[target].includes(k) ? drawPeek() : water ? drawWater() : draw();
         if (sp && !picks.includes(sp)) picks.push(sp);
       }
       if (rnd() < 0.5) picks.reverse();
-      const foot = water ? 0 : recipe.foot;
-      if (cornerSide) {
-        // Sur le tas, près du coin
-        picks.slice(0, 1).forEach((sp) => comp.items.push({ img: drawn(sp, foot).img, pos: `${cornerSide} ${int(rnd, 4, isCard ? 12 : 7) * U}px top 0` }));
-      } else if (picks.length === 3) {
-        // Une petite scène : deux objets côte à côte d'un côté, le troisième de l'autre
-        const side = k % 2 ? 'right' : 'left';
-        const other = side === 'left' ? 'right' : 'left';
-        const [a, b, c] = picks.map((sp) => drawn(sp, foot));
-        const start = int(rnd, 4, 12) * U;
-        comp.items.push({ img: a.img, pos: `${side} ${start}px top 0` });
-        comp.items.push({ img: b.img, pos: `${side} ${start + a.w + int(rnd, 0, 3) * U}px top 0` });
-        comp.items.push({ img: c.img, pos: `${other} ${int(rnd, 5, 22) * U}px top 0` });
-      } else if (picks.length === 2) {
+      const foot = water ? 0 : 1;
+      if (picks.length === 2) {
         const zones = pick(rnd, [[[3, 30], [66, 96]], [[4, 26], [44, 62]], [[38, 56], [72, 97]]]);
-        picks.forEach((sp, i) => comp.items.push({ img: drawn(sp, foot).img, pos: `${int(rnd, zones[i][0], zones[i][1])}% 0` }));
+        picks.forEach((sp, i) => comp.items.push({ img: drawn(sp, foot), pos: `${int(rnd, zones[i][0], zones[i][1])}% 0` }));
       } else if (picks.length === 1) {
-        comp.items.push({ img: drawn(picks[0], foot).img, pos: `${int(rnd, 5, 95)}% 0` });
+        comp.items.push({ img: drawn(picks[0], foot), pos: `${int(rnd, 5, 95)}% 0` });
       }
       // Ce qui pend sous le bord des cartes (Halloween) : une araignée au bout de son fil, une chauve-souris
-      if (isCard && hangers.length && (k === 0 || k === 2 || (k === 4 && style !== 'touches'))) {
+      if (isCard && hangers.length && HANG_CARDS.includes(k)) {
         const sp = drawHanger();
-        if (sp) comp.items.push({ img: drawn(sp, 0).img, pos: `${int(rnd, 22, 78)}% 0` });
+        if (sp) comp.items.push({ img: drawn(sp, 0), pos: `${int(rnd, 22, 78)}% 0` });
       }
       return comp.dep || comp.items.length ? comp : NONE;
     });
   };
 
-  const cards = build('card', recipe.cards);
-  const rows = build('row', recipe.rows);
+  const cards = build('card', CARD_ITEMS);
+  const rows = build('row', ROW_ITEMS);
   return { images, cards, rows };
 }
 
@@ -463,15 +408,14 @@ const vars = (c: Comp): string =>
   [
     `--d-dep:${c.dep ? c.dep.img : 'none'}`,
     `--d-depx:${c.dep ? c.dep.x : '0px'}`,
-    `--d-depr:${c.dep && !c.dep.repeat ? 'no-repeat' : 'repeat-x'}`,
     `--d-tide:${c.dep?.tide ? 'deco-tide' : 'none'}`,
     `--d-img:${c.items.length ? c.items.map((i) => i.img).join(',') : 'none'}`,
     `--d-pos:${c.items.length ? c.items.map((i) => i.pos).join(',') : '0 0'}`,
   ].join(';');
 
 /** La feuille de style du décor : les images, puis ce que porte chaque rang de carte et de ligne. */
-export function decoCss(season: Season, style: DecoStyle): string {
-  const { images, cards, rows } = compose(season, style);
+export function decoCss(season: Season): string {
+  const { images, cards, rows } = compose(season);
   const scope = ':root[data-deco] .screen';
   const rules = [`:root[data-deco]{${images.map((u, i) => `--di${i}:${u}`).join(';')}}`, `${scope} :is(.card,.row){${vars(NONE)}}`];
   cards.forEach((c, k) => c !== NONE && rules.push(`${scope} .card:nth-child(${CARD_KINDS}n+${k + 1}){${vars(c)}}`));

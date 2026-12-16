@@ -579,6 +579,8 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 }
 // src/engine/actions.ts
 const copyCaps = (c) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, [...v]]));
+/** Qui a dit merci (les anciennes données n'ont que la date). */
+const thanksOf = (e) => e.thanks ?? [];
 const DEFAULT_CAP = 20;
 const COAT_CYCLE = [
 	"roux",
@@ -892,8 +894,37 @@ const DEFAULT_PREFS = {
 	morningAt: "08:30",
 	fixed: true,
 	evening: false,
-	eveningAt: "20:30"
+	eveningAt: "20:30",
+	care: true,
+	income: true,
+	notes: true,
+	swaps: true,
+	thanks: true
 };
+/**
+* Des préférences complètes à partir de ce qu'un appareil a enregistré, peut-être avec une ancienne version :
+* les soins des animaux suivaient alors le résumé du matin, et ce qui est nouveau est allumé.
+*/
+function fullPrefs(saved) {
+	const p = saved && typeof saved === "object" ? saved : {};
+	const base = {
+		...DEFAULT_PREFS,
+		...p
+	};
+	return {
+		...base,
+		care: p.care ?? base.morning
+	};
+}
+/**
+* Ce qui se passe entre nous (mot, tâche proposée, merci) porte l'identifiant de la chose elle-même :
+* le serveur s'en souvient d'un jour sur l'autre, pour qu'un mot laissé à 23 h 55 ne sonne pas deux fois.
+*/
+const isEventTag = (tag) => /^(mot|echange|reponse|merci):/.test(tag);
+/** Passé ce délai, ce qui n'a pas pu être annoncé ne l'est plus (serveur en panne, appareil abonné après coup). */
+const EVENT_FRESH_MS = 432e5;
+/** Les mercis d'une même demi-heure sont annoncés ensemble. */
+const THANKS_FRESH_MS = 18e5;
 /** Fenêtres d'envoi : un rappel en retard (serveur en pause) part encore un moment, puis plus du tout. */
 const SUMMARY_WINDOW = 180;
 const FIXED_WINDOW = 90;
@@ -912,6 +943,15 @@ const listText = (rows, max = 4) => {
 	return names.slice(0, max).join(", ") + ` et ${names.length - max} autre${names.length - max > 1 ? "s" : ""}`;
 };
 const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
+const quoted = (names) => {
+	const q = names.map((n) => `« ${n} »`);
+	return q.length > 3 ? `${q.slice(0, 3).join(", ")} et ${plural(q.length - 3, "autre")}` : q.length > 1 ? `${q.slice(0, -1).join(", ")} et ${q[q.length - 1]}` : q.join("");
+};
+/** Un texte sur une ligne, coupé proprement s'il est long. */
+const clip = (text, max) => {
+	const t = text.replace(/\s+/g, " ").trim();
+	return t.length <= max ? t : t.slice(0, max - 1).replace(/\s+\S*$/, "") + "…";
+};
 /** Date et heure locales (« 2026-12-10 », « 08:05 ») dans un fuseau horaire. */
 function localNow(at, timeZone) {
 	let parts;
@@ -934,8 +974,11 @@ function localNow(at, timeZone) {
 		clock: `${get("hour")}:${get("minute")}`
 	};
 }
-/** Les rappels à envoyer maintenant à cette personne (hors ceux déjà envoyés aujourd'hui). */
-function notesFor(state, person, prefs, today, clock, sent) {
+/**
+* Les rappels à envoyer maintenant à cette personne. `sent` : ce qui est déjà parti aujourd'hui, et les
+* annonces « entre nous » parties hier ; `nowMs` : l'instant présent, pour savoir ce qui vient d'arriver.
+*/
+function notesFor(state, person, prefs, today, clock, sent, nowMs = Date.now()) {
 	const me = state.people.find((p) => p.id === person && !p.left);
 	if (!me) return [];
 	const open = dayPlan(state, today).rows.filter((r) => r.assigned === person).filter((r) => !r.done);
@@ -966,7 +1009,7 @@ function notesFor(state, person, prefs, today, clock, sent) {
 			});
 		}
 	}
-	if (prefs.morning && inWindow(clock, prefs.morningAt, SUMMARY_WINDOW)) for (const r of reminders(state, today)) {
+	if (prefs.care && inWindow(clock, prefs.morningAt, SUMMARY_WINDOW)) for (const r of reminders(state, today)) {
 		const step = r.days === 7 ? "j-7" : r.days === 0 ? "j0" : r.days < 0 && -r.days % 7 === 0 ? "retard" + -r.days : null;
 		if (!step) continue;
 		const pet = state.animals.find((a) => a.id === r.entry.animal);
@@ -979,7 +1022,7 @@ function notesFor(state, person, prefs, today, clock, sent) {
 		});
 	}
 	const rem = incomeReminderOf(state);
-	if (rem && inWindow(clock, prefs.morningAt, SUMMARY_WINDOW) && reminderMonth(rem, monthOf(today)) && reminderDay(rem, monthOf(today)) === today) add({
+	if (prefs.income && rem && inWindow(clock, prefs.morningAt, SUMMARY_WINDOW) && reminderMonth(rem, monthOf(today)) && reminderDay(rem, monthOf(today)) === today) add({
 		tag: "revenus",
 		title: `${me.name}, revenus à mettre à jour`,
 		body: "C’est le jour : saisissez vos revenus (ou dites que rien n’a changé), la répartition des dépenses suivra."
@@ -988,7 +1031,56 @@ function notesFor(state, person, prefs, today, clock, sent) {
 		const n = eveningSummary(state, person, today, open);
 		if (n) add(n);
 	}
+	for (const n of eventNotes(state, person, prefs, today, nowMs, sent)) add(n);
 	return notes;
+}
+/**
+* Ce qui vient de se passer entre nous : un mot laissé pour moi, une tâche qu'on me propose (ou la réponse
+* à ma proposition), un merci. Annoncé dès que possible, tant que c'est récent et que ça compte encore.
+*/
+function eventNotes(state, person, prefs, today, nowMs, sent) {
+	const out = [];
+	const nameOf = (id) => state.people.find((p) => p.id === id)?.name ?? "Quelqu'un";
+	const fresh = (at, span = EVENT_FRESH_MS) => nowMs - at < span;
+	if (prefs.notes) {
+		for (const n of unreadNotes(state, person)) if (fresh(n.at)) out.push({
+			tag: "mot:" + n.id,
+			title: `${nameOf(n.from)} vous a laissé un mot`,
+			body: clip(n.text, 160)
+		});
+	}
+	if (prefs.swaps) for (const s of state.swaps) {
+		const task = state.tasks.find((t) => t.id === s.taskId);
+		if (!task || s.date < today || !fresh(s.at)) continue;
+		const day = s.date === today ? "aujourd'hui" : s.date === addDays(today, 1) ? "demain" : `le ${Number(s.date.slice(8))}`;
+		if (s.to === person && s.status === "pending") out.push({
+			tag: "echange:" + s.id,
+			title: `${nameOf(s.from)} vous propose une tâche`,
+			body: `« ${task.name} », ${day}. À accepter ou refuser dans l'app.`
+		});
+		else if (s.from === person && s.status !== "pending") {
+			const yes = s.status === "accepted";
+			out.push({
+				tag: "reponse:" + s.id,
+				title: `${nameOf(s.to)} ${yes ? "prend" : "ne prend pas"} « ${task.name} »`,
+				body: yes ? `C'est noté pour ${day}.` : `Elle reste pour vous, ${day}.`
+			});
+		}
+	}
+	if (prefs.thanks) {
+		const got = state.log.filter((e) => e.by.includes(person) && !!e.thankedAt && fresh(e.thankedAt, THANKS_FRESH_MS) && thanksOf(e).some((p) => p !== person) && !sent.has("merci:" + e.id)).sort((a, b) => (b.thankedAt ?? 0) - (a.thankedAt ?? 0));
+		if (got.length) {
+			const who = [...new Set(got.flatMap((e) => thanksOf(e)).filter((p) => p !== person))].map(nameOf);
+			const names = [...new Set(got.map((e) => e.name))];
+			out.push({
+				tag: "merci:" + got[0].id,
+				title: `${who.length > 1 ? who.slice(0, -1).join(", ") + " et " + who[who.length - 1] : who[0]} vous ${who.length > 1 ? "disent" : "dit"} merci`,
+				body: `Pour ${quoted(names)}.`,
+				covers: got.slice(1).map((e) => "merci:" + e.id)
+			});
+		}
+	}
+	return out;
 }
 /**
 * Le résumé du soir : ce qui reste aujourd'hui, ce qui attend demain (tâches et soins des animaux)
@@ -1104,7 +1196,7 @@ Deno.serve(async (req) => {
 					tag: n.tag
 				}), {
 					TTL: 3600,
-					urgency: n.tag.startsWith("heure:") ? "high" : "normal"
+					urgency: /^(heure|suite|mot|echange|reponse):/.test(n.tag) ? "high" : "normal"
 				});
 				return "ok";
 			} catch (e) {
@@ -1117,12 +1209,69 @@ Deno.serve(async (req) => {
 				return "error";
 			}
 		};
+		/** Un passage : pour chaque foyer, ses données, puis pour chaque appareil ce qui est à envoyer maintenant. */
+		const pass = async (byHousehold) => {
+			let sent = 0;
+			for (const [household, list] of byHousehold) {
+				const items = /* @__PURE__ */ new Map();
+				for (let from = 0;; from += 1e3) {
+					const { data, error: e } = await db.from("items").select("id, data").eq("household_id", household).eq("deleted", false).range(from, from + 999);
+					if (e) throw e;
+					for (const it of data ?? []) items.set(it.id, it.data);
+					if (!data || data.length < 1e3) break;
+				}
+				if (!items.size) continue;
+				for (const s of list) {
+					const { today, clock } = localNow(/* @__PURE__ */ new Date(), s.time_zone);
+					const state = fromEntities(items, emptyState(today));
+					const { data: done } = await db.from("push_sent").select("tag, day").eq("subscription_id", s.id).in("day", [today, addDays(today, -1)]);
+					const already = new Set((done ?? []).filter((d) => d.day === today || isEventTag(d.tag)).map((d) => d.tag));
+					const notes = notesFor(state, s.person, fullPrefs(s.prefs), today, clock, already, Date.now());
+					for (const n of notes) {
+						const { data: claimed } = await db.from("push_sent").upsert({
+							subscription_id: s.id,
+							day: today,
+							tag: n.tag
+						}, {
+							onConflict: "subscription_id,day,tag",
+							ignoreDuplicates: true
+						}).select();
+						if (!claimed?.length) continue;
+						if (n.covers?.length) await db.from("push_sent").upsert(n.covers.map((tag) => ({
+							subscription_id: s.id,
+							day: today,
+							tag
+						})), {
+							onConflict: "subscription_id,day,tag",
+							ignoreDuplicates: true
+						});
+						const r = await push(s, n);
+						if (r === "ok") sent++;
+						if (r === "gone") break;
+					}
+				}
+			}
+			return sent;
+		};
 		if (req.headers.get("x-cron-secret") === null) {
 			const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
 			const { data: user } = await db.auth.getUser(token);
 			if (!user?.user) return json({ error: "Connexion requise" }, 401);
-			const { endpoint } = await req.json().catch(() => ({}));
-			const { data: sub, error: subError } = await db.from("push_subscriptions").select("*").eq("endpoint", endpoint ?? "").eq("user_id", user.user.id).maybeSingle();
+			const { endpoint, household } = await req.json().catch(() => ({}));
+			if (typeof household === "string") {
+				if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(household)) return json({ error: "Foyer inconnu" }, 400);
+				const { data: member, error: memberError } = await db.from("members").select("person").eq("household_id", household).eq("user_id", user.user.id).maybeSingle();
+				if (memberError) throw new Error("Lecture des membres impossible : " + memberError.message);
+				if (!member) return json({ error: "Foyer inconnu" }, 403);
+				const { data: subs, error: subsError } = await db.from("push_subscriptions").select("*").eq("household_id", household);
+				if (subsError) throw new Error("Lecture des abonnements impossible : " + subsError.message);
+				const list = subs ?? [];
+				return json({
+					ok: true,
+					sent: list.length ? await pass(/* @__PURE__ */ new Map([[household, list]])) : 0
+				});
+			}
+			const { data: sub, error: subError } = await db.from("push_subscriptions").select("*").eq("endpoint", typeof endpoint === "string" ? endpoint : "").eq("user_id", user.user.id).maybeSingle();
 			if (subError) throw new Error("Lecture des abonnements impossible : " + subError.message);
 			if (!sub) return json({ error: "Cet appareil n’est pas abonné" }, 404);
 			const r = await push(sub, {
@@ -1137,44 +1286,9 @@ Deno.serve(async (req) => {
 		if (error) throw error;
 		const byHousehold = /* @__PURE__ */ new Map();
 		for (const s of subs ?? []) byHousehold.set(s.household_id, [...byHousehold.get(s.household_id) ?? [], s]);
-		let sent = 0;
-		for (const [household, list] of byHousehold) {
-			const items = /* @__PURE__ */ new Map();
-			for (let from = 0;; from += 1e3) {
-				const { data, error: e } = await db.from("items").select("id, data").eq("household_id", household).eq("deleted", false).range(from, from + 999);
-				if (e) throw e;
-				for (const it of data ?? []) items.set(it.id, it.data);
-				if (!data || data.length < 1e3) break;
-			}
-			if (!items.size) continue;
-			for (const s of list) {
-				const { today, clock } = localNow(/* @__PURE__ */ new Date(), s.time_zone);
-				const state = fromEntities(items, emptyState(today));
-				const { data: done } = await db.from("push_sent").select("tag").eq("subscription_id", s.id).eq("day", today);
-				const already = new Set((done ?? []).map((d) => d.tag));
-				const notes = notesFor(state, s.person, {
-					...DEFAULT_PREFS,
-					...s.prefs
-				}, today, clock, already);
-				for (const n of notes) {
-					const { data: claimed } = await db.from("push_sent").upsert({
-						subscription_id: s.id,
-						day: today,
-						tag: n.tag
-					}, {
-						onConflict: "subscription_id,day,tag",
-						ignoreDuplicates: true
-					}).select();
-					if (!claimed?.length) continue;
-					const r = await push(s, n);
-					if (r === "ok") sent++;
-					if (r === "gone") break;
-				}
-			}
-		}
 		return json({
 			ok: true,
-			sent
+			sent: await pass(byHousehold)
 		});
 	} catch (e) {
 		console.error(e);

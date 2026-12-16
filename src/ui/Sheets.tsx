@@ -24,7 +24,7 @@ import { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS, Cat, Icon } from './sprite
 import { SOUNDS, type SoundPrefs, loadPrefs, playSound, savePrefs } from './sounds';
 import { useMe, useSyncStatus } from '../sync/manager';
 import { HouseholdsPanel } from './Account';
-import { RemindersPanel } from './Reminders';
+import { NotificationsPanel } from './Reminders';
 
 const coefText = (h: number) => String(COEFS[h - 1]).replace('.', ',');
 const formula = (minutes: number, hardness: number) => `(${minutes} min + ${STARTUP_MINUTES} de mise en route) × ${coefText(hardness)}`;
@@ -1071,12 +1071,13 @@ export function SettingsSheet({ state, today, tab: initialTab, open, close }: { 
     { id: 'menage', label: 'Ménage' },
     { id: 'courses', label: 'Courses' },
     { id: 'finances', label: 'Finances' },
+    { id: 'notifs', label: 'Notifications' },
   ];
 
   return (
     <Sheet title="Réglages" onClose={close}>
       {!isStorageOk() ? <p className="note warn">Ce navigateur ne permet pas d'enregistrer les données : elles seront perdues à la fermeture.</p> : null}
-      <div className="grid5 settingstabs" role="tablist" aria-label="Rubriques des réglages">
+      <div className="grid3 settingstabs" role="tablist" aria-label="Rubriques des réglages">
         {tabs.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={'pill tab small' + (tab === t.id ? ' on' : '')} onClick={() => setTab(t.id)}>{t.label}</button>
         ))}
@@ -1102,8 +1103,6 @@ export function SettingsSheet({ state, today, tab: initialTab, open, close }: { 
           </button>
           <NewsPanel />
           <SeasonSettings today={today} onArena={close} />
-          <h3>Rappels sur cet appareil</h3>
-          <RemindersPanel />
         </>
       ) : null}
 
@@ -1202,6 +1201,8 @@ export function SettingsSheet({ state, today, tab: initialTab, open, close }: { 
       ) : null}
 
       {tab === 'courses' ? <ShopSettings state={state} /> : null}
+
+      {tab === 'notifs' ? <NotificationsPanel state={state} /> : null}
 
       {tab === 'finances' ? (
         <>

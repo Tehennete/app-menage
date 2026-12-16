@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import type { ISODate } from '../engine/types';
 import { Icon, Pixels } from './sprites';
-import { ARENA_ORDER, DECOS, type DecoChoice, SEASONS, type Season, type SeasonChoice, seasonDates, seasonDef, seasonFor, seasonOn, setDecoChoice, setSeasonArena, setSeasonChoice, useDecoChoice, useSeasonArena, useSeasonChoice } from './season';
+import { ARENA_ORDER, SEASONS, type Season, type SeasonChoice, seasonDates, seasonDef, seasonOn, setDecoOn, setSeasonArena, setSeasonChoice, useDecoOn, useSeasonArena, useSeasonChoice } from './season';
 
 type Art = { rows: string[]; pal: Record<string, string> };
 /** Ce qui flotte derrière les cartes, en haut de l'écran. */
@@ -25,10 +25,10 @@ export function SeasonSky({ season }: { season: Season | null }) {
     if (bg) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
   }, [season]);
   // Le décor des cadres : dessiné à la demande, rangé dans une feuille de style à part, retiré hors saison
-  const deco = useDecoChoice();
+  const deco = useDecoOn();
   useEffect(() => {
     const root = document.documentElement;
-    if (!season || deco === 'off') {
+    if (!season || !deco) {
       delete root.dataset.deco;
       document.getElementById('season-deco')?.remove();
       return;
@@ -42,8 +42,8 @@ export function SeasonSky({ season }: { season: Season | null }) {
         sheet.id = 'season-deco';
         document.head.appendChild(sheet);
       }
-      sheet.textContent = decoCss(season, deco);
-      root.dataset.deco = deco;
+      sheet.textContent = decoCss(season);
+      root.dataset.deco = season;
     });
     return () => {
       live = false;
@@ -82,11 +82,10 @@ const choiceLabel = (c: SeasonChoice, today: ISODate): [string, string] => {
   return [seasonDef(c).label, seasonDates(seasonDef(c))];
 };
 
-/** L'arène : une barre pour passer d'un thème et d'un décor à l'autre en se promenant dans l'app, le temps de les comparer. */
+/** L'arène : une barre pour passer d'un thème à l'autre en se promenant dans l'app, le temps de les comparer. */
 export function SeasonArena({ today }: { today: ISODate }) {
   const on = useSeasonArena();
   const choice = useSeasonChoice();
-  const deco = useDecoChoice();
   // Tant que l'arène est ouverte, les pages gardent de la place en bas pour qu'elle ne cache pas leur fin
   useEffect(() => {
     if (!on) return;
@@ -96,8 +95,6 @@ export function SeasonArena({ today }: { today: ISODate }) {
     };
   }, [on]);
   if (!on) return null;
-  const themed = seasonFor(choice, today) !== null;
-  const decoNow = DECOS.find((d) => d.id === deco);
   const i = ARENA_ORDER.indexOf(choice);
   const go = (d: number) => setSeasonChoice(ARENA_ORDER[(i + d + ARENA_ORDER.length) % ARENA_ORDER.length]);
   const [label, sub] = choiceLabel(choice, today);
@@ -112,14 +109,6 @@ export function SeasonArena({ today }: { today: ISODate }) {
         <button type="button" className="sq" aria-label="Thème suivant" onClick={() => go(1)}>›</button>
         <button type="button" className="sq small" aria-label="Fermer l'arène" onClick={() => { setSeasonChoice('auto'); setSeasonArena(false); }}><Icon name="close" size={12} /></button>
       </div>
-      {themed ? (
-        <div className="arenabar-line" role="group" aria-label="Décor des cadres">
-          {DECOS.map((d) => (
-            <button key={d.id} type="button" className={'pill arenabar-deco' + (deco === d.id ? ' on' : '')} aria-pressed={deco === d.id} aria-label={`Décor ${d.letter} : ${d.label}`} onClick={() => setDecoChoice(d.id)}>{d.letter}</button>
-          ))}
-          <span className="arenabar-text sub" role="status">{decoNow ? <><b>{decoNow.label}</b>{decoNow.about}</> : 'Sans décor sur les cadres'}</span>
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -127,7 +116,7 @@ export function SeasonArena({ today }: { today: ISODate }) {
 /** Réglages : le thème de saison et le décor des cadres sur cet appareil, et l'entrée de l'arène. */
 export function SeasonSettings({ today, onArena }: { today: ISODate; onArena: () => void }) {
   const choice = useSeasonChoice();
-  const deco = useDecoChoice();
+  const deco = useDecoOn();
   return (
     <div className="col tight">
       <label className="col tight">
@@ -140,16 +129,13 @@ export function SeasonSettings({ today, onArena }: { today: ISODate; onArena: ()
       </label>
       <span className="hint">{choice === 'auto' ? `Six thèmes dans l'année, deux à trois semaines chacun : ${SEASONS.map((s) => `${s.label} (${seasonDates(s)})`).join(', ')}.` : choiceLabel(choice, today)[1] + '.'}</span>
       {choice !== 'off' ? (
-        <label className="col tight">
-          <span className="field-label">Décor des cadres pendant un thème</span>
-          <select className="input" aria-label="Décor des cadres" value={deco} onChange={(e) => setDecoChoice(e.target.value as DecoChoice)}>
-            {DECOS.map((d) => <option key={d.id} value={d.id}>{d.label} : {d.about}</option>)}
-            <option value="off">Aucun : seulement les couleurs</option>
-          </select>
+        <label className="checkline">
+          <input type="checkbox" checked={deco} onChange={(e) => setDecoOn(e.target.checked)} />
+          <span className="grow">Décorer aussi les cadres (neige, citrouilles, vagues, le chat qui regarde par-dessus…)</span>
         </label>
       ) : null}
       <button type="button" className="btn with-icon center" onClick={() => { setSeasonArena(true); onArena(); }}>
-        <Icon name="today" size={16} /> Essayer les thèmes et les décors
+        <Icon name="today" size={16} /> Essayer les six thèmes
       </button>
     </div>
   );

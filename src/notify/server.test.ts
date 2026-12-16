@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { emptyState, seedState } from '../engine/actions';
 import { dayPlan } from '../engine/engine';
@@ -20,5 +21,15 @@ describe('rappels vus par le serveur', () => {
     }
     const { today, clock } = localNow(new Date('2026-12-07T07:35:00Z'), 'Europe/Paris');
     expect(notesFor(server, 'p1', DEFAULT_PREFS, today, clock, new Set()).map((n) => n.tag)).toContain('matin');
+  });
+
+  it('la version assemblée, celle qu’on colle dans Supabase, est à jour avec sa source', async () => {
+    const { rolldown } = await import('rolldown');
+    // @ts-expect-error fichier de réglages sans types
+    const config = (await import('../../supabase/functions-src/rolldown.config.mjs')).default as { input: string; external: RegExp[]; platform: 'neutral'; output: { file: string; format: 'esm'; banner: string } };
+    const bundle = await rolldown({ input: config.input, external: config.external, platform: config.platform, logLevel: 'silent' });
+    const { output } = await bundle.generate({ format: config.output.format, banner: config.output.banner });
+    // Si ce test échoue : npm run build:notify, puis recoller la fonction dans Supabase
+    expect(readFileSync(config.output.file, 'utf8')).toBe(output[0].code);
   });
 });

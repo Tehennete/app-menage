@@ -73,6 +73,24 @@ pg_cron. Pour chaque appareil abonné, elle relit les tâches du foyer, calcule 
 (le même moteur que l'app) et envoie : le résumé du matin, les tâches à heure fixe à l'heure
 dite, et ce qui reste le soir. Un rappel n'est jamais envoyé deux fois le même jour.
 
+Elle annonce aussi ce qui se passe entre les personnes du foyer : un petit mot laissé, une tâche
+proposée (et la réponse), un merci. Pour ne pas attendre le passage suivant, l'app appelle la
+fonction dès qu'un mot ou une proposition est parti vers le serveur (`announceNow`, avec le jeton
+de la personne connectée) : la fonction vérifie qu'elle est bien membre du foyer, puis fait un
+passage pour ce seul foyer. Ces annonces portent l'identifiant de la chose (`mot:…`, `echange:…`,
+`reponse:…`, `merci:…`) et le serveur s'en souvient d'un jour sur l'autre, pour qu'un mot laissé
+juste avant minuit ne sonne pas deux fois. Les mercis d'une même demi-heure partent ensemble.
+
+Chaque appareil choisit ce qu'il reçoit, type par type (Réglages, onglet Notifications) : ses
+choix voyagent avec son abonnement (`prefs`), et `fullPrefs` complète ceux qu'une ancienne version
+a enregistrés. Le foyer voit qui a activé les notifications (`pushDevices` sur chaque personne),
+et l'app le dit au moment de laisser un mot.
+
+**Après toute modification de `supabase/functions-src/notify.ts` ou de `src/notify/plan.ts`** :
+`npm run build:notify`, puis recoller `supabase/functions/notify/index.ts` dans Supabase et
+vérifier que « Verify JWT » est resté désactivé (un test échoue si le fichier assemblé n'est pas
+à jour ; il ne peut pas vérifier que Supabase a bien reçu la nouvelle version).
+
 Mise en place (une fois) :
 
 1. Relancer `supabase/schema.sql` (version 4) dans le SQL Editor.
@@ -86,7 +104,7 @@ Mise en place (une fois) :
    (`VITE_VAPID_PUBLIC_KEY`).
 4. Remplir puis exécuter `supabase/cron.sql`.
 
-Dans l'app : Réglages > Rappels sur cet appareil > Activer, puis « Envoyer un essai ».
+Dans l'app : Réglages, onglet Notifications, « Activer les notifications », puis « Envoyer un essai ».
 
 ## Organisation du code
 
@@ -170,15 +188,15 @@ Dans l'app : Réglages > Rappels sur cet appareil > Activer, puis « Envoyer un 
 
 Six thèmes de deux à trois semaines (Saint-Valentin, printemps, été, automne, Halloween, Noël) changent les couleurs, l'accessoire du chat du haut de page, ce qui flotte derrière les cartes et le décor des pièces. Les dates et les accessoires sont dans `src/ui/season.ts`, les couleurs à la fin de `src/styles.css`, le décor des pièces dans `seasonGround` et `seasonDecor` de `src/ui/roomHD.ts`. Chaque appareil peut les couper, en garder un ou les essayer tous (Réglages, onglet Moi).
 
-Pendant un thème, les cartes et les tâches portent aussi un décor à cheval sur leur bord du haut : un dépôt (neige, mer et sable, citrouilles, feuilles, herbe, cœurs) et de petits objets, avec de temps en temps le chat qui regarde par-dessus le cadre. Les objets sont dessinés à la main dans `src/ui/seasonArt.ts` (un caractère par pixel), les dépôts et le choix de ce que porte chaque cadre sont dans `src/ui/seasonDeco.ts`, qui écrit une petite feuille de style seulement pendant la saison. Deux cadres voisins ne portent jamais le même décor : il dépend du rang du cadre dans sa liste (cinq décors de cartes, sept de lignes). Quatre styles existent (tout décoré, quelques objets, les cartes seulement, un tas dans un coin), au choix par appareil dans Réglages, onglet Moi, où l'arène permet de les comparer en se promenant dans l'app.
+Pendant un thème, les cartes et les tâches portent aussi un décor à cheval sur leur bord du haut : un dépôt (neige, mer et sable, citrouilles, feuilles, herbe, cœurs) et de petits objets, avec de temps en temps le chat qui regarde par-dessus le cadre. Les objets sont dessinés à la main dans `src/ui/seasonArt.ts` (un caractère par pixel), les dépôts et le choix de ce que porte chaque cadre sont dans `src/ui/seasonDeco.ts`, qui écrit une petite feuille de style seulement pendant la saison. Deux cadres voisins ne portent jamais le même décor : il dépend du rang du cadre dans sa liste (cinq décors de cartes, sept de lignes). Chaque appareil peut garder les couleurs du thème sans ce décor (Réglages, onglet Moi).
 
 Pour revoir tous les objets agrandis après une retouche, la planche se fait avec un petit script de capture (hors dépôt) ; les tests de `src/ui/seasonDeco.test.ts` vérifient que chaque dessin est bien formé et que chaque style tient sa promesse.
 
 ## Nouveautés affichées dans l'app
 
-Quand une nouvelle version est en ligne, le bandeau « Nouvelle version prête » a un bouton « i » qui dit ce qui change avant de recharger. La liste est aussi dans Réglages, onglet Moi.
+Quand une nouvelle version est en ligne, le bandeau « Nouvelle version prête » a un bouton « Quoi de neuf ? » qui dit ce qui change avant de recharger. La liste est aussi dans Réglages, onglet Moi.
 
-Elle vient de `src/nouveautes.json`, la plus récente en premier. **À chaque mise en ligne qui change quelque chose de visible, ajouter une entrée en tête** : un `id` plus grand que le précédent (date du jour et numéro, par exemple `2026-12-16-1`), la `date`, et une à trois phrases courtes dans `items`. Sans nouvelle entrée, le « i » affiche « Des corrections et de petites améliorations ».
+Elle vient de `src/nouveautes.json`, la plus récente en premier. **À chaque mise en ligne qui change quelque chose de visible, ajouter une entrée en tête** : un `id` plus grand que le précédent (date du jour et numéro, par exemple `2026-12-16-1`), la `date`, et une à trois phrases courtes dans `items`. Sans nouvelle entrée, le bouton affiche « Des corrections et de petites améliorations ».
 
 ## Ce qui n'est pas encore fait
 

@@ -11,6 +11,7 @@ import { Today } from './ui/Today';
 import { Rooms } from './ui/Rooms';
 import { warmRooms } from './ui/Apartment';
 import { useSeason } from './ui/season';
+import { PushPresence } from './ui/Reminders';
 import { SeasonArena, SeasonSky } from './ui/SeasonUI';
 import { Week } from './ui/Week';
 import { Onboarding } from './ui/Onboarding';
@@ -296,6 +297,7 @@ export function App() {
   return (
     <div className="app">
       <SeasonSky season={season} />
+      <PushPresence />
       <main>
         {tab === 'menage' ? (
           <>

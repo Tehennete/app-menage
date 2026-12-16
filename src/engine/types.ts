@@ -24,6 +24,8 @@ export interface Person {
   sound?: SoundId;
   /** Partie du foyer : gardée pour l'historique, mais plus dans la répartition. */
   left?: boolean;
+  /** Les appareils où cette personne a activé les notifications (un nom au hasard par appareil) : le foyer voit qui en reçoit. */
+  pushDevices?: string[];
 }
 
 export type HomeKind = 'seul' | 'couple' | 'coloc' | 'famille';

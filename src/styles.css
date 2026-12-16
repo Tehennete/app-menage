@@ -618,7 +618,8 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 
 .leaveask { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(15, 13, 26, 0.7); }
 .leaveask-box { width: 100%; max-width: 360px; gap: 10px; border-color: var(--accent); }
-.settingstabs { margin-bottom: 4px; }
+.settingstabs { margin-bottom: 4px; gap: 4px; }
+.settingstabs .pill.tab.small { padding-left: 2px; padding-right: 2px; font-size: 12px; }
 
 .unitprice { font-size: 12px; }
 .unitprice.warn { color: var(--todo); }
@@ -629,8 +630,6 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .updatebar-row { display: flex; align-items: center; gap: 8px; }
 .updatenews { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow-y: auto; padding-bottom: 8px; border-bottom: 2px solid var(--line); }
 .newslist { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; line-height: 1.35; }
-.infobtn { width: 36px; height: 36px; border: 2px solid var(--line); border-radius: 50%; color: var(--accent); font-size: 18px; }
-.infobtn.on { background: var(--accent); color: var(--bg); border-color: var(--accent); }
 .newsdate { color: var(--muted); font-size: 12px; margin-top: 6px; }
 
 .undobar { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 5; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--card); border: 2px solid var(--accent); box-shadow: 3px 3px 0 var(--line); font-size: 13px; }
@@ -886,8 +885,8 @@ b, strong { font-weight: 700; }
 .chrono-banner, .weightcard, .swap-card, .leaveask-box, .incomedue, .roomcard.sel, .medalcard.sel, .aptile.sel, .btn.picked, .kindbtn.on { border-image: var(--fr3-accent) 2 stretch; }
 .done-card { border-image: var(--fr3-ok) 2 stretch; }
 .thanks-card { border-image: var(--fr3-pink) 2 stretch; }
-.sq.small, .infobtn, .card.stattile { border-image-source: none; }
-.input.locked, .infobtn.on { border-image: var(--fr4-accent) 2 stretch; }
+.sq.small, .card.stattile { border-image-source: none; }
+.input.locked { border-image: var(--fr4-accent) 2 stretch; }
 .amountinput.bad { border-image: var(--fr4-urgent) 2 stretch; }
 .box { border-image: var(--fr4-muted) 2 stretch; background-clip: padding-box; }
 .box.on { border-image: var(--fr4-ok) 2 stretch; }
@@ -1012,12 +1011,7 @@ body { background: transparent; }
 .arenabar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(72px + env(safe-area-inset-bottom)); width: calc(100% - 24px); max-width: 456px; z-index: 39; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: var(--card); border: 2px solid var(--accent); box-shadow: 3px 3px 0 var(--line); }
 .arenabar-line { display: flex; align-items: center; gap: 8px; }
 .arenabar-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; line-height: 1.25; }
-.arenabar-text.sub { align-items: flex-start; text-align: left; font-size: 12px; }
-.arenabar-text.sub b { color: var(--text); font-size: 13px; }
-.arenabar .sq { flex: none; font-size: 22px; }
-.arenabar .sq.small { font-size: 14px; }
-.arenabar-deco { flex: none; width: 40px; min-height: 40px; padding: 0; }
-:root[data-arena] .screen { padding-bottom: 220px; }
+:root[data-arena] .screen { padding-bottom: 170px; }
 
 /* ---------- Les décors de saison posés sur les cadres ----------
    Deux calques à cheval sur le bord du haut de chaque carte et de chaque tâche (16 px au-dessus, 14 px dessous) :
@@ -1034,7 +1028,7 @@ body { background: transparent; }
 }
 /* Le dépôt : il s'amincit aux deux bouts, comme un tas */
 :root[data-deco] .screen :is(.card, .row)::before {
-  background: var(--d-dep, none) var(--d-depx, 0px) 0 var(--d-depr, repeat-x);
+  background: var(--d-dep, none) var(--d-depx, 0px) 0 repeat-x;
   clip-path: polygon(0 100%, 0 14px, 2px 14px, 2px 12px, 4px 12px, 4px 8px, 8px 8px, 8px 0, calc(100% - 8px) 0, calc(100% - 8px) 8px, calc(100% - 4px) 8px, calc(100% - 4px) 12px, calc(100% - 2px) 12px, calc(100% - 2px) 14px, 100% 14px, 100% 100%);
   animation: var(--d-tide, none) 5s steps(4) infinite alternate;
 }
