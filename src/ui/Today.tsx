@@ -1,6 +1,6 @@
 import { BackupReminder } from './Backup';
 import { IncomeReminderCard } from './Share';
-import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Chrono, ISODate, LogEntry, PersonId, Task } from '../engine/types';
 import { type LogIndex, type NextStep, type PlanRow, absenceOn, dayPlan, followWhen, lastEntry, sinceLabel, taskCycleShort, taskNames, taskWeight, weight } from '../engine/engine';
 import { answerSwap, cancelSwap, checkTask, chronoOf, pullTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
@@ -125,10 +125,15 @@ export function Today({ state, today, idx, open }: Props) {
     (who === 'all' || (r.done ? r.done.by.includes(who) : r.assigned === who)) &&
     (room === 'all' || (room === 'global' ? r.task.roomId === null : r.task.roomId === room)) &&
     (group === 'all' || r.task.group === group);
-  const rows = plan.rows.filter(keep);
-
   /* Animations */
   const [recent, setRecent] = useState<Record<string, number>>({});
+  // Une tâche qu'on vient de cocher reste un instant à sa place (le tampon, le chat qui saute) avant de descendre
+  const [settling, setSettling] = useState<Record<string, true>>({});
+  // Les tâches cochées descendent en bas de la liste, dans leur ordre ; celles qui restent gardent le leur
+  const kept = plan.rows.filter(keep);
+  const rows = [...kept.filter((r) => !r.done || settling[r.task.id]), ...kept.filter((r) => r.done && !settling[r.task.id])];
+  const listRef = useRef<HTMLElement>(null);
+  useSlide(listRef, rows.map((r) => r.task.id).join(' '));
   const [rain, setRain] = useState(false);
   const allDone = plan.rows.length > 0 && plan.rows.every((r) => r.done);
   const wasDone = useRef(allDone);
@@ -159,6 +164,12 @@ export function Today({ state, today, idx, open }: Props) {
     // Avec un chrono, les points gagnés sont ceux du temps réellement passé
     const earned = minutes ? weight(minutes, row.task.hardness) : row.points;
     setRecent((r) => ({ ...r, [id]: earned }));
+    setSettling((r) => ({ ...r, [id]: true }));
+    setTimeout(() => setSettling((r) => {
+      const next = { ...r };
+      delete next[id];
+      return next;
+    }), 550);
     setTimeout(() => setRecent((r) => {
       const next = { ...r };
       delete next[id];
@@ -220,7 +231,7 @@ export function Today({ state, today, idx, open }: Props) {
   const nextRows = (parent: string | null): ReactNode =>
     (parent ? nextBy.get(parent) ?? [] : []).map((n) => (
       <Fragment key={n.task.id}>
-        <button type="button" className={'nextstep' + (n.depth > 1 ? ' deep' : '')} onClick={() => open({ kind: 'task', id: n.task.id })}>
+        <button type="button" data-slide={'suite:' + n.task.id} className={'nextstep' + (n.depth > 1 ? ' deep' : '')} onClick={() => open({ kind: 'task', id: n.task.id })}>
           <span className="nextstep-mark" aria-hidden="true"><Icon name="then" size={14} /></span>
           <span className="col tight grow">
             <span className="px nextstep-name">{n.task.name}</span>
@@ -380,7 +391,7 @@ export function Today({ state, today, idx, open }: Props) {
         );
       })}
 
-      <section className="col">
+      <section className="col" ref={listRef}>
         <div className="spread">
           <h2 className="paw-title">Tâches du jour</h2>
           {filtered ? <button type="button" className="linkbtn" onClick={() => { setWho('all'); setRoom('all'); setGroup('all'); }}>Tout afficher</button> : null}
@@ -446,7 +457,7 @@ export function Today({ state, today, idx, open }: Props) {
           const reminder = reminderOf(row);
           return (
             <Fragment key={row.task.id}>
-            <div className={'row' + (burst ? ' just-done' : '') + (row.bonus || row.pulled ? ' bonus-row' : '')}>
+            <div data-slide={row.task.id} className={'row' + (burst ? ' just-done' : '') + (row.bonus || row.pulled ? ' bonus-row' : '')}>
               <CheckButton row={row} onToggle={() => toggle(row)} onLong={() => { seenWhenHint(); setWhenHint(false); open({ kind: 'when', id: row.task.id }); }} />
               <button type="button" className="row-main" onClick={() => open({ kind: 'task', id: row.task.id })}>
                 <span className={'px row-name' + (row.done ? ' done' : '')}>
@@ -666,6 +677,47 @@ function seenWhenHint() {
   }
 }
 
+/**
+ * Fait glisser les lignes d'une liste quand leur ordre change (une tâche cochée descend, les autres remontent) :
+ * on note où chaque ligne était, et après le changement on la fait partir de là pour rejoindre sa nouvelle place.
+ */
+function useSlide(ref: RefObject<HTMLElement | null>, order: string) {
+  const where = useRef(new Map<string, number>());
+  const last = useRef(order);
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const top0 = root.getBoundingClientRect().top;
+    const now = new Map<string, number>();
+    const els = [...root.querySelectorAll<HTMLElement>('[data-slide]')];
+    for (const el of els) now.set(el.dataset.slide!, el.getBoundingClientRect().top - top0);
+    const moved = last.current !== order;
+    last.current = order;
+    const before = where.current;
+    where.current = now;
+    if (!moved || !els.length || typeof els[0].animate !== 'function') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    for (const el of els) {
+      const was = before.get(el.dataset.slide!);
+      const dy = was === undefined ? 0 : was - now.get(el.dataset.slide!)!;
+      if (Math.abs(dy) < 2) continue;
+      // Celle qui descend passe par-dessus les autres, un peu soulevée
+      const down = dy < 0;
+      if (down) el.style.zIndex = '3';
+      const a = el.animate(
+        down
+          ? [
+              { transform: `translateY(${dy}px)` },
+              { transform: `translateY(${dy * 0.55}px) scale(1.02)`, offset: 0.4 },
+              { transform: 'none' },
+            ]
+          : [{ transform: `translateY(${dy}px)` }, { transform: 'none' }],
+        { duration: down ? 460 : 380, easing: 'cubic-bezier(0.25, 0.8, 0.3, 1)' },
+      );
+      if (down) a.onfinish = a.oncancel = () => { el.style.zIndex = ''; };
+    }
+  });
+}
 function CheckButton({ row, onToggle, onLong }: { row: PlanRow; onToggle: () => void; onLong: () => void }) {
   // L'appui long ne sert qu'à une tâche pas encore cochée (pour une tâche faite, un toucher la décoche)
   const press = useLongPress(row.done ? onToggle : onLong, onToggle);

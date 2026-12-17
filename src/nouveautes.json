@@ -1,5 +1,13 @@
 [
   {
+    "id": "2026-12-17-4",
+    "date": "2026-12-17",
+    "items": [
+      "Les tâches cochées glissent en bas de la liste du jour : ce qui reste à faire est toujours en haut.",
+      "Décochée par erreur, une tâche remonte à sa place."
+    ]
+  },
+  {
     "id": "2026-12-17-3",
     "date": "2026-12-17",
     "items": [

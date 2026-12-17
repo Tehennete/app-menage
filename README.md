@@ -170,6 +170,10 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   personne à qui elle revient (si elle n'a aucun appareil abonné, à celle qui a fait la tâche d'avant), puis un
   second 30 minutes plus tard si elle n'est toujours pas cochée (`chainRecipients` et `CHAIN_NUDGE` dans
   `src/notify/plan.ts`).
+- **Tâches cochées en bas** : une tâche cochée reste un instant à sa place (le tampon, le chat qui saute) puis
+  glisse en bas de la liste du jour, et les autres remontent ; décochée, elle reprend sa place parmi celles à faire.
+  Le glissement (`useSlide` dans `src/ui/Today.tsx`) note la position de chaque ligne et la fait partir de
+  l'ancienne ; il est coupé quand l'appareil demande moins d'animations.
 - **Le temps d'une tâche** : le chronomètre au bout de chaque ligne de la liste du jour ouvre une fenêtre avec deux
   choix. Lancer un chrono (l'icône s'allume, et cocher la tâche enregistre la durée mesurée), ou entrer le temps
   passé à la main, pour les fois où on ne l'a pas chronométrée mais où elle a duré bien plus que prévu. Sur une
