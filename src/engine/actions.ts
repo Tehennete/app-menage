@@ -1,6 +1,6 @@
 import type { Chrono, Animal, Accessory, AppState, Assign, Caps, Coat, Cycle, Home, HomeKind, ISODate, LogEntry, PersonId, Room, SoundId, Species, Task } from './types';
 import { addDays, monday, toISO } from './dates';
-import { taskWeight, weight } from './engine';
+import { afterOf, taskWeight, weight } from './engine';
 
 export const uid = (): string => {
   try {
@@ -147,7 +147,8 @@ export interface TaskInput {
   covers: string[];
   startOn: ISODate;
   never?: PersonId[] | PersonId | null;
-  after?: string | null;
+  after?: string[] | string | null;
+  afterAll?: boolean | null;
   months?: number[] | null;
   animals?: string[] | null;
 }
@@ -177,7 +178,13 @@ export function deleteTask(state: AppState, id: string): AppState {
     ...state,
     tasks: state.tasks
       .filter((t) => t.id !== id)
-      .map((t) => (t.covers.includes(id) || t.after === id ? { ...t, covers: t.covers.filter((c) => c !== id), after: t.after === id ? null : t.after } : t))
+      .map((t) => {
+        // La tâche supprimée sort des tâches englobées et des conditions « Seulement après » des autres
+        const afters = afterOf(t);
+        if (!t.covers.includes(id) && !afters.includes(id)) return t;
+        const left = afters.filter((a) => a !== id);
+        return { ...t, covers: t.covers.filter((c) => c !== id), after: afters.includes(id) ? (left.length ? left : null) : t.after };
+      })
       // Une tâche qui suivait la tâche supprimée passe « à la demande »
       .map((t): Task => (t.cycle.kind === 'after' && t.cycle.task === id ? { ...t, cycle: { kind: 'ondemand' }, assign: t.assign.kind === 'same' ? { kind: 'auto' } : t.assign } : t)),
     chronos: state.chronos.filter((c) => c.taskId !== id),

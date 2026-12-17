@@ -2,7 +2,7 @@ import { BackupReminder } from './Backup';
 import { IncomeReminderCard } from './Share';
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Chrono, ISODate, LogEntry, PersonId, Task } from '../engine/types';
-import { type LogIndex, type NextStep, type PlanRow, absenceOn, dayPlan, followWhen, lastEntry, sinceLabel, taskCycleShort, taskWeight, weight } from '../engine/engine';
+import { type LogIndex, type NextStep, type PlanRow, absenceOn, dayPlan, followWhen, lastEntry, sinceLabel, taskCycleShort, taskNames, taskWeight, weight } from '../engine/engine';
 import { answerSwap, cancelSwap, checkTask, chronoOf, pullTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
@@ -500,7 +500,7 @@ export function Today({ state, today, idx, open }: Props) {
 
       {plan.waiting.length ? (
         <p className="note">
-          En attente : {plan.waiting.map((w) => `${w.task.name} (après « ${w.after.name} »)`).join(', ')}.
+          En attente : {plan.waiting.map((w) => `${w.task.name} (après ${taskNames(w.after, w.all)})`).join(', ')}.
         </p>
       ) : null}
       {plan.postponed.length ? (

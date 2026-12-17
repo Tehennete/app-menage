@@ -409,8 +409,14 @@ export interface Task {
   never?: PersonId[] | PersonId | null;
   /** Ajoutée à la main à la journée de ce jour-là (elle attendait un jour moins chargé), et par qui. */
   pulled?: { date: ISODate; by: PersonId | null } | null;
-  /** Condition : seulement une fois cette autre tâche faite (depuis la dernière fois). */
-  after?: string | null;
+  /**
+   * Condition : seulement une fois une autre tâche faite (depuis la dernière fois). Avec plusieurs tâches,
+   * l'une d'elles suffit (le sol après le balai OU l'aspirateur), sauf si `afterAll`.
+   * Une seule tâche, sans liste, dans les anciennes données.
+   */
+  after?: string[] | string | null;
+  /** Avec plusieurs tâches dans `after` : il les faut toutes. */
+  afterAll?: boolean | null;
   /** Saison : mois où la tâche est active (0 = janvier). Hors saison, elle est en pause. */
   months?: number[] | null;
   /** Animaux concernés par la tâche (repas, litière...). */

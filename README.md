@@ -159,7 +159,10 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   Le volume et la coupure se règlent par appareil.
 - **Avatar** : un chat (pelage et accessoire) ou une photo, réduite en 32 x 32 pixels.
 - **Conditions** (fiche d'une tâche) : « Jamais pour » une personne, et « Seulement après »
-  une autre tâche (le sol après l'aspirateur).
+  une ou plusieurs autres tâches. Avec plusieurs, l'une d'elles suffit (la serpillière après le balai OU
+  l'aspirateur) ou il les faut toutes, au choix. La tâche attend, hors de la liste du jour, tant que la
+  condition n'est pas remplie depuis sa dernière fois. Dans les données : `after` (un identifiant, ou une
+  liste à partir de deux) et `afterAll` ; `afterOf` dans `src/engine/engine.ts` les lit tous.
 - **À la suite** (fiche d'une tâche > Cycle) : une tâche peut en suivre une autre, juste après, quelques heures
   après ou le lendemain (étendre le linge 1 h 30 après la machine, puis le ranger le lendemain). Dans la liste du
   jour, toute la chaîne est annoncée sous la tâche qui la déclenche, en retrait et sans case à cocher ; une fois

@@ -10,7 +10,7 @@ import { itemSortOf, setFavCount, setItemSort } from '../engine/catalog';
 import { pricesOn, setPricesOn } from '../engine/prices';
 import { CURRENCIES, setHomeCurrency } from '../engine/finance';
 import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task } from '../engine/types';
-import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, neverOf, swapFor, taskWeight, weight } from '../engine/engine';
+import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, afterOf, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, needsAllBefore, neverOf, swapFor, taskNames, taskWeight, weight } from '../engine/engine';
 import {
   HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
   addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, setSpread, uid, setPerson, startChrono, stopChrono, updateTask, pullTask, unpullTask,
@@ -108,6 +108,8 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
   // À la suite d'une autre tâche : quand elle est (ou sera) à faire ; et les tâches qui suivent celle-ci
   const chain = chainDue(task, idx, today);
   const followers = state.tasks.filter((t) => t.cycle.kind === 'after' && t.cycle.task === id);
+  // Condition « Seulement après » : les tâches à faire d'abord
+  const befores = afterOf(task, state.tasks).map((b) => state.tasks.find((t) => t.id === b)!);
   let dueText = 'Non planifiée';
   if (task.cycle.kind === 'after') {
     const beforeId = task.cycle.task;
@@ -164,7 +166,7 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
         <div><span className="muted">Attribution : </span>{assignLabel(state, task.assign)}</div>
         {covered.length ? <div><span className="muted">Englobe : </span>{covered.join(', ')} (sautées le même jour)</div> : null}
         {neverOf(task).length ? <div><span className="muted">Jamais pour : </span>{namesOf(state, neverOf(task))}</div> : null}
-        {task.after ? <div><span className="muted">Seulement après : </span>{state.tasks.find((t) => t.id === task.after)?.name ?? 'tâche supprimée'}</div> : null}
+        {befores.length ? <div><span className="muted">Seulement après : </span>{taskNames(befores, needsAllBefore(task, state.tasks))}{befores.length > 1 ? (needsAllBefore(task, state.tasks) ? ' (toutes)' : " (l'une suffit)") : ''}</div> : null}
         {task.measures.length ? <div><span className="muted">Dernières mesures : </span>{task.measures.join(', ')} min</div> : null}
       </div>
 
@@ -347,7 +349,8 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [never, setNever] = useState<PersonId[]>(existing ? neverOf(existing) : []);
   const people = peopleOf(state);
-  const [after, setAfter] = useState<string | null>(existing?.after ?? null);
+  const [after, setAfter] = useState<string[]>(existing ? afterOf(existing, state.tasks) : []);
+  const [afterAll, setAfterAll] = useState<boolean>(!!existing?.afterAll);
   const [animals, setAnimals] = useState<string[]>(existing?.animals ?? []);
 
   const groups = allGroups(state);
@@ -363,16 +366,24 @@ export function TaskEditor({ state, today, id, roomId, close }: {
     kind !== 'once' && kind !== 'ondemand' && months.length && months.length < 12 ? 'saison' : '',
     animals.length ? 'animaux' : '',
     never.length ? 'jamais pour' : '',
-    kind !== 'after' && after ? 'condition' : '',
+    kind !== 'after' && after.length ? (after.length > 1 ? 'conditions' : 'condition') : '',
     room === null && covers.length ? 'tâches englobées' : '',
   ].filter(Boolean);
   const advCount = advSet.length;
   const [advOpen, setAdvOpen] = useState(false);
 
   // Modifications non enregistrées : on propose d'enregistrer avant de quitter (retour, croix, fond)
-  const snapshot = JSON.stringify({ name, room, group, minutes, hardness, kind, days, everyN, everyUnit, months, date, startOn, time, assign, covers, never, after, animals, chainTask, delay });
+  const snapshot = JSON.stringify({ name, room, group, minutes, hardness, kind, days, everyN, everyUnit, months, date, startOn, time, assign, covers, never, after, afterAll, animals, chainTask, delay });
   const initial = useRef(snapshot);
   const leave = useLeave(snapshot !== initial.current, () => persist(), { what: 'Vous avez modifié la tâche sans l’enregistrer.' });
+
+  /** Le nom d'une tâche à faire d'abord, avec sa pièce quand plusieurs tâches portent ce nom. */
+  const beforeLabel = (tid: string): string => {
+    const t = state.tasks.find((x) => x.id === tid);
+    if (!t) return 'Tâche supprimée';
+    const twins = state.tasks.filter((x) => x.name === t.name).length > 1;
+    return twins ? `${t.name} (${t.roomId ? state.rooms.find((r) => r.id === t.roomId)?.name ?? 'pièce supprimée' : GLOBAL_NAME})` : t.name;
+  };
 
   const persist = () => {
     const chained = kind === 'after' && chainable.some((t) => t.id === chainTask);
@@ -387,7 +398,11 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       assign: !chained && assign.kind === 'same' ? { kind: 'auto' } : assign,
       covers: room === null ? covers : [],
       startOn: chained ? (existing?.cycle.kind === 'after' ? existing.startOn : today) : startOn,
-      never: never.length ? never : null, after: chained ? null : after, months: months.length && months.length < 12 ? months : null,
+      never: never.length ? never : null,
+      // Une seule condition s'écrit comme avant (les appareils pas encore à jour la comprennent), plusieurs en liste
+      after: chained || !after.length ? null : after.length === 1 ? after[0] : after,
+      afterAll: !chained && after.length > 1 && afterAll ? true : null,
+      months: months.length && months.length < 12 ? months : null,
       animals: animals.filter((a) => state.animals.some((x) => x.id === a)).length ? animals.filter((a) => state.animals.some((x) => x.id === a)) : null,
     };
     const now = Date.now();
@@ -624,11 +639,33 @@ export function TaskEditor({ state, today, id, roomId, close }: {
         </Field>
       ) : null}
       {kind === 'after' ? null : (
-      <Field label="Seulement après" hint="Elle n'apparaît qu'une fois cette autre tâche faite, par exemple le sol après l'aspirateur.">
-        <select className="input" aria-label="Seulement après" value={after ?? ''} onChange={(e) => setAfter(e.target.value || null)}>
-          <option value="">Aucune condition</option>
-          {state.tasks.filter((t) => t.id !== id && t.after !== id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+      <Field label="Seulement après" hint="Elle n'apparaît qu'une fois une autre tâche faite, par exemple le sol après le balai ou l'aspirateur. Vous pouvez en choisir plusieurs.">
+        {after.length ? (
+          <div className="choice" role="group" aria-label="Tâches à faire d'abord">
+            {after.map((a) => (
+              <button key={a} type="button" className="pill on" aria-label={`Retirer ${beforeLabel(a)}`} onClick={() => setAfter(after.filter((x) => x !== a))}>
+                {beforeLabel(a)} ✕
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <select className="input" aria-label="Seulement après" value="" onChange={(e) => e.target.value && setAfter([...after, e.target.value])}>
+          <option value="">{after.length ? '+ Ajouter une autre tâche' : 'Aucune condition'}</option>
+          {state.tasks.filter((t) => t.id !== id && !after.includes(t.id) && !afterOf(t).includes(id ?? '')).map((t) => <option key={t.id} value={t.id}>{beforeLabel(t.id)}</option>)}
         </select>
+        {after.length > 1 ? (
+          <Choice
+            label="Combien faut-il en avoir fait"
+            value={afterAll ? 'all' : 'any'}
+            options={[{ value: 'any', label: "L'une d'elles suffit" }, { value: 'all', label: 'Toutes' }]}
+            onChange={(v) => setAfterAll(v === 'all')}
+          />
+        ) : null}
+        {after.length > 1 ? (
+          <span className="hint" role="status">
+            {`Après ${taskNames(after.map((a) => state.tasks.find((t) => t.id === a)!), afterAll)}.`}
+          </span>
+        ) : null}
       </Field>
       )}
 

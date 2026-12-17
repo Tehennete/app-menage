@@ -40,6 +40,14 @@ const activePeople = (state) => state.people.filter((p) => !p.left);
 const activeIds = (state) => activePeople(state).map((p) => p.id);
 /** Personnes exclues d'une tâche (condition « jamais pour »). */
 const neverOf = (t) => Array.isArray(t.never) ? t.never : t.never ? [t.never] : [];
+/**
+* Les tâches à faire d'abord (condition « Seulement après ») : une liste, même pour une seule tâche ou des
+* données anciennes. Jamais la tâche elle-même ; avec `tasks`, seulement celles qui existent encore.
+*/
+const afterOf = (t, tasks) => {
+	const ids = Array.isArray(t.after) ? t.after : t.after ? [t.after] : [];
+	return [...new Set(ids)].filter((id) => id !== t.id && (!tasks || tasks.some((x) => x.id === id)));
+};
 /** Capacité d'une personne un jour de la semaine (0 si non renseignée). */
 const capOf = (caps, p, wd) => caps[p]?.[wd] ?? 0;
 const zeros = (ids) => Object.fromEntries(ids.map((id) => [id, 0]));
@@ -286,15 +294,19 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 	}
 	const waiting = [];
 	for (const { task } of [...due.values()]) {
-		const before = task.after ? state.tasks.find((t) => t.id === task.after) : null;
-		if (!before || before.id === task.id) continue;
+		const befores = afterOf(task).map((id) => state.tasks.find((t) => t.id === id)).filter((t) => !!t);
+		if (!befores.length) continue;
 		if (entriesOn(idx, task.id, today).length) continue;
 		const lastT = lastEntry(idx, task.id, today, true);
-		if (!(idx.get(before.id) ?? []).some((e) => e.date <= today && (!lastT || e.date > lastT.date))) {
+		const doneSince = (b) => (idx.get(b.id) ?? []).some((e) => e.date <= today && (!lastT || e.date > lastT.date));
+		const all = !!task.afterAll && befores.length > 1;
+		const missing = befores.filter((b) => !doneSince(b));
+		if (!(all ? missing.length === 0 : missing.length < befores.length)) {
 			due.delete(task.id);
 			waiting.push({
 				task,
-				after: before
+				after: missing,
+				all
 			});
 		}
 	}
@@ -442,7 +454,7 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 	const roomOf = (p) => capToday(p) - (used[p] ?? 0);
 	const upcoming = [];
 	for (const task of state.tasks) {
-		if (task.cycle.kind !== "interval" || task.cycle.every < 2 || task.time || task.after || due.has(task.id) || isPaused(task, today)) continue;
+		if (task.cycle.kind !== "interval" || task.cycle.every < 2 || task.time || afterOf(task).length || due.has(task.id) || isPaused(task, today)) continue;
 		const last = lastEntry(idx, task.id, today, true);
 		const d = nextDue(task, last ? last.date : null);
 		if (!d || d <= today) continue;

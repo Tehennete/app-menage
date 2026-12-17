@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
-import { type PlanRow, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, nextDue, roomsState, stats, taskCycleShort, typicalWeekNeed, weekNeed, weight } from './engine';
+import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight } from './engine';
 import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, pullTask, unpullTask, checkTask, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPerson, setupState, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
@@ -349,7 +349,7 @@ describe('conditions avancées', () => {
     let s = stateWith([asp, sol]);
     let plan = dayPlan(s, MON);
     expect(plan.rows.map((r) => r.task.id)).toEqual(['aspi']);
-    expect(plan.waiting.map((w) => [w.task.id, w.after.id])).toEqual([['sol', 'aspi']]);
+    expect(plan.waiting.map((w) => [w.task.id, w.after.map((t) => t.id), w.all])).toEqual([['sol', ['aspi'], false]]);
     s = checkTask(s, 'aspi', ['p1'], MON, 1);
     plan = dayPlan(s, MON);
     expect(plan.rows.map((r) => r.task.id).sort()).toEqual(['aspi', 'sol']);
@@ -358,6 +358,55 @@ describe('conditions avancées', () => {
     expect(dayPlan(s, addDays(MON, 7)).waiting.map((w) => w.task.id)).toEqual(['sol']);
     // Supprimer l'aspirateur libère le sol
     expect(deleteTask(s, 'aspi').tasks[0].after).toBeNull();
+  });
+
+  it('plusieurs conditions : l’une suffit (le sol après le balai OU l’aspirateur), ou il les faut toutes', () => {
+    const week = { kind: 'interval', every: 7 } as Cycle;
+    const s = stateWith([task('balai', { name: 'Balai', cycle: week }), task('aspi', { name: 'Aspirateur', cycle: week }), task('sol', { name: 'Serpillière', cycle: week, after: ['balai', 'aspi'] })]);
+    const rowsOf = (st: AppState, day = MON) => dayPlan(st, day).rows.map((r) => r.task.id).sort();
+    const waits = (st: AppState, day = MON) => dayPlan(st, day).waiting.map((w) => [w.task.id, w.after.map((t) => t.id), w.all]);
+    // Rien de fait : la serpillière attend le balai ou l'aspirateur
+    expect(rowsOf(s)).toEqual(['aspi', 'balai']);
+    expect(waits(s)).toEqual([['sol', ['balai', 'aspi'], false]]);
+    expect(taskNames(dayPlan(s, MON).waiting[0].after, false)).toBe('« Balai » ou « Aspirateur »');
+    // L'aspirateur seul suffit ; le balai seul aussi
+    const viaAspi = checkTask(s, 'aspi', ['p1'], MON, 1);
+    expect(rowsOf(viaAspi)).toEqual(['aspi', 'balai', 'sol']);
+    expect(waits(viaAspi)).toEqual([]);
+    expect(rowsOf(checkTask(s, 'balai', ['p2'], MON, 1))).toContain('sol');
+    // Faite : la semaine suivante elle attend de nouveau l'un des deux, puis revient dès que l'un est passé
+    const done = checkTask(viaAspi, 'sol', ['p1'], MON, 2);
+    const nextWeek = addDays(MON, 7);
+    expect(waits(done, nextWeek)).toEqual([['sol', ['balai', 'aspi'], false]]);
+    expect(rowsOf(checkTask(done, 'balai', ['p2'], nextWeek, 3), nextWeek)).toContain('sol');
+
+    // « Toutes » : il faut le balai ET l'aspirateur ; ce qui manque encore est dit
+    const both = { ...s, tasks: s.tasks.map((t) => (t.id === 'sol' ? { ...t, afterAll: true } : t)) };
+    expect(waits(both)).toEqual([['sol', ['balai', 'aspi'], true]]);
+    const half = checkTask(both, 'aspi', ['p1'], MON, 1);
+    expect(waits(half)).toEqual([['sol', ['balai'], true]]);
+    expect(taskNames(dayPlan(both, MON).waiting[0].after, true)).toBe('« Balai » et « Aspirateur »');
+    expect(rowsOf(checkTask(half, 'balai', ['p2'], MON, 2))).toContain('sol');
+
+    // Un aspirateur de pièce fait avec la tâche globale compte aussi
+    const withGlobal = { ...s, tasks: [...s.tasks, task('partout', { name: 'Aspirateur partout', roomId: null, cycle: week, covers: ['aspi'] })] };
+    expect(rowsOf(checkTask(withGlobal, 'partout', ['p1'], MON, 1))).toContain('sol');
+
+    // Supprimer le balai : il reste l'aspirateur ; supprimer les deux : plus de condition
+    const noBroom = deleteTask(s, 'balai');
+    expect(noBroom.tasks.find((t) => t.id === 'sol')!.after).toEqual(['aspi']);
+    expect(waits(noBroom)).toEqual([['sol', ['aspi'], false]]);
+    expect(deleteTask(noBroom, 'aspi').tasks.find((t) => t.id === 'sol')!.after).toBeNull();
+
+    // La liste des tâches d'avant : ancienne donnée, doublons, soi-même, tâche disparue
+    expect(afterOf(task('x', { after: 'a' }))).toEqual(['a']);
+    expect(afterOf(task('x', { after: ['a', 'a', 'x', 'b'] }))).toEqual(['a', 'b']);
+    expect(afterOf(task('x', { after: ['a', 'zz'] }), [task('a')])).toEqual(['a']);
+    expect(afterOf(task('x'))).toEqual([]);
+    // « Toutes » n'a de sens qu'à partir de deux tâches
+    expect(needsAllBefore(task('x', { after: ['a'], afterAll: true }))).toBe(false);
+    expect(needsAllBefore(task('x', { after: ['a', 'b'], afterAll: true }))).toBe(true);
+    expect(taskNames([task('a'), task('b'), task('c')], false)).toBe('« a », « b » ou « c »');
   });
 
   it('maximum de tâches par jour : on passe à l\'autre, puis on reporte', () => {

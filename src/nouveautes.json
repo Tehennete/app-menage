@@ -1,5 +1,13 @@
 [
   {
+    "id": "2026-12-17-2",
+    "date": "2026-12-17",
+    "items": [
+      "Conditions multiples : une tâche peut attendre plusieurs autres tâches. L'une d'elles suffit (la serpillière après le balai OU l'aspirateur), ou il les faut toutes.",
+      "Fiche d'une tâche, Modifier, Avancé, « Seulement après » : ajoutez les tâches une à une, puis choisissez « L'une d'elles suffit » ou « Toutes »."
+    ]
+  },
+  {
     "id": "2026-12-17-1",
     "date": "2026-12-17",
     "items": [

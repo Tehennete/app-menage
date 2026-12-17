@@ -24,6 +24,23 @@ export const activeIds = (state: AppState): PersonId[] => activePeople(state).ma
 /** Personnes exclues d'une tâche (condition « jamais pour »). */
 export const neverOf = (t: Task): PersonId[] => (Array.isArray(t.never) ? t.never : t.never ? [t.never] : []);
 
+/**
+ * Les tâches à faire d'abord (condition « Seulement après ») : une liste, même pour une seule tâche ou des
+ * données anciennes. Jamais la tâche elle-même ; avec `tasks`, seulement celles qui existent encore.
+ */
+export const afterOf = (t: Task, tasks?: Task[]): string[] => {
+  const ids = Array.isArray(t.after) ? t.after : t.after ? [t.after] : [];
+  return [...new Set(ids)].filter((id) => id !== t.id && (!tasks || tasks.some((x) => x.id === id)));
+};
+/** Faut-il toutes les tâches d'avant (et pas seulement l'une d'elles) ? N'a de sens qu'à partir de deux. */
+export const needsAllBefore = (t: Task, tasks?: Task[]): boolean => !!t.afterAll && afterOf(t, tasks).length > 1;
+
+/** « Balai » ou « Aspirateur » ; « Balai » et « Aspirateur » : des noms de tâches reliés par ou, ou par et. */
+export const taskNames = (tasks: Task[], all: boolean): string => {
+  const q = tasks.map((t) => `« ${t.name} »`);
+  return q.length <= 1 ? q.join('') : `${q.slice(0, -1).join(', ')} ${all ? 'et' : 'ou'} ${q[q.length - 1]}`;
+};
+
 /** Capacité d'une personne un jour de la semaine (0 si non renseignée). */
 export const capOf = (caps: Caps, p: PersonId, wd: number): number => caps[p]?.[wd] ?? 0;
 
@@ -425,8 +442,11 @@ export interface DayPlan {
    * (étendre le linge, puis le ranger). Elles se voient dans la liste sans compter dans la journée.
    */
   next: NextStep[];
-  /** Tâches qui attendent qu'une autre soit faite d'abord. */
-  waiting: { task: Task; after: Task }[];
+  /**
+   * Tâches qui attendent qu'une autre soit faite d'abord. `after` : ce qui manque encore (l'une de ces tâches
+   * suffit, ou il les faut toutes si `all`).
+   */
+  waiting: { task: Task; after: Task[]; all: boolean }[];
   /** Tâches reportées : le maximum du jour est atteint pour les deux. */
   postponed: Task[];
   /** Tâches en retard qui attendent un jour moins chargé. */
@@ -483,17 +503,21 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     }
   }
 
-  // 3. Une tâche qui doit attendre une autre n'apparaît qu'une fois celle-ci faite
+  // 3. Une tâche qui doit en attendre d'autres n'apparaît qu'une fois celles-ci faites depuis sa dernière fois :
+  // l'une d'elles suffit (le sol après le balai OU l'aspirateur), ou il les faut toutes
   const waiting: DayPlan['waiting'] = [];
   for (const { task } of [...due.values()]) {
-    const before = task.after ? state.tasks.find((t) => t.id === task.after) : null;
-    if (!before || before.id === task.id) continue;
+    const befores = afterOf(task).map((id) => state.tasks.find((t) => t.id === id)).filter((t): t is Task => !!t);
+    if (!befores.length) continue;
     if (entriesOn(idx, task.id, today).length) continue; // déjà faite aujourd'hui
     const lastT = lastEntry(idx, task.id, today, true);
-    const ready = (idx.get(before.id) ?? []).some((e) => e.date <= today && (!lastT || e.date > lastT.date));
+    const doneSince = (b: Task) => (idx.get(b.id) ?? []).some((e) => e.date <= today && (!lastT || e.date > lastT.date));
+    const all = !!task.afterAll && befores.length > 1;
+    const missing = befores.filter((b) => !doneSince(b));
+    const ready = all ? missing.length === 0 : missing.length < befores.length;
     if (!ready) {
       due.delete(task.id);
-      waiting.push({ task, after: before });
+      waiting.push({ task, after: missing, all });
     }
   }
 
@@ -651,7 +675,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
   // prévues dans la semaine et déjà à plus de la moitié de leur cycle (on ne refait pas ce qui vient d'être fait)
   const upcoming: { task: Task; due: ISODate }[] = [];
   for (const task of state.tasks) {
-    if (task.cycle.kind !== 'interval' || task.cycle.every < 2 || task.time || task.after || due.has(task.id) || isPaused(task, today)) continue;
+    if (task.cycle.kind !== 'interval' || task.cycle.every < 2 || task.time || afterOf(task).length || due.has(task.id) || isPaused(task, today)) continue;
     const last = lastEntry(idx, task.id, today, true);
     const d = nextDue(task, last ? last.date : null);
     if (!d || d <= today) continue;
