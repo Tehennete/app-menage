@@ -52,7 +52,8 @@ describe('thèmes de saison', () => {
         expect(perRow.every((w) => w === themed.w)).toBe(true);
       }
     }
-  });
+    // Toutes les pièces dans toutes les saisons : quelques secondes sur une machine lente (la publication)
+  }, 30000);
 
   it('le décor des cadres change d’une page à l’autre, et reste le même à chaque visite', () => {
     const pages = ['menage:today', 'menage:rooms', 'menage:week', 'courses', 'finances', 'nous', 'bilan'];
