@@ -12,7 +12,7 @@ import { CURRENCIES, setHomeCurrency } from '../engine/finance';
 import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task } from '../engine/types';
 import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, afterOf, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, needsAllBefore, neverOf, swapFor, taskNames, taskWeight, weight } from '../engine/engine';
 import {
-  HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
+  HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, setEntryMinutes, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
   addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, setSpread, uid, setPerson, startChrono, stopChrono, updateTask, pullTask, unpullTask,
 } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
@@ -47,6 +47,32 @@ function Minutes({ value, onChange }: { value: number; onChange: (v: number) => 
       <button type="button" className="sq" aria-label="Réduire la durée" onClick={() => onChange(Math.max(1, value > 5 ? value - 5 : value - 1))}>-</button>
       <span className="px stepper-value">{value} min</span>
       <button type="button" className="sq" aria-label="Augmenter la durée" onClick={() => onChange(Math.min(480, value >= 5 ? value + 5 : value + 1))}>+</button>
+    </div>
+  );
+}
+
+/** Une durée qu'on peut aussi taper : les boutons vont de 5 en 5, le champ prend la valeur exacte. */
+function MinutesField({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const [text, setText] = useState(String(value));
+  const set = (v: number) => { const m = Math.min(480, Math.max(1, v)); setText(String(m)); onChange(m); };
+  return (
+    <div className="stepper">
+      <button type="button" className="sq" aria-label="Réduire la durée" onClick={() => set(value > 5 ? Math.ceil(value / 5) * 5 - 5 : value - 1)}>-</button>
+      <input
+        className="input stepper-input px"
+        inputMode="numeric"
+        aria-label="Temps passé, en minutes"
+        value={text}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => {
+          const t = e.target.value.replace(/\D/g, '').slice(0, 3);
+          setText(t);
+          if (Number(t) > 0) onChange(Math.min(480, Number(t)));
+        }}
+        onBlur={() => setText(String(value))}
+      />
+      <span className="px">min</span>
+      <button type="button" className="sq" aria-label="Augmenter la durée" onClick={() => set(value >= 5 ? Math.floor(value / 5) * 5 + 5 : value + 1)}>+</button>
     </div>
   );
 }
@@ -192,7 +218,7 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
         <div className="col">
           <span className="sub">
             Faite aujourd'hui par {entry.by.map((p) => personOf(state, p).name).join(' et ')}.
-            {entry.minutes && entry.est !== undefined ? ` ${entry.minutes} min au chrono : ${pts(entry.points)} pts${entry.est !== entry.points ? ` au lieu de ${pts(entry.est)}` : ''}.` : ''}
+            {entry.minutes && entry.est !== undefined ? ` ${entry.typed ? `En ${entry.minutes} min` : `${entry.minutes} min au chrono`} : ${pts(entry.points)} pts${entry.est !== entry.points ? ` au lieu de ${pts(entry.est)}` : ''}.` : ''}
           </span>
           <button type="button" className="btn" onClick={() => { update((s) => removeEntry(s, entry.id)); close(); }}>Décocher</button>
         </div>
@@ -279,6 +305,80 @@ export function WhenSheet({ state, today, id, close }: { state: AppState; today:
       <Field label="Faite par">
         <WhoButtons state={state} onPick={check} />
       </Field>
+    </Sheet>
+  );
+}
+
+/**
+ * Le temps d'une tâche, ouvert par le chronomètre de sa ligne : lancer un chrono, ou dire combien de temps elle a
+ * pris (on ne l'a pas chronométrée, mais elle a duré bien plus que prévu). Les points suivent la durée.
+ */
+export function TimeSheet({ state, today, idx, id, close }: { state: AppState; today: ISODate; idx: LogIndex; id: string; close: () => void }) {
+  const task = state.tasks.find((t) => t.id === id);
+  const me = useMe();
+  const chrono = chronoOf(state, id);
+  const now = useNow(!!chrono);
+  // Déjà cochée aujourd'hui : on corrige le temps de cette fois-là
+  const entry = [...state.log].reverse().find((e) => e.taskId === id && e.date === today && !e.coveredBy) ?? null;
+  const [minutes, setMinutes] = useState<number>(entry?.minutes ?? task?.minutes ?? 10);
+  if (!task) return null;
+  // Comme en cochant : avec un compte c'est moi, sinon la personne prévue
+  const doer = me ?? dayPlan(state, today, idx).rows.find((r) => r.task.id === id)?.assigned ?? peopleOf(state)[0]?.id;
+  const planned = entry?.est ?? (entry && !entry.minutes ? entry.points : taskWeight(task));
+  const after = weight(minutes, task.hardness);
+  const finish = (m: number, typed = false) => {
+    if (!doer) return;
+    update((s) => checkTask(s, id, [doer], today, Date.now(), m, typed));
+    playSound(personOf(state, doer).sound ?? 'grelot');
+    close();
+  };
+  const running = chrono ? chronoMinutes(chrono.startedAt, now) : 0;
+  return (
+    <Sheet title={`Le temps de « ${task.name} »`} onClose={close}>
+      <span className="sub">
+        Prévu : {task.minutes} min, soit {taskWeight(task)} pts. Les points suivent le temps réellement passé, et l'estimation s'ajuste pour la prochaine fois.
+      </span>
+      {entry ? (
+        <span className="sub" role="status">
+          Cochée aujourd'hui{entry.minutes ? (entry.typed ? `, en ${entry.minutes} min` : `, ${entry.minutes} min au chrono`) : ', sans temps noté'} : {pts(entry.points)} pts.
+        </span>
+      ) : (
+        <div className="card col">
+          <div className="spread">
+            <span className="with-icon"><Icon name="chrono" size={16} /> Chrono</span>
+            <span className="px mid accent">{chrono ? formatClock(now - chrono.startedAt) : '00:00'}</span>
+          </div>
+          {chrono ? (
+            <>
+              <span className="sub" role="status">
+                Pour l'instant : <b>{weight(running, task.hardness)} pts</b> (prévu {taskWeight(task)}).
+              </span>
+              <button type="button" className="btn ok" onClick={() => finish(running)}>Terminé : {running} min</button>
+              <button type="button" className="btn" onClick={() => update((s) => stopChrono(s, chrono.id))}>Annuler le chrono</button>
+            </>
+          ) : (
+            <>
+              <span className="sub">Lancez-le en commençant, puis cochez la tâche : la durée mesurée est enregistrée.</span>
+              <button type="button" className="btn ok" onClick={() => { update((s) => startChrono(s, id, Date.now())); close(); }}>Lancer le chrono</button>
+            </>
+          )}
+        </div>
+      )}
+      <div className="card col">
+        <span className="with-icon"><Icon name="today" size={16} /> {entry ? 'Le temps réellement passé' : 'Ou entrer le temps passé'}</span>
+        {entry ? null : <span className="sub">Elle est déjà faite, sans chrono ? Dites combien de temps elle a pris.</span>}
+        <MinutesField value={minutes} onChange={setMinutes} />
+        <span className="sub" role="status">
+          {minutes} min : <b>{after} pts</b>{after !== planned ? ` au lieu de ${pts(planned)}` : ', comme prévu'}.
+        </span>
+        {entry ? (
+          <button type="button" className="btn ok" disabled={entry.minutes === minutes} onClick={() => { update((s) => setEntryMinutes(s, entry.id, minutes, Date.now())); close(); }}>
+            Enregistrer {minutes} min
+          </button>
+        ) : (
+          <button type="button" className="btn ok" onClick={() => finish(minutes, true)}>Faite en {minutes} min</button>
+        )}
+      </div>
     </Sheet>
   );
 }

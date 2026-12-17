@@ -27,7 +27,10 @@ export function setCap(state: AppState, person: PersonId, day: number, value: nu
   return { ...state, caps, weekCaps: { ...state.weekCaps, [monday(today)]: copyCaps(caps) } };
 }
 
-/** Coche une tâche. Si elle est globale, les tâches qu'elle englobe sont marquées faites aussi. */
+/**
+ * Coche une tâche. Si elle est globale, les tâches qu'elle englobe sont marquées faites aussi.
+ * `minutes` : le temps passé, mesuré au chrono, ou saisi à la main (`typed`).
+ */
 export function checkTask(
   state: AppState,
   taskId: string,
@@ -35,6 +38,7 @@ export function checkTask(
   today: ISODate,
   now: number,
   minutes: number | null = null,
+  typed = false,
 ): AppState {
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task || by.length === 0) return state;
@@ -61,6 +65,7 @@ export function checkTask(
     oneOff: false,
     coveredBy: null,
     ...(timed ? { est } : {}),
+    ...(timed && typed ? { typed: true } : {}),
     ...(triggers(taskId) ? { clock } : {}),
   };
   const added: LogEntry[] = [entry];
@@ -68,7 +73,7 @@ export function checkTask(
     const s = state.tasks.find((t) => t.id === sid);
     if (!s || sid === taskId) continue;
     if (state.log.some((e) => e.taskId === sid && e.date === today)) continue;
-    const { est: _est, clock: _clock, ...rest } = entry;
+    const { est: _est, clock: _clock, typed: _typed, ...rest } = entry;
     added.push({ ...rest, id: uid(), taskId: sid, name: s.name, roomId: s.roomId, points: 0, minutes: null, coveredBy: entry.id, ...(triggers(sid) ? { clock } : {}) });
   }
   let tasks = state.tasks;
@@ -92,6 +97,35 @@ export function pullTask(state: AppState, taskId: string, date: ISODate, by: Per
 
 export function unpullTask(state: AppState, taskId: string, now: number): AppState {
   return { ...state, tasks: state.tasks.map((t) => (t.id === taskId && t.pulled ? { ...t, pulled: null, updatedAt: now } : t)) };
+}
+
+/**
+ * Corrige le temps passé sur une tâche déjà cochée (on s'est rendu compte après coup qu'elle avait pris bien
+ * plus longtemps que prévu) : ses points suivent la durée, comme avec un chrono, et l'estimation de la tâche
+ * en tient compte la prochaine fois.
+ */
+export function setEntryMinutes(state: AppState, entryId: string, minutes: number, now: number): AppState {
+  const entry = state.log.find((e) => e.id === entryId);
+  const task = entry?.taskId ? state.tasks.find((t) => t.id === entry.taskId) : null;
+  const m = Math.round(minutes);
+  if (!entry || !task || entry.coveredBy || !(m > 0) || entry.minutes === m) return state;
+  // Ce que la tâche valait avant toute mesure reste noté, pour dire « au lieu de »
+  const est = entry.est ?? entry.points;
+  const log = state.log.map((e) => (e.id === entryId ? { ...e, minutes: m, points: weight(m, task.hardness), est, typed: true } : e));
+  // La mesure remplace celle que cette même entrée avait déjà donnée (un chrono, une première saisie)
+  const rest = [...task.measures];
+  if (entry.minutes) {
+    const i = rest.lastIndexOf(entry.minutes);
+    if (i >= 0) rest.splice(i, 1);
+  }
+  // Si c'était la seule mesure, on retrouve l'estimation de départ (la moyenne en avait fait la moitié du chemin) ;
+  // l'arrondi laisse deux candidates à une minute près, celle qui donne les points notés alors est la bonne
+  const back = entry.minutes ? 2 * task.minutes - entry.minutes : task.minutes;
+  const start = rest.length === 0 && entry.minutes ? Math.max(1, [back, back - 1].find((c) => weight(c, task.hardness) === est) ?? back) : task.minutes;
+  const measures = [...rest, m].slice(-5);
+  const pool = rest.length === 0 ? [start, m] : measures.slice(-3);
+  const avg = Math.max(1, Math.round(pool.reduce((a, b) => a + b, 0) / pool.length));
+  return { ...state, log, tasks: state.tasks.map((t) => (t.id === task.id ? { ...t, measures, minutes: avg, updatedAt: now } : t)) };
 }
 
 /** Retire une entrée du journal, et celles qu'elle avait entraînées. */

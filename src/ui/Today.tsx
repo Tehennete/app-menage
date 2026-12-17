@@ -463,7 +463,7 @@ export function Today({ state, today, idx, open }: Props) {
                 <span className="row-meta">
                   <b className="tag" style={{ color: c.color }}>{c.text}</b>{roomName(row.task.roomId)}
                   {pending ? ', échange proposé' : ''}
-                  {row.done?.minutes && timed !== null ? `, ${row.done.minutes} min au chrono` : ''}
+                  {row.done?.minutes && timed !== null ? (row.done.typed ? `, en ${row.done.minutes} min` : `, ${row.done.minutes} min au chrono`) : ''}
                 </span>
                 {row.bonus ? (
                   <span className="row-bonus with-icon">
@@ -479,6 +479,18 @@ export function Today({ state, today, idx, open }: Props) {
                 {reminder ? <span className={'row-reminder with-icon' + (reminder.on ? '' : ' off')}><Icon name="bell" size={11} /> {reminder.text}</span> : null}
               </button>
               {row.done && !row.done.coveredBy ? <ThanksButton state={state} entry={row.done} me={me} /> : null}
+              {/* Le chronomètre : lancer un chrono, ou dire le temps passé (le sien, pas celui d'un autre) */}
+              {!row.done || (!row.done.coveredBy && (!me || row.done.by.includes(me))) ? (
+                <button
+                  type="button"
+                  className={'timebtn' + (running ? ' on' : '')}
+                  aria-label={(running ? 'Chrono en cours : ' : row.done ? 'Corriger le temps : ' : 'Chrono ou temps passé : ') + row.task.name}
+                  title={running ? 'Chrono en cours' : 'Chrono ou temps passé'}
+                  onClick={() => open({ kind: 'time', id: row.task.id })}
+                >
+                  <Icon name="chrono" size={16} />
+                </button>
+              ) : null}
               <div className="row-side">
                 <span className="hop"><Cats state={state} ids={doers} size={doers.length > 1 ? 18 : 24} /></span>
                 <span className={'px row-pts' + (live !== null ? ' live' : '')}>{row.done ? '+' + pts(row.done.points) : live !== null ? '≈ ' + live + ' pts' : row.points + ' pts'}</span>

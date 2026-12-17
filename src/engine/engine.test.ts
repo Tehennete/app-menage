@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
 import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight } from './engine';
-import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, pullTask, unpullTask, checkTask, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPerson, setupState, toggleThanks } from './actions';
+import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, pullTask, unpullTask, checkTask, setEntryMinutes, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPerson, setupState, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
 const THU = '2026-12-10';
@@ -588,6 +588,59 @@ describe('foyers de toutes tailles', () => {
 describe('chrono : les points suivent le temps réel', () => {
   const fixed = (p: string): Assign => ({ kind: 'fixed', person: p });
   const late = { cycle: { kind: 'interval', every: 120 } as Cycle, startOn: '2026-10-01' };
+
+  it('après coup, sans chrono : on dit le temps réellement passé, et les points suivent', () => {
+    // Cochée sans chrono : elle vaut son estimation (30 min)
+    let s = checkTask(stateWith([task('a', { minutes: 30 }), task('b', { minutes: 15 })]), 'a', ['p1'], MON, 1);
+    expect(s.log[0]).toMatchObject({ points: weight(30, 3), minutes: null });
+    expect(s.log[0].est).toBeUndefined();
+    const who = dayPlan(s, MON).rows.map((r) => [r.task.id, r.assigned]);
+    // Elle a pris une heure en réalité : les points montent, l'estimation d'origine reste notée
+    s = setEntryMinutes(s, s.log[0].id, 60, 2);
+    expect(s.log[0]).toMatchObject({ points: weight(60, 3), est: weight(30, 3), minutes: 60, typed: true });
+    // La prochaine estimation en tient compte : la moyenne entre 30 et 60, comme une première mesure au chrono
+    expect(s.tasks[0]).toMatchObject({ minutes: 45, measures: [60], updatedAt: 2 });
+    const plan = dayPlan(s, MON);
+    expect(plan.done.p1).toBe(weight(60, 3));
+    expect(plan.rows.find((r) => r.task.id === 'a')!.points).toBe(weight(60, 3));
+    // La répartition du jour ne bouge pas
+    expect(plan.rows.map((r) => [r.task.id, r.assigned])).toEqual(who);
+    // On se ravise : 50 minutes. La mesure remplace l'autre au lieu de s'ajouter, à partir de l'estimation de départ
+    s = setEntryMinutes(s, s.log[0].id, 50, 3);
+    expect(s.log[0]).toMatchObject({ points: weight(50, 3), est: weight(30, 3), minutes: 50 });
+    expect(s.tasks[0]).toMatchObject({ minutes: 40, measures: [50] });
+    // Cochée d'emblée avec un temps saisi : pareil qu'un chrono, mais on sait que c'est une saisie
+    const typed = checkTask(stateWith([task('a', { minutes: 30 })]), 'a', ['p1'], MON, 1, 55, true);
+    expect(typed.log[0]).toMatchObject({ points: weight(55, 3), est: weight(30, 3), minutes: 55, typed: true });
+    expect(checkTask(stateWith([task('a', { minutes: 30 })]), 'a', ['p1'], MON, 1, 55).log[0].typed).toBeUndefined();
+    // Une moyenne arrondie (14 et 25 font 20) ne fait pas perdre l'estimation de départ quand on se ravise
+    let odd = checkTask(stateWith([task('a', { minutes: 14 })]), 'a', ['p1'], MON, 1);
+    odd = setEntryMinutes(odd, odd.log[0].id, 25, 2);
+    expect(odd.tasks[0].minutes).toBe(20);
+    odd = setEntryMinutes(odd, odd.log[0].id, 18, 3);
+    expect(odd.tasks[0]).toMatchObject({ minutes: 16, measures: [18] });
+    expect(odd.log[0]).toMatchObject({ points: weight(18, 3), est: weight(14, 3) });
+    // Même durée, durée nulle, entrée inconnue : rien ne change
+    expect(setEntryMinutes(s, s.log[0].id, 50, 4)).toBe(s);
+    expect(setEntryMinutes(s, s.log[0].id, 0, 4)).toBe(s);
+    expect(setEntryMinutes(s, 'inconnue', 20, 4)).toBe(s);
+  });
+
+  it('corriger un temps mesuré au chrono : la mesure est remplacée parmi les autres', () => {
+    let s = stateWith([task('a', { minutes: 30, cycle: { kind: 'interval', every: 1 } })]);
+    s = checkTask(s, 'a', ['p1'], MON, 1, 20);
+    s = checkTask(s, 'a', ['p1'], addDays(MON, 1), 2, 30);
+    expect(s.tasks[0]).toMatchObject({ minutes: 25, measures: [20, 30] });
+    // Le chrono du deuxième jour a tourné trop longtemps : c'était 24 minutes, pas 30
+    s = setEntryMinutes(s, s.log[1].id, 24, 3);
+    expect(s.log[1]).toMatchObject({ minutes: 24, points: weight(24, 3), est: weight(25, 3) });
+    expect(s.tasks[0]).toMatchObject({ minutes: 22, measures: [20, 24] });
+    // Une tâche faite « avec la globale » n'a pas de temps à elle
+    const g = stateWith([task('g', { roomId: null, covers: ['c'] }), task('c')]);
+    const done = checkTask(g, 'g', ['p1'], MON, 1);
+    const covered = done.log.find((e) => e.coveredBy)!;
+    expect(setEntryMinutes(done, covered.id, 40, 2)).toBe(done);
+  });
 
   it('une tâche chronométrée compte pour le temps passé, pas pour son estimation', () => {
     let s = stateWith([task('a', { minutes: 15 }), task('b', { minutes: 15 })]);

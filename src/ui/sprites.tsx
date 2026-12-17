@@ -104,6 +104,8 @@ const ICONS = {
   moon: ['....LLLL....', '..LLLL......', '.LLLL.......', '.LLL........', 'LLLL........', 'LLLL........', 'LLLL........', 'LLLLL.......', '.LLLLL....L.', '.LLLLLLLLLL.', '..LLLLLLLL..', '....LLLL....'],
   us: ['............', '.LLL...LLL..', 'LLLLL.LLLLL.', 'LLLLLLLLLLL.', 'LLLLLLLLLLL.', 'LLLLLLLLLLL.', '.LLLLLLLLL..', '..LLLLLLL...', '...LLLLL....', '....LLL.....', '.....L......', '............'],
   back: ['....L.....', '...LL.....', '..LLL.....', '.LLLLLLLLL', 'LLLLLLLLLL', 'LLLLLLLLLL', '.LLLLLLLLL', '..LLL.....', '...LL.....', '....L.....'],
+  // Un chronomètre : le temps d'une tâche
+  chrono: ['...LLL...', '....L...L', '..LLLLLL.', '.L.....L.', 'L.....L.L', 'L....L..L', 'L...L...L', 'L.......L', '.L.....L.', '..LLLLL..'],
   // Une cloche (un rappel prévu) et une flèche coudée (ce qui vient ensuite)
   bell: ['....L....', '...LLL...', '..LLLLL..', '..LLLLL..', '..LLLLL..', '.LLLLLLL.', '.LLLLLLL.', 'LLLLLLLLL', '.........', '...LLL...'],
   then: ['LL.......', 'LL.......', 'LL....L..', 'LL.....L.', 'LLLLLLLLL', 'LLLLLLLLL', '.......L.', '......L..'],

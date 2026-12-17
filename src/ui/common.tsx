@@ -19,6 +19,8 @@ export type Modal =
   | { kind: 'task'; id: string }
   /** Cocher une tâche pour un autre jour (hier, avant-hier…) */
   | { kind: 'when'; id: string }
+  /** Le temps d'une tâche : lancer un chrono, ou dire combien de temps elle a pris */
+  | { kind: 'time'; id: string }
   | { kind: 'edit'; id: string | null; roomId?: string | null }
   | { kind: 'oneoff' }
   | { kind: 'settings'; tab?: SettingsTab }

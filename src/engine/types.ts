@@ -438,8 +438,10 @@ export interface LogEntry {
   /** Points au total, partagés à parts égales entre les personnes de `by`. Avec un chrono : selon le temps réel. */
   points: number;
   minutes: number | null;
-  /** Avec un chrono : ce que la tâche pesait au moment de la cocher (son estimation d'alors). */
+  /** Avec un chrono ou un temps saisi : ce que la tâche pesait au moment de la cocher (son estimation d'alors). */
   est?: number;
+  /** La durée a été saisie à la main (« elle m'a pris une heure »), pas mesurée au chrono. */
+  typed?: boolean;
   /** L'heure locale « HH:MM » où elle a été cochée, quand une autre tâche doit suivre après un délai. */
   clock?: string;
   /** Imprévu déclaré après coup, hors planning. */

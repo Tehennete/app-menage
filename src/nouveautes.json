@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-17-3",
+    "date": "2026-12-17",
+    "items": [
+      "Un chronomètre au bout de chaque tâche du jour : touchez-le pour lancer un chrono, ou pour dire combien de temps elle a pris.",
+      "Pas chronométrée, mais bien plus longue que prévu ? Entrez le temps passé : les points suivent, et l'estimation s'ajuste pour la prochaine fois.",
+      "Sur une tâche déjà cochée, la même icône corrige son temps après coup."
+    ]
+  },
+  {
     "id": "2026-12-17-2",
     "date": "2026-12-17",
     "items": [

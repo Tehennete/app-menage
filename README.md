@@ -170,6 +170,12 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   personne à qui elle revient (si elle n'a aucun appareil abonné, à celle qui a fait la tâche d'avant), puis un
   second 30 minutes plus tard si elle n'est toujours pas cochée (`chainRecipients` et `CHAIN_NUDGE` dans
   `src/notify/plan.ts`).
+- **Le temps d'une tâche** : le chronomètre au bout de chaque ligne de la liste du jour ouvre une fenêtre avec deux
+  choix. Lancer un chrono (l'icône s'allume, et cocher la tâche enregistre la durée mesurée), ou entrer le temps
+  passé à la main, pour les fois où on ne l'a pas chronométrée mais où elle a duré bien plus que prévu. Sur une
+  tâche déjà cochée, la même icône corrige son temps. Dans les deux cas les points suivent la durée et
+  l'estimation de la tâche s'ajuste (`setEntryMinutes` dans `src/engine/actions.ts` ; `typed` sur l'entrée du
+  journal distingue un temps saisi d'un temps mesuré).
 - **Maximum par jour** (Réglages > Règles de répartition) : au-delà, la tâche passe à l'autre
   s'il a de la place, sinon elle est reportée. Les tâches à heure fixe ne comptent pas.
 - **Cinq onglets** : Ménage (Aujourd'hui, Pièces, Semaine), Courses, Finances, Nous et Bilan.

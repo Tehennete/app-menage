@@ -146,6 +146,7 @@ h3 { font-family: var(--pixel); font-weight: 600; font-size: 16px; color: var(--
 .caprow { display: flex; align-items: center; gap: 10px; }
 .stepper { display: flex; align-items: center; gap: 8px; }
 .stepper-value { min-width: 84px; text-align: center; font-size: 20px; }
+.input.stepper-input { flex: none; width: 76px; padding: 4px; text-align: center; font-size: 20px; }
 .status { font-size: 13px; }
 
 /* Bilan */
@@ -287,6 +288,10 @@ span.thanks { cursor: default; }
 .confirm-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .row-cycle { font-size: 11px; color: #9891b6; }
+/* Le chronomètre d'une ligne : un petit bouton carré, allumé quand un chrono tourne */
+.timebtn { display: flex; align-items: center; justify-content: center; flex: none; width: 34px; height: 38px; padding: 0; background: var(--bg); border: 2px solid var(--line); color: var(--muted); }
+.timebtn:active { transform: translateY(1px); }
+.timebtn.on { border-color: var(--ok); color: var(--ok); animation: live-pulse 1.2s ease-in-out infinite; }
 /* Le rappel prévu d'une suite qui attend son heure */
 .row-reminder { gap: 4px; font-size: 11px; color: var(--accent); }
 .row-reminder.off { color: var(--muted); }

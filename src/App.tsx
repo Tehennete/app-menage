@@ -30,7 +30,7 @@ const TricountSheet = lazy(() => import('./ui/Finances').then((m) => ({ default:
 const IncomeSheet = lazy(() => import('./ui/Share').then((m) => ({ default: m.IncomeSheet })));
 const RecurringSheet = lazy(() => import('./ui/Share').then((m) => ({ default: m.RecurringSheet })));
 import { unreadNotes } from './engine/together';
-import { OneOffSheet, SettingsSheet, TaskEditor, TaskSheet, WhenSheet } from './ui/Sheets';
+import { OneOffSheet, SettingsSheet, TaskEditor, TaskSheet, TimeSheet, WhenSheet } from './ui/Sheets';
 import { useSwipe } from './ui/swipe';
 import { Tour, initTour, useTourWanted } from './ui/tour';
 
@@ -369,6 +369,7 @@ export function App() {
       {exitHint ? <div className="toast" role="status">Encore « retour » pour quitter l'app</div> : null}
       {modal?.kind === 'task' ? <TaskSheet state={state} today={today} idx={idx} id={modal.id} open={setModal} close={close} /> : null}
       {modal?.kind === 'when' ? <WhenSheet state={state} today={today} id={modal.id} close={close} /> : null}
+      {modal?.kind === 'time' ? <TimeSheet state={state} today={today} idx={idx} id={modal.id} close={close} /> : null}
       {modal?.kind === 'edit' ? <TaskEditor key={modal.id ?? 'new'} state={state} today={today} id={modal.id} roomId={modal.roomId} close={close} /> : null}
       {modal?.kind === 'oneoff' ? <OneOffSheet state={state} today={today} close={close} /> : null}
 <Suspense fallback={null}>
