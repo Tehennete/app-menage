@@ -10,7 +10,7 @@ import { itemSortOf, setFavCount, setItemSort } from '../engine/catalog';
 import { pricesOn, setPricesOn } from '../engine/prices';
 import { CURRENCIES, setHomeCurrency } from '../engine/finance';
 import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task } from '../engine/types';
-import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, chainDue, cycleLabel, cycleShort, dayPlan, delayText, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, neverOf, swapFor, taskWeight, weight } from '../engine/engine';
+import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, neverOf, swapFor, taskWeight, weight } from '../engine/engine';
 import {
   HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
   addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, setSpread, uid, setPerson, startChrono, stopChrono, updateTask, pullTask, unpullTask,
@@ -310,9 +310,6 @@ const DELAYS: { value: number; label: string }[] = [
   { value: 0, label: 'Juste après' }, { value: 30, label: '30 min' }, { value: 60, label: '1 h' }, { value: 90, label: '1 h 30' }, { value: 120, label: '2 h' }, { value: 1440, label: 'Le lendemain' },
 ];
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
-/** « 1 h 30 après », « le lendemain », « juste après » : quand une tâche suit celle qu'on regarde. */
-const followWhen = (c: Cycle): string =>
-  c.kind !== 'after' ? '' : c.delay <= 0 ? 'juste après' : c.delay === 1440 ? 'le lendemain' : `${delayText(c.delay)} après`;
 const MONTH_LETTERS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
 const MONTH_NAMES = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 
@@ -479,7 +476,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
             </div>
             <span className="hint" role="status">
               {chainTask
-                ? `${cap(cycleShort({ kind: 'after', task: chainTask, delay }, state.tasks))}.${delay > 0 && delay % 1440 !== 0 ? ' Elle s’affiche avec son heure, et un rappel part à ce moment-là si les rappels sont activés.' : delay > 0 ? ' Elle arrive dans la liste ce jour-là.' : ''}`
+                ? `${cap(cycleShort({ kind: 'after', task: chainTask, delay }, state.tasks))}.${delay > 0 && delay % 1440 !== 0 ? ' Elle s’affiche avec son heure. Si les rappels sont activés, un rappel part à ce moment-là, puis un second 30 minutes après si elle n’est pas cochée.' : delay > 0 ? ' Elle arrive dans la liste ce jour-là.' : ''}`
                 : 'Choisissez d’abord la tâche d’avant.'}
             </span>
           </Field>

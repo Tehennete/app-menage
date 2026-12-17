@@ -37,6 +37,8 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && window.top === windo
     navigator.serviceWorker
       .register('./sw.js')
       .then((reg) => {
+        // Certains navigateurs (ou un mode privé) ne rendent rien : pas de mise à jour à surveiller
+        if (!reg) return;
         // Une app installée reste ouverte longtemps : on regarde s'il y a du nouveau au retour sur l'app et toutes les heures
         const check = () => void reg.update().catch(() => {});
         document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && check());

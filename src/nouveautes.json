@@ -1,5 +1,15 @@
 [
   {
+    "id": "2026-12-17-1",
+    "date": "2026-12-17",
+    "items": [
+      "Tâches à la suite : toute la chaîne s'affiche dans la liste du jour, sous la tâche qui la déclenche (étendre le linge, puis le ranger).",
+      "Une suite déclenchée annonce son rappel (« Rappel à 11h30 »). Si elle n'est pas cochée, un second rappel part 30 minutes après.",
+      "Si la personne à qui revient la suite n'a pas activé les notifications, celle qui a fait la tâche d'avant est prévenue à sa place.",
+      "Corrigé : une suite cochée ne s'ajoute plus à la journée prévue de l'autre personne."
+    ]
+  },
+  {
     "id": "2026-12-16-8",
     "date": "2026-12-16",
     "items": [

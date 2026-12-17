@@ -104,6 +104,10 @@ const afterWords = (c: Extract<Cycle, { kind: 'after' }>, tasks?: Task[]): strin
   return `${delayText(c.delay)} après ${of}`;
 };
 
+/** « 1 h 30 après », « le lendemain », « juste après » : quand une tâche suit celle qu'on a sous les yeux. */
+export const followWhen = (c: Cycle): string =>
+  c.kind !== 'after' ? '' : c.delay <= 0 ? 'juste après' : c.delay === 1440 ? 'le lendemain' : `${delayText(c.delay)} après`;
+
 export const taskCycleShort = (t: Task, tasks?: Task[]): string => cycleShort(t.cycle, tasks) + seasonSuffix(t);
 
 export const cycleShort = (c: Cycle, tasks?: Task[]): string => {
@@ -393,6 +397,8 @@ export interface PlanRow {
   done: LogEntry | null;
   /** L'heure prévue aujourd'hui : l'heure fixe de la tâche, ou celle calculée pour une tâche « à la suite ». */
   at: string | null;
+  /** Pour une suite déclenchée : qui a fait la tâche d'avant (c'est aussi à eux qu'on peut la rappeler). */
+  chainBy?: PersonId[];
   /** Ajoutée en cours de journée : une tâche chronométrée faite plus vite que prévu a libéré de la place. */
   bonus?: boolean;
   /** Ajoutée en avance : elle n'était prévue que dans les jours suivants (`due`). */
@@ -401,8 +407,24 @@ export interface PlanRow {
   pulled?: boolean;
 }
 
+/** Une tâche « à la suite » qui n'est pas encore à faire, mais qu'une tâche de la journée va déclencher. */
+export interface NextStep {
+  task: Task;
+  /** La tâche qui la déclenche : une tâche de la liste, ou une autre suite à venir. */
+  after: Task;
+  /** 1 : elle suit une tâche de la liste ; 2 : elle suit cette suite-là ; etc. */
+  depth: number;
+  /** Déjà déclenchée, mais pour un autre jour (« le lendemain ») : ce jour-là. Sinon elle attend la tâche d'avant. */
+  due: ISODate | null;
+}
+
 export interface DayPlan {
   rows: PlanRow[];
+  /**
+   * Les suites à venir : tout ce que les tâches du jour vont déclencher, d'un bout à l'autre de la chaîne
+   * (étendre le linge, puis le ranger). Elles se voient dans la liste sans compter dans la journée.
+   */
+  next: NextStep[];
   /** Tâches qui attendent qu'une autre soit faite d'abord. */
   waiting: { task: Task; after: Task }[];
   /** Tâches reportées : le maximum du jour est atteint pour les deux. */
@@ -531,6 +553,14 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
    * même si elle dépasse un peu : sinon une grosse tâche ne passerait jamais. Une fois plein, on étale.
    */
   const roomFor = (p: PersonId, _w: number) => planned[p] < capToday(p);
+  // Une suite déjà cochée aujourd'hui n'a plus de déclenchement en attente : on retrouve qui avait fait la tâche d'avant
+  const sameAsBefore = (task: Task, pool: PersonId[]): PersonId | undefined => {
+    if (task.cycle.kind !== 'after') return undefined;
+    const mine = entriesOn(idx, task.id, today).find((e) => !e.coveredBy);
+    if (!mine) return undefined;
+    const trigger = [...(idx.get(task.cycle.task) ?? [])].reverse().find((e) => e.date <= today && !laterThan(e, mine));
+    return (trigger?.by ?? mine.by).find((p) => pool.includes(p)) ?? mine.by.find((p) => pool.includes(p));
+  };
   const postponed: Task[] = [];
   const spreadOut: Task[] = [];
   const pulledPts: Record<PersonId, number> = {};
@@ -547,9 +577,9 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     const before = chain?.trigger.by.find((p) => pool.includes(p));
     if (task.assign.kind === 'fixed' && pool.includes(task.assign.person)) {
       assigned = task.assign.person;
-    } else if (task.assign.kind === 'same' && before) {
-      // La suite revient à qui a fait la tâche d'avant
-      assigned = before;
+    } else if (task.assign.kind === 'same' && (before ?? sameAsBefore(task, pool))) {
+      // La suite revient à qui a fait la tâche d'avant (une fois cochée, elle reste dans sa journée)
+      assigned = (before ?? sameAsBefore(task, pool))!;
     } else if (task.assign.kind === 'alternate') {
       // Chacun son tour, dans l'ordre des personnes, après celui qui l'a faite la dernière fois
       const prev = lastEntry(idx, task.id, today, true);
@@ -606,7 +636,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     }
     if (!timed(task)) count[assigned]++;
     planned[assigned] += w;
-    rows.push({ task, points: w, planned: w, due: d, late, urgent, assigned, done, at });
+    rows.push({ task, points: w, planned: w, due: d, late, urgent, assigned, done, at, ...(chain ? { chainBy: chain.trigger.by } : {}) });
   }
   for (const p of Object.keys(pulledPts)) planned[p] = (planned[p] ?? 0) + pulledPts[p];
 
@@ -726,6 +756,9 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     return b.late - a.late || b.planned - a.planned;
   });
 
+  // 5 bis. Une suite reste sous la tâche qui la déclenche, quand celle-ci est dans la liste : la chaîne se lit d'un trait
+  const chained = chainOrder(rows);
+
   const inRows = new Set(rows.map((r) => r.task.id));
   const extras: LogEntry[] = [];
   const done = zeros(ids);
@@ -735,7 +768,51 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     if (!e.coveredBy && (!e.taskId || !inRows.has(e.taskId))) extras.push(e);
   }
   extras.sort((a, b) => a.at - b.at);
-  return { rows, waiting, postponed, spread: spreadOut, skipped, extras, planned, done, gained };
+
+  // 6. Les suites à venir : ce que déclencheront les tâches de la liste (et celles faites hors planning),
+  // jusqu'au bout de la chaîne, tant qu'elles n'ont pas déjà leur ligne
+  const next: NextStep[] = [];
+  const announced = new Set<string>();
+  const walk = (parent: Task, depth: number) => {
+    if (depth > 10) return;
+    for (const f of state.tasks) {
+      if (f.cycle.kind !== 'after' || f.cycle.task !== parent.id || f.id === parent.id) continue;
+      if (inRows.has(f.id) || announced.has(f.id) || isPaused(f, today)) continue;
+      announced.add(f.id);
+      const c = chainDue(f, idx, today);
+      next.push({ task: f, after: parent, depth, due: c && c.due > today ? c.due : null });
+      walk(f, depth + 1);
+    }
+  };
+  for (const r of chained) walk(r.task, 1);
+  for (const e of extras) {
+    const t = e.taskId ? state.tasks.find((x) => x.id === e.taskId) : null;
+    if (t) walk(t, 1);
+  }
+  return { rows: chained, next, waiting, postponed, spread: spreadOut, skipped, extras, planned, done, gained };
+}
+
+/**
+ * Range chaque suite juste sous la tâche qui la déclenche, quand les deux sont dans la liste (et la suite de la
+ * suite sous celle-ci). Le reste garde son ordre.
+ */
+export function chainOrder(rows: PlanRow[]): PlanRow[] {
+  const ids = new Set(rows.map((r) => r.task.id));
+  const kids = new Map<string, PlanRow[]>();
+  const roots: PlanRow[] = [];
+  for (const r of rows) {
+    const parent = r.task.cycle.kind === 'after' ? r.task.cycle.task : null;
+    if (parent && parent !== r.task.id && ids.has(parent)) kids.set(parent, [...(kids.get(parent) ?? []), r]);
+    else roots.push(r);
+  }
+  const out: PlanRow[] = [];
+  const put = (r: PlanRow, depth: number) => {
+    out.push(r);
+    if (depth < 20) for (const k of kids.get(r.task.id) ?? []) put(k, depth + 1);
+  };
+  for (const r of roots) put(r, 0);
+  // Une boucle (qui ne devrait pas exister) : on ne perd aucune ligne
+  return out.length === rows.length ? out : rows;
 }
 
 /* ---------- Besoin de la semaine ---------- */

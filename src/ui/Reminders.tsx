@@ -148,7 +148,7 @@ export function NotificationsPanel({ state }: { state: AppState }) {
 
           <h3>Dans la journée</h3>
           <div className="card col">
-            {check('fixed', "À l'heure des tâches à heure fixe ou à la suite d'une autre qui me reviennent (repas des animaux, étendre le linge...)")}
+            {check('fixed', "À l'heure des tâches à heure fixe ou à la suite d'une autre qui me reviennent (repas des animaux, étendre le linge...). Une suite pas encore cochée est rappelée une seconde fois, 30 minutes plus tard.")}
           </div>
 
           <h3>Le soir</h3>

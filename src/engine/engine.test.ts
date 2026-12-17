@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
-import { ageLabel, careLevel, careOf, chainDue, cycleLabel, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, nextDue, roomsState, stats, taskCycleShort, typicalWeekNeed, weekNeed, weight } from './engine';
+import { type PlanRow, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, nextDue, roomsState, stats, taskCycleShort, typicalWeekNeed, weekNeed, weight } from './engine';
 import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, pullTask, unpullTask, checkTask, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPerson, setupState, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
@@ -697,10 +697,14 @@ describe('tâches à la suite d’une autre', () => {
     expect(plan.rows.some((r) => r.task.id === 'ranger')).toBe(false);
     // Les autres tâches n'ont pas changé de mains
     expect(plan.rows.filter((r) => r.task.id !== 'etendre').map((r) => [r.task.id, r.assigned])).toEqual(who);
+    const plannedBefore = { ...plan.planned };
     // Étendu à 15 h 40 : c'est coché, et ranger est pour demain (sans heure)
     s = checkTask(s, 'etendre', ['p2'], MON, at(MON, 15, 40));
     plan = dayPlan(s, MON);
     expect(plan.rows.find((r) => r.task.id === 'etendre')!.done).not.toBeNull();
+    // Une fois cochée, la suite reste dans la journée de qui avait lancé la machine : rien ne passe chez l'autre
+    expect(plan.rows.find((r) => r.task.id === 'etendre')!.assigned).toBe('p2');
+    expect(plan.planned).toEqual(plannedBefore);
     expect(plan.rows.some((r) => r.task.id === 'ranger')).toBe(false);
     expect(dayPlan(s, TUE).rows.find((r) => r.task.id === 'ranger')).toMatchObject({ at: null, late: 0, due: TUE });
     expect(ids(s, TUE)).not.toContain('etendre');
@@ -712,6 +716,57 @@ describe('tâches à la suite d’une autre', () => {
     s = checkTask(s, 'ranger', ['p1'], WED, at(WED, 9));
     expect(ids(s, '2026-12-10')).not.toContain('ranger');
     expect(chainDue(s.tasks[2], indexLog(s.log), '2026-12-12')).toBeNull();
+  });
+
+  it('la liste du jour montre toute la chaîne : ce que la machine va déclencher, jusqu’au bout', () => {
+    const steps = (s: AppState, day: string) => dayPlan(s, day).next.map((n) => [n.task.id, n.after.id, n.depth, n.due]);
+    let s = stateWith(laundry());
+    // Avant de lancer : étendre puis ranger sont annoncés sous la machine, sans avoir de ligne ni compter dans la journée
+    expect(steps(s, MON)).toEqual([['etendre', 'lancer', 1, null], ['ranger', 'etendre', 2, null]]);
+    expect(ids(s, MON).sort()).toEqual(['lancer', 'lit']);
+    const before = dayPlan(s, MON).planned;
+    expect(before.p1 + before.p2).toBe(2 * weight(10, 3));
+    // Machine lancée : étendre a sa ligne, juste sous la machine ; ranger reste annoncé, à la suite d'étendre
+    s = checkTask(s, 'lancer', ['p2'], MON, at(MON, 14));
+    let plan = dayPlan(s, MON);
+    const order = plan.rows.map((r) => r.task.id);
+    expect(order.indexOf('etendre')).toBe(order.indexOf('lancer') + 1);
+    expect(plan.rows.find((r) => r.task.id === 'etendre')!.chainBy).toEqual(['p2']);
+    expect(plan.rows.find((r) => r.task.id === 'lit')!.chainBy).toBeUndefined();
+    expect(steps(s, MON)).toEqual([['ranger', 'etendre', 1, null]]);
+    // Étendu : ranger est déclenché pour demain, il reste annoncé aujourd'hui avec son jour
+    s = checkTask(s, 'etendre', ['p2'], MON, at(MON, 15, 40));
+    expect(steps(s, MON)).toEqual([['ranger', 'etendre', 1, TUE]]);
+    // Le lendemain, ranger a sa ligne : plus rien à annoncer
+    plan = dayPlan(s, TUE);
+    expect(plan.rows.map((r) => r.task.id)).toContain('ranger');
+    expect(plan.next).toEqual([]);
+  });
+
+  it('une machine lancée hors planning annonce aussi sa suite ; une suite hors saison ne s’annonce pas', () => {
+    const steps = (s: AppState, day: string) => dayPlan(s, day).next.map((n) => [n.task.id, n.after.id, n.depth, n.due]);
+    const tasks = laundry();
+    tasks[0] = { ...tasks[0], cycle: { kind: 'ondemand' } };
+    tasks[1] = { ...tasks[1], cycle: { kind: 'after', task: 'lancer', delay: 1440 } };
+    let s = stateWith(tasks);
+    // La machine n'est pas dans la liste : rien à annoncer
+    expect(steps(s, MON)).toEqual([]);
+    s = checkTask(s, 'lancer', ['p1'], MON, at(MON, 9));
+    expect(dayPlan(s, MON).extras.map((e) => e.taskId)).toEqual(['lancer']);
+    expect(steps(s, MON)).toEqual([['etendre', 'lancer', 1, TUE], ['ranger', 'etendre', 2, null]]);
+    // Étendre seulement l'été : en décembre, ni elle ni la suite qui en dépend ne s'annoncent
+    const summer = { ...s, tasks: s.tasks.map((t) => (t.id === 'etendre' ? { ...t, months: [6, 7, 8] } : t)) };
+    expect(steps(summer, MON)).toEqual([]);
+  });
+
+  it('chaque suite se range sous la tâche qui la déclenche, le reste garde son ordre', () => {
+    const row = (id: string, after?: string) => ({ task: task(id, after ? { cycle: { kind: 'after', task: after, delay: 0 } } : {}) }) as PlanRow;
+    const order = (rows: PlanRow[]) => chainOrder(rows).map((r) => r.task.id);
+    expect(order([row('c', 'b'), row('x'), row('a'), row('b', 'a'), row('y'), row('z', 'absente')])).toEqual(['x', 'a', 'b', 'c', 'y', 'z']);
+    expect(order([row('b2', 'a'), row('a'), row('b1', 'a')])).toEqual(['a', 'b2', 'b1']);
+    // Une boucle ne fait disparaître personne
+    expect(order([row('a', 'b'), row('b', 'a')])).toEqual(['a', 'b']);
+    expect(order([])).toEqual([]);
   });
 
   it('une machine tard le soir : étendre passe au lendemain ; deux machines dans la journée : deux fois', () => {

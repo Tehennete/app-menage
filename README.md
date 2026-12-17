@@ -160,6 +160,13 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
 - **Avatar** : un chat (pelage et accessoire) ou une photo, réduite en 32 x 32 pixels.
 - **Conditions** (fiche d'une tâche) : « Jamais pour » une personne, et « Seulement après »
   une autre tâche (le sol après l'aspirateur).
+- **À la suite** (fiche d'une tâche > Cycle) : une tâche peut en suivre une autre, juste après, quelques heures
+  après ou le lendemain (étendre le linge 1 h 30 après la machine, puis le ranger le lendemain). Dans la liste du
+  jour, toute la chaîne est annoncée sous la tâche qui la déclenche, en retrait et sans case à cocher ; une fois
+  celle-ci cochée, la suite prend sa ligne juste dessous, avec son heure. Un rappel part à cette heure à la
+  personne à qui elle revient (si elle n'a aucun appareil abonné, à celle qui a fait la tâche d'avant), puis un
+  second 30 minutes plus tard si elle n'est toujours pas cochée (`chainRecipients` et `CHAIN_NUDGE` dans
+  `src/notify/plan.ts`).
 - **Maximum par jour** (Réglages > Règles de répartition) : au-delà, la tâche passe à l'autre
   s'il a de la place, sinon elle est reportée. Les tâches à heure fixe ne comptent pas.
 - **Cinq onglets** : Ménage (Aujourd'hui, Pièces, Semaine), Courses, Finances, Nous et Bilan.

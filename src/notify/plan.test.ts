@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { answerSwap, checkTask, proposeSwap, seedState, setPushDevice, toggleThanks } from '../engine/actions';
 import { dayPlan } from '../engine/engine';
+import type { AppState } from '../engine/types';
 import { addNote, markRead } from '../engine/together';
-import { DEFAULT_PREFS, eventNotes, fullPrefs, isEventTag, localNow, notesFor, worthAnnouncing } from './plan';
+import { CHAIN_NUDGE, DEFAULT_PREFS, chainRecipients, eventNotes, fullPrefs, isEventTag, localNow, notesFor, worthAnnouncing } from './plan';
 
 const MON = '2026-12-07';
 
@@ -100,6 +101,60 @@ describe('rappels de santé des animaux', () => {
     expect(notes('p2', '15:45')).toEqual([]);
     s = checkTask(s, first.id, ['p2'], MON, t(16));
     expect(notes('p2', '17:30', ['suite:suite:15:30']).map((n) => n.tag)).toEqual(['suite:suite:17:30']);
+  });
+  it('une suite pas encore cochée est relancée une demi-heure après, une seule fois', () => {
+    const base = seedState(MON);
+    const first = base.tasks.find((t) => !t.time && t.cycle.kind === 'interval')!;
+    const follow = { ...first, id: 'suite', name: 'Étendre le linge', time: null, after: null, covers: [], cycle: { kind: 'after' as const, task: first.id, delay: 90 }, assign: { kind: 'same' as const }, startOn: MON };
+    const t = (h: number, m = 0) => new Date(2026, 11, 7, h, m).getTime();
+    let s = checkTask({ ...base, tasks: [...base.tasks, follow] }, first.id, ['p2'], MON, t(14));
+    const prefs = { ...DEFAULT_PREFS, morning: false };
+    const notes = (clock: string, sent: string[] = [], p = prefs) => notesFor(s, 'p2', p, MON, clock, new Set(sent));
+    const one = 'suite:suite:15:30';
+    expect(CHAIN_NUDGE).toBe(30);
+    // Le premier rappel est parti à 15 h 30 ; à 15 h 59 rien de plus, à 16 h la relance
+    expect(notes('15:59', [one])).toEqual([]);
+    expect(notes('16:00', [one])).toEqual([{ tag: 'relance:suite:15:30', title: 'Étendre le linge · toujours à faire', body: `Prévue à 15h30, 1 h 30 après « ${first.name} ».` }]);
+    expect(notes('16:05', [one, 'relance:suite:15:30'])).toEqual([]);
+    // Le serveur était en pause à 15 h 30 : à 16 h, c'est le premier rappel qui part, pas les deux d'un coup
+    expect(notes('16:00').map((n) => n.tag)).toEqual([one]);
+    // Cochée entre-temps : pas de relance. Rappels de la journée coupés : rien non plus
+    expect(notes('16:00', [one], { ...prefs, fixed: false })).toEqual([]);
+    s = checkTask(s, 'suite', ['p2'], MON, t(15, 50));
+    expect(notes('16:00', [one])).toEqual([]);
+    // Une suite de 23 h 50 n'est pas relancée après minuit
+    s = checkTask({ ...base, tasks: [...base.tasks, { ...follow, cycle: { kind: 'after' as const, task: first.id, delay: 10 } }] }, first.id, ['p2'], MON, t(23, 40));
+    expect(notes('23:50').map((n) => n.tag)).toEqual(['suite:suite:23:50']);
+    expect(notes('23:59', ['suite:suite:23:50'])).toEqual([]);
+  });
+  it('si la personne à qui revient la suite n’a pas de rappels, celle qui a lancé la machine est prévenue', () => {
+    const base = seedState(MON);
+    const first = base.tasks.find((t) => !t.time && t.cycle.kind === 'interval')!;
+    const follow = { ...first, id: 'suite', name: 'Étendre le linge', time: null, after: null, covers: [], cycle: { kind: 'after' as const, task: first.id, delay: 90 }, assign: { kind: 'fixed' as const, person: 'p1' }, startOn: MON };
+    const t = (h: number, m = 0) => new Date(2026, 11, 7, h, m).getTime();
+    const devices = (s: AppState, on: Record<string, string[]>) => ({ ...s, people: s.people.map((p) => ({ ...p, pushDevices: on[p.id] ?? [] })) });
+    const done = checkTask({ ...base, tasks: [...base.tasks, follow] }, first.id, ['p2'], MON, t(14));
+    const prefs = { ...DEFAULT_PREFS, morning: false };
+    const tags = (s: AppState, who: string, clock = '15:30') => notesFor(s, who, prefs, MON, clock, new Set()).map((n) => n.tag);
+    const p1 = done.people.find((p) => p.id === 'p1')!.name;
+    // La suite revient à p1, qui a un appareil abonné : lui seul est prévenu
+    let s = devices(done, { p1: ['a'], p2: ['b'] });
+    const row = dayPlan(s, MON).rows.find((r) => r.task.id === 'suite')!;
+    expect([row.assigned, row.chainBy]).toEqual(['p1', ['p2']]);
+    expect(chainRecipients(s, row)).toEqual(['p1']);
+    expect(tags(s, 'p1')).toEqual(['suite:suite:15:30']);
+    expect(tags(s, 'p2')).toEqual([]);
+    // p1 n'a aucun appareil abonné : p2, qui a lancé la machine, reçoit le rappel (et la relance) à sa place
+    s = devices(done, { p2: ['b'] });
+    expect(chainRecipients(s, dayPlan(s, MON).rows.find((r) => r.task.id === 'suite')!)).toEqual(['p1', 'p2']);
+    expect(notesFor(s, 'p2', prefs, MON, '15:30', new Set())).toEqual([
+      { tag: 'suite:suite:15:30', title: 'Étendre le linge · 15h30', body: `C'est le moment : 1 h 30 après « ${first.name} ». Pour ${p1}, qui n'a pas activé les notifications.` },
+    ]);
+    expect(notesFor(s, 'p2', prefs, MON, '16:00', new Set(['suite:suite:15:30'])).map((n) => n.tag)).toEqual(['relance:suite:15:30']);
+    // p1 reste prévenu s'il a quand même un abonnement que l'app n'a pas encore noté
+    expect(tags(s, 'p1')).toEqual(['suite:suite:15:30']);
+    // Personne n'a d'appareil : seule la personne prévue est concernée
+    expect(chainRecipients(done, dayPlan(done, MON).rows.find((r) => r.task.id === 'suite')!)).toEqual(['p1']);
   });
 });
 

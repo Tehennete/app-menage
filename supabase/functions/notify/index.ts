@@ -335,6 +335,12 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 	* même si elle dépasse un peu : sinon une grosse tâche ne passerait jamais. Une fois plein, on étale.
 	*/
 	const roomFor = (p, _w) => planned[p] < capToday(p);
+	const sameAsBefore = (task, pool) => {
+		if (task.cycle.kind !== "after") return void 0;
+		const mine = entriesOn(idx, task.id, today).find((e) => !e.coveredBy);
+		if (!mine) return void 0;
+		return ([...idx.get(task.cycle.task) ?? []].reverse().find((e) => e.date <= today && !laterThan(e, mine))?.by ?? mine.by).find((p) => pool.includes(p)) ?? mine.by.find((p) => pool.includes(p));
+	};
 	const postponed = [];
 	const spreadOut = [];
 	const pulledPts = {};
@@ -350,7 +356,7 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 		let assigned;
 		const before = chain?.trigger.by.find((p) => pool.includes(p));
 		if (task.assign.kind === "fixed" && pool.includes(task.assign.person)) assigned = task.assign.person;
-		else if (task.assign.kind === "same" && before) assigned = before;
+		else if (task.assign.kind === "same" && (before ?? sameAsBefore(task, pool))) assigned = before ?? sameAsBefore(task, pool);
 		else if (task.assign.kind === "alternate") {
 			const prev = lastEntry(idx, task.id, today, true);
 			const start = prev && prev.by.length === 1 ? ids.indexOf(prev.by[0]) : -1;
@@ -425,7 +431,8 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 			urgent,
 			assigned,
 			done,
-			at
+			at,
+			...chain ? { chainBy: chain.trigger.by } : {}
 		});
 	}
 	for (const p of Object.keys(pulledPts)) planned[p] = (planned[p] ?? 0) + pulledPts[p];
@@ -556,6 +563,7 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 		}
 		return b.late - a.late || b.planned - a.planned;
 	});
+	const chained = chainOrder(rows);
 	const inRows = new Set(rows.map((r) => r.task.id));
 	const extras = [];
 	const done = zeros(ids);
@@ -565,8 +573,32 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 		if (!e.coveredBy && (!e.taskId || !inRows.has(e.taskId))) extras.push(e);
 	}
 	extras.sort((a, b) => a.at - b.at);
+	const next = [];
+	const announced = /* @__PURE__ */ new Set();
+	const walk = (parent, depth) => {
+		if (depth > 10) return;
+		for (const f of state.tasks) {
+			if (f.cycle.kind !== "after" || f.cycle.task !== parent.id || f.id === parent.id) continue;
+			if (inRows.has(f.id) || announced.has(f.id) || isPaused(f, today)) continue;
+			announced.add(f.id);
+			const c = chainDue(f, idx, today);
+			next.push({
+				task: f,
+				after: parent,
+				depth,
+				due: c && c.due > today ? c.due : null
+			});
+			walk(f, depth + 1);
+		}
+	};
+	for (const r of chained) walk(r.task, 1);
+	for (const e of extras) {
+		const t = e.taskId ? state.tasks.find((x) => x.id === e.taskId) : null;
+		if (t) walk(t, 1);
+	}
 	return {
-		rows,
+		rows: chained,
+		next,
 		waiting,
 		postponed,
 		spread: spreadOut,
@@ -576,6 +608,27 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 		done,
 		gained
 	};
+}
+/**
+* Range chaque suite juste sous la tâche qui la déclenche, quand les deux sont dans la liste (et la suite de la
+* suite sous celle-ci). Le reste garde son ordre.
+*/
+function chainOrder(rows) {
+	const ids = new Set(rows.map((r) => r.task.id));
+	const kids = /* @__PURE__ */ new Map();
+	const roots = [];
+	for (const r of rows) {
+		const parent = r.task.cycle.kind === "after" ? r.task.cycle.task : null;
+		if (parent && parent !== r.task.id && ids.has(parent)) kids.set(parent, [...kids.get(parent) ?? [], r]);
+		else roots.push(r);
+	}
+	const out = [];
+	const put = (r, depth) => {
+		out.push(r);
+		if (depth < 20) for (const k of kids.get(r.task.id) ?? []) put(k, depth + 1);
+	};
+	for (const r of roots) put(r, 0);
+	return out.length === rows.length ? out : rows;
 }
 // src/engine/actions.ts
 const copyCaps = (c) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, [...v]]));
@@ -928,6 +981,15 @@ const THANKS_FRESH_MS = 18e5;
 /** Fenêtres d'envoi : un rappel en retard (serveur en pause) part encore un moment, puis plus du tout. */
 const SUMMARY_WINDOW = 180;
 const FIXED_WINDOW = 90;
+/**
+* À qui rappeler une suite déclenchée : à la personne à qui elle revient. Si celle-ci n'a aucun appareil abonné,
+* la personne qui a fait la tâche d'avant est prévenue aussi : quelqu'un doit savoir que le linge attend.
+*/
+function chainRecipients(state, row) {
+	const reachable = (p) => (state.people.find((x) => x.id === p && !x.left)?.pushDevices ?? []).length > 0;
+	if (reachable(row.assigned)) return [row.assigned];
+	return [row.assigned, ...(row.chainBy ?? []).filter((p) => p !== row.assigned && reachable(p))];
+}
 const minutes = (hhmm) => {
 	const [h, m] = hhmm.split(":").map(Number);
 	return h * 60 + (m || 0);
@@ -937,6 +999,11 @@ const inWindow = (clock, from, span) => {
 	return d >= 0 && d < span;
 };
 const hourText = (t) => t.replace(/^0/, "").replace(":", "h");
+/** Une heure plus tard dans la même journée (« 15:30 » + 30 → « 16:00 »), ou null si elle passe minuit. */
+const plusMinutes = (hhmm, n) => {
+	const total = minutes(hhmm) + n;
+	return total >= 1440 ? null : `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+};
 const listText = (rows, max = 4) => {
 	const names = rows.map((r) => r.task.name);
 	if (names.length <= max) return names.length > 1 ? names.slice(0, -1).join(", ") + " et " + names[names.length - 1] : names.join("");
@@ -981,7 +1048,8 @@ function localNow(at, timeZone) {
 function notesFor(state, person, prefs, today, clock, sent, nowMs = Date.now()) {
 	const me = state.people.find((p) => p.id === person && !p.left);
 	if (!me) return [];
-	const open = dayPlan(state, today).rows.filter((r) => r.assigned === person).filter((r) => !r.done);
+	const plan = dayPlan(state, today);
+	const open = plan.rows.filter((r) => r.assigned === person).filter((r) => !r.done);
 	const notes = [];
 	const add = (n) => {
 		if (!sent.has(n.tag)) notes.push(n);
@@ -1000,12 +1068,21 @@ function notesFor(state, person, prefs, today, clock, sent, nowMs = Date.now()) 
 			title: `${r.task.name} · ${hourText(r.task.time)}`,
 			body: r.late > 0 ? "En retard, à faire dès que possible." : "C'est l'heure !"
 		});
-		else if (r.task.cycle.kind === "after" && r.at && inWindow(clock, r.at, FIXED_WINDOW)) {
+		for (const r of plan.rows) {
+			if (r.done || r.task.cycle.kind !== "after" || !r.at || !chainRecipients(state, r).includes(person)) continue;
 			const why = cycleShort(r.task.cycle, state.tasks);
-			add({
-				tag: `suite:${r.task.id}:${r.at}`,
+			const first = `suite:${r.task.id}:${r.at}`;
+			const forOther = r.assigned === person ? "" : ` Pour ${state.people.find((p) => p.id === r.assigned)?.name ?? "quelqu'un d'autre"}, qui n'a pas activé les notifications.`;
+			const again = plusMinutes(r.at, 30);
+			if (inWindow(clock, r.at, FIXED_WINDOW) && !sent.has(first)) notes.push({
+				tag: first,
 				title: `${r.task.name} · ${hourText(r.at)}`,
-				body: `C'est le moment : ${why}.`
+				body: `C'est le moment : ${why}.${forOther}`
+			});
+			else if (again && sent.has(first) && inWindow(clock, again, FIXED_WINDOW)) add({
+				tag: `relance:${r.task.id}:${r.at}`,
+				title: `${r.task.name} · toujours à faire`,
+				body: `Prévue à ${hourText(r.at)}, ${why}.${forOther}`
 			});
 		}
 	}
@@ -1196,7 +1273,7 @@ Deno.serve(async (req) => {
 					tag: n.tag
 				}), {
 					TTL: 3600,
-					urgency: /^(heure|suite|mot|echange|reponse):/.test(n.tag) ? "high" : "normal"
+					urgency: /^(heure|suite|relance|mot|echange|reponse):/.test(n.tag) ? "high" : "normal"
 				});
 				return "ok";
 			} catch (e) {

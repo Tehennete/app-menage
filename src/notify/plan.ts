@@ -66,6 +66,18 @@ const THANKS_FRESH_MS = 30 * 60_000;
 /** Fenêtres d'envoi : un rappel en retard (serveur en pause) part encore un moment, puis plus du tout. */
 const SUMMARY_WINDOW = 180;
 const FIXED_WINDOW = 90;
+/** Une suite pas encore cochée est rappelée une seconde fois, tant de minutes après son heure. */
+export const CHAIN_NUDGE = 30;
+
+/**
+ * À qui rappeler une suite déclenchée : à la personne à qui elle revient. Si celle-ci n'a aucun appareil abonné,
+ * la personne qui a fait la tâche d'avant est prévenue aussi : quelqu'un doit savoir que le linge attend.
+ */
+export function chainRecipients(state: AppState, row: PlanRow): PersonId[] {
+  const reachable = (p: PersonId) => (state.people.find((x) => x.id === p && !x.left)?.pushDevices ?? []).length > 0;
+  if (reachable(row.assigned)) return [row.assigned];
+  return [row.assigned, ...(row.chainBy ?? []).filter((p) => p !== row.assigned && reachable(p))];
+}
 
 const minutes = (hhmm: string): number => {
   const [h, m] = hhmm.split(':').map(Number);
@@ -76,6 +88,11 @@ const inWindow = (clock: string, from: string, span: number): boolean => {
   return d >= 0 && d < span;
 };
 const hourText = (t: string) => t.replace(/^0/, '').replace(':', 'h');
+/** Une heure plus tard dans la même journée (« 15:30 » + 30 → « 16:00 »), ou null si elle passe minuit. */
+const plusMinutes = (hhmm: string, n: number): string | null => {
+  const total = minutes(hhmm) + n;
+  return total >= 1440 ? null : `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+};
 
 const listText = (rows: PlanRow[], max = 4): string => {
   const names = rows.map((r) => r.task.name);
@@ -128,10 +145,20 @@ export function notesFor(state: AppState, person: PersonId, prefs: NotifyPrefs, 
     for (const r of open) {
       if (r.task.time && inWindow(clock, r.task.time, FIXED_WINDOW)) {
         add({ tag: 'heure:' + r.task.id, title: `${r.task.name} · ${hourText(r.task.time)}`, body: r.late > 0 ? 'En retard, à faire dès que possible.' : "C'est l'heure !" });
-      } else if (r.task.cycle.kind === 'after' && r.at && inWindow(clock, r.at, FIXED_WINDOW)) {
-        // À la suite d'une autre tâche (étendre le linge 1 h 30 après la machine) : un rappel par déclenchement
-        const why = cycleShort(r.task.cycle, state.tasks);
-        add({ tag: `suite:${r.task.id}:${r.at}`, title: `${r.task.name} · ${hourText(r.at)}`, body: `C'est le moment : ${why}.` });
+      }
+    }
+    // À la suite d'une autre tâche (étendre le linge 1 h 30 après la machine) : un rappel par déclenchement,
+    // puis une relance si elle n'est toujours pas cochée. Ce sont des tâches qu'on ne peut pas laisser passer.
+    for (const r of plan.rows) {
+      if (r.done || r.task.cycle.kind !== 'after' || !r.at || !chainRecipients(state, r).includes(person)) continue;
+      const why = cycleShort(r.task.cycle, state.tasks);
+      const first = `suite:${r.task.id}:${r.at}`;
+      const forOther = r.assigned === person ? '' : ` Pour ${state.people.find((p) => p.id === r.assigned)?.name ?? "quelqu'un d'autre"}, qui n'a pas activé les notifications.`;
+      const again = plusMinutes(r.at, CHAIN_NUDGE);
+      if (inWindow(clock, r.at, FIXED_WINDOW) && !sent.has(first)) {
+        notes.push({ tag: first, title: `${r.task.name} · ${hourText(r.at)}`, body: `C'est le moment : ${why}.${forOther}` });
+      } else if (again && sent.has(first) && inWindow(clock, again, FIXED_WINDOW)) {
+        add({ tag: `relance:${r.task.id}:${r.at}`, title: `${r.task.name} · toujours à faire`, body: `Prévue à ${hourText(r.at)}, ${why}.${forOther}` });
       }
     }
   }

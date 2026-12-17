@@ -1,15 +1,16 @@
 import { BackupReminder } from './Backup';
 import { IncomeReminderCard } from './Share';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Chrono, ISODate, LogEntry, PersonId, Task } from '../engine/types';
-import { type LogIndex, type PlanRow, absenceOn, dayPlan, lastEntry, sinceLabel, taskCycleShort, taskWeight, weight } from '../engine/engine';
+import { type LogIndex, type NextStep, type PlanRow, absenceOn, dayPlan, followWhen, lastEntry, sinceLabel, taskCycleShort, taskWeight, weight } from '../engine/engine';
 import { answerSwap, cancelSwap, checkTask, chronoOf, pullTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
-import { addDays, formatLong, formatRelative, formatShort } from '../engine/dates';
+import { addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
 import { Avatar, Bar, Cats, type Modal, chronoMinutes, clockOf, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar, HeadCat, WhoButtons, useLongPress } from './common';
 import { Cat, Icon, TagIcon, furColor } from './sprites';
 import { useMe } from '../sync/manager';
 import { todayNotes } from '../engine/together';
+import { chainRecipients } from '../notify/plan';
 import { NoteCard } from './Together';
 import { playSound } from './sounds';
 import { dueText, reminderLabel, reminders } from '../engine/health';
@@ -207,6 +208,40 @@ export function Today({ state, today, idx, open }: Props) {
     } catch {
       /* rien */
     }
+  };
+
+  /* Les suites à venir, rangées sous la tâche qui les déclenche : toute la chaîne se voit d'un coup */
+  const nextBy = useMemo(() => {
+    const m = new Map<string, NextStep[]>();
+    for (const n of plan.next) m.set(n.after.id, [...(m.get(n.after.id) ?? []), n]);
+    return m;
+  }, [plan.next]);
+  const inDays = (n: number) => (n <= 1 ? 'demain' : `dans ${n} jours`);
+  const nextRows = (parent: string | null): ReactNode =>
+    (parent ? nextBy.get(parent) ?? [] : []).map((n) => (
+      <Fragment key={n.task.id}>
+        <button type="button" className={'nextstep' + (n.depth > 1 ? ' deep' : '')} onClick={() => open({ kind: 'task', id: n.task.id })}>
+          <span className="nextstep-mark" aria-hidden="true"><Icon name="then" size={14} /></span>
+          <span className="col tight grow">
+            <span className="px nextstep-name">{n.task.name}</span>
+            <span className="row-meta">
+              <b className="tag">Ensuite</b>
+              {n.due ? inDays(diffDays(n.due, today)) : followWhen(n.task.cycle)}, {roomName(n.task.roomId)}
+            </span>
+          </span>
+          <span className="px nextstep-pts">{taskWeight(n.task)} pts</span>
+        </button>
+        {nextRows(n.task.id)}
+      </Fragment>
+    ));
+
+  /** Le rappel d'une suite déclenchée qui attend son heure : à qui il partira, ou pourquoi il ne partira pas. */
+  const reminderOf = (row: PlanRow): { text: string; on: boolean } | null => {
+    if (row.done || !row.at || row.task.cycle.kind !== 'after' || row.at <= clockNow) return null;
+    const reachable = chainRecipients(state, row).filter((p) => (personOf(state, p).pushDevices ?? []).length > 0);
+    if (!reachable.length) return { text: 'Sans rappel : notifications non activées', on: false };
+    const forOther = reachable.includes(row.assigned) ? '' : ` pour ${namesOf(state, reachable)}`;
+    return { text: `Rappel à ${formatTime(row.at)}${forOther}`, on: true };
   };
 
   const nothing = plan.rows.length === 0 && plan.extras.length === 0;
@@ -408,8 +443,10 @@ export function Today({ state, today, idx, open }: Props) {
           const running = row.done ? null : chronos.find((c) => c.taskId === row.task.id) ?? null;
           const live = running ? weight(chronoMinutes(running.startedAt, now), row.task.hardness) : null;
           const timed = row.done && !row.done.coveredBy && row.done.est !== undefined && row.done.est !== row.done.points ? row.done.est : null;
+          const reminder = reminderOf(row);
           return (
-            <div className={'row' + (burst ? ' just-done' : '') + (row.bonus || row.pulled ? ' bonus-row' : '')} key={row.task.id}>
+            <Fragment key={row.task.id}>
+            <div className={'row' + (burst ? ' just-done' : '') + (row.bonus || row.pulled ? ' bonus-row' : '')}>
               <CheckButton row={row} onToggle={() => toggle(row)} onLong={() => { seenWhenHint(); setWhenHint(false); open({ kind: 'when', id: row.task.id }); }} />
               <button type="button" className="row-main" onClick={() => open({ kind: 'task', id: row.task.id })}>
                 <span className={'px row-name' + (row.done ? ' done' : '')}>
@@ -439,6 +476,7 @@ export function Today({ state, today, idx, open }: Props) {
                     {taskCycleShort(row.task, state.tasks)}, {sinceLabel(lastEntry(idx, row.task.id, today, true)?.date ?? null, today)}
                   </span>
                 ) : null}
+                {reminder ? <span className={'row-reminder with-icon' + (reminder.on ? '' : ' off')}><Icon name="bell" size={11} /> {reminder.text}</span> : null}
               </button>
               {row.done && !row.done.coveredBy ? <ThanksButton state={state} entry={row.done} me={me} /> : null}
               <div className="row-side">
@@ -448,9 +486,16 @@ export function Today({ state, today, idx, open }: Props) {
               </div>
               {burst ? <Burst points={burst} /> : null}
             </div>
+            {nextRows(row.task.id)}
+            </Fragment>
           );
         })}
-        {!filtered && plan.extras.map((e) => <ExtraRow key={e.id} state={state} entry={e} me={me} today={today} />)}
+        {!filtered && plan.extras.map((e) => (
+          <Fragment key={e.id}>
+            <ExtraRow state={state} entry={e} me={me} today={today} />
+            {nextRows(e.taskId)}
+          </Fragment>
+        ))}
       </section>
 
       {plan.waiting.length ? (

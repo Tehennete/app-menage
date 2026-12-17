@@ -287,6 +287,15 @@ span.thanks { cursor: default; }
 .confirm-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .row-cycle { font-size: 11px; color: #9891b6; }
+/* Le rappel prévu d'une suite qui attend son heure */
+.row-reminder { gap: 4px; font-size: 11px; color: var(--accent); }
+.row-reminder.off { color: var(--muted); }
+/* Une suite à venir, sous la tâche qui la déclenche : en retrait, en pointillés, pas encore à cocher */
+.nextstep { display: flex; align-items: center; gap: 8px; margin: -4px 0 0 22px; padding: 5px 10px 5px 8px; background: none; border: 2px dashed var(--line); color: var(--muted); text-align: left; }
+.nextstep.deep { margin-left: 44px; }
+.nextstep-mark { flex: none; display: flex; color: var(--accent); opacity: 0.8; }
+.nextstep-name { font-size: 15px; color: var(--text); opacity: 0.82; }
+.nextstep-pts { flex: none; min-width: 48px; text-align: center; font-size: 13px; opacity: 0.7; }
 .gauge-name { display: flex; flex-direction: column; }
 .gauge-sub { font-size: 11px; color: #9891b6; }
 .readonly-note { font-size: 12px; color: var(--muted); }

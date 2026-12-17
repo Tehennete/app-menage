@@ -104,6 +104,9 @@ const ICONS = {
   moon: ['....LLLL....', '..LLLL......', '.LLLL.......', '.LLL........', 'LLLL........', 'LLLL........', 'LLLL........', 'LLLLL.......', '.LLLLL....L.', '.LLLLLLLLLL.', '..LLLLLLLL..', '....LLLL....'],
   us: ['............', '.LLL...LLL..', 'LLLLL.LLLLL.', 'LLLLLLLLLLL.', 'LLLLLLLLLLL.', 'LLLLLLLLLLL.', '.LLLLLLLLL..', '..LLLLLLL...', '...LLLLL....', '....LLL.....', '.....L......', '............'],
   back: ['....L.....', '...LL.....', '..LLL.....', '.LLLLLLLLL', 'LLLLLLLLLL', 'LLLLLLLLLL', '.LLLLLLLLL', '..LLL.....', '...LL.....', '....L.....'],
+  // Une cloche (un rappel prévu) et une flèche coudée (ce qui vient ensuite)
+  bell: ['....L....', '...LLL...', '..LLLLL..', '..LLLLL..', '..LLLLL..', '.LLLLLLL.', '.LLLLLLL.', 'LLLLLLLLL', '.........', '...LLL...'],
+  then: ['LL.......', 'LL.......', 'LL....L..', 'LL.....L.', 'LLLLLLLLL', 'LLLLLLLLL', '.......L.', '......L..'],
   close: ['LL......LL', 'LLL....LLL', '.LLL..LLL.', '..LLLLLL..', '...LLLL...', '...LLLL...', '..LLLLLL..', '.LLL..LLL.', 'LLL....LLL', 'LL......LL'],
 };
 

@@ -99,7 +99,7 @@ Deno.serve(async (req) => {
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           JSON.stringify({ title: n.title, body: n.body, tag: n.tag }),
           // À l'heure dite, ou quelqu'un vient d'écrire : le téléphone ne doit pas attendre son prochain réveil
-          { TTL: 3600, urgency: /^(heure|suite|mot|echange|reponse):/.test(n.tag) ? 'high' : 'normal' },
+          { TTL: 3600, urgency: /^(heure|suite|relance|mot|echange|reponse):/.test(n.tag) ? 'high' : 'normal' },
         );
         return 'ok';
       } catch (e) {
