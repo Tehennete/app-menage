@@ -36,13 +36,14 @@ import { Tour, initTour, useTourWanted } from './ui/tour';
 
 type Tab = 'menage' | 'courses' | 'finances' | 'nous' | 'bilan';
 type Sub = 'today' | 'rooms' | 'week';
-/** Les onglets du bas, chacun avec son icône en petit objet de sa couleur. */
+/** Les onglets du bas : des icônes en petits objets, toutes jaunes. */
+const NAV_YELLOW = '#ffd34d';
 const TABS: { id: Tab; label: string; icon: IconName; color: string }[] = [
-  { id: 'menage', label: 'Ménage', icon: 'broom', color: '#f2a54a' },
-  { id: 'courses', label: 'Courses', icon: 'cart', color: '#7fd38a' },
-  { id: 'finances', label: 'Finances', icon: 'coin', color: '#ffd34d' },
-  { id: 'nous', label: 'Nous', icon: 'us', color: '#ff7aa8' },
-  { id: 'bilan', label: 'Bilan', icon: 'bilan', color: '#9dc3f0' },
+  { id: 'menage', label: 'Ménage', icon: 'broom', color: NAV_YELLOW },
+  { id: 'courses', label: 'Courses', icon: 'cart', color: NAV_YELLOW },
+  { id: 'finances', label: 'Finances', icon: 'coin', color: NAV_YELLOW },
+  { id: 'nous', label: 'Nous', icon: 'us', color: NAV_YELLOW },
+  { id: 'bilan', label: 'Bilan', icon: 'bilan', color: NAV_YELLOW },
 ];
 
 const PAGE_ORDER = ['menage:today', 'menage:rooms', 'menage:week', 'courses', 'finances', 'nous', 'bilan'];
