@@ -121,6 +121,16 @@ export function Icon({ name, size = 24, label }: { name: IconName; size?: number
   return <Pixels id={`icon-${name}`} make={() => ({ rows, pal: {} })} width={size} label={label} />;
 }
 
+/** Une icône en petit objet de jeu, d'une couleur donnée (les onglets du bas). */
+export function ItemIcon({ name, color, size = 26, label }: { name: IconName; color: string; size?: number; label?: string }) {
+  const make = () => {
+    const r = ramp(color);
+    const rows = (ICONS as Record<string, string[]>)[name] ?? TAG_ICONS[name] ?? TAG_ICONS.dots;
+    return { rows: itemRows(rows), pal: { h: r.hi, b: r.base, s: r.shade, o: lineOf(color) } };
+  };
+  return <Pixels id={`item-${name}-${color}`} make={make} width={size} label={label} />;
+}
+
 /** L'icône d'une étiquette : un petit objet en pixels de sa couleur (éclairé, cerné), ou sa petite image. */
 export function TagIcon({ icon, color, size = 20, label }: { icon: string; color: string; size?: number; label?: string }) {
   if (icon.startsWith('data:')) return <img className="tag-img" src={icon} alt={label ?? ''} width={size} height={size} style={{ borderColor: color }} />;

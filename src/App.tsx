@@ -6,7 +6,7 @@ import { LOCAL, setDeviceMe, setScope, update, useAppState, useStoreInfo, useTod
 import { publishHousehold, signOut, useMe, useSyncStatus } from './sync/manager';
 import { supabase } from './sync/client';
 import { type Modal, leaveBlocked, useWide } from './ui/common';
-import { Cat, Icon, type IconName } from './ui/sprites';
+import { Cat, Icon, ItemIcon, type IconName } from './ui/sprites';
 import { Today } from './ui/Today';
 import { Rooms } from './ui/Rooms';
 import { warmRooms } from './ui/Apartment';
@@ -36,12 +36,13 @@ import { Tour, initTour, useTourWanted } from './ui/tour';
 
 type Tab = 'menage' | 'courses' | 'finances' | 'nous' | 'bilan';
 type Sub = 'today' | 'rooms' | 'week';
-const TABS: { id: Tab; label: string; icon: IconName }[] = [
-  { id: 'menage', label: 'Ménage', icon: 'broom' },
-  { id: 'courses', label: 'Courses', icon: 'cart' },
-  { id: 'finances', label: 'Finances', icon: 'coin' },
-  { id: 'nous', label: 'Nous', icon: 'us' },
-  { id: 'bilan', label: 'Bilan', icon: 'bilan' },
+/** Les onglets du bas, chacun avec son icône en petit objet de sa couleur. */
+const TABS: { id: Tab; label: string; icon: IconName; color: string }[] = [
+  { id: 'menage', label: 'Ménage', icon: 'broom', color: '#f2a54a' },
+  { id: 'courses', label: 'Courses', icon: 'cart', color: '#7fd38a' },
+  { id: 'finances', label: 'Finances', icon: 'coin', color: '#ffd34d' },
+  { id: 'nous', label: 'Nous', icon: 'us', color: '#ff7aa8' },
+  { id: 'bilan', label: 'Bilan', icon: 'bilan', color: '#9dc3f0' },
 ];
 
 const PAGE_ORDER = ['menage:today', 'menage:rooms', 'menage:week', 'courses', 'finances', 'nous', 'bilan'];
@@ -358,7 +359,7 @@ export function App() {
         </span>
         {TABS.map((t) => (
           <button type="button" key={t.id} className={'navbtn' + (t.id === tab ? ' on' : '')} aria-current={t.id === tab ? 'page' : undefined} onClick={() => setTab(t.id)}>
-            <Icon name={t.icon} size={24} />
+            <ItemIcon name={t.icon} color={t.color} size={26} />
             <span>{t.id === 'nous' ? togetherLabel(state) : t.label}</span>
             {t.id === 'nous' && unread ? <span className="navdot" aria-label={`${unread} mot${unread > 1 ? 's' : ''} non lu${unread > 1 ? 's' : ''}`}>{unread}</span> : null}
           </button>

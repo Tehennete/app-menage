@@ -770,6 +770,9 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 @keyframes page-slide-left { from { transform: translateX(-100%); } to { transform: none; } }
 @keyframes navhop { 0% { transform: none; } 40% { transform: translateY(-5px); } 100% { transform: none; } }
 
+/* Les onglets du bas sont de petits objets colorés : un peu ternis, sauf l'onglet ouvert */
+.navbtn .px-art { filter: saturate(.7) brightness(.82); transition: filter 160ms; }
+.navbtn.on .px-art { filter: none; }
 /* Les boutons s'enfoncent sous le doigt */
 .navbtn svg { transition: transform 80ms ease-out; }
 .navbtn:active svg { transform: translateY(2px) scale(.92); }
