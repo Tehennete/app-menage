@@ -1,7 +1,8 @@
 import { type CSSProperties, useState } from 'react';
 import type { Accessory, Coat, Level, Species } from '../engine/types';
 import { type Mood, type Palette, catArt, coatUi, medalArt } from './catArt';
-import { TAG_ICONS } from './tagIcons';
+import { TAG_ICONS, itemRows } from './tagIcons';
+import { lineOf, ramp } from './roomCanvas';
 
 export type { Mood } from './catArt';
 export { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS, coatLabel } from './catArt';
@@ -120,13 +121,16 @@ export function Icon({ name, size = 24, label }: { name: IconName; size?: number
   return <Pixels id={`icon-${name}`} make={() => ({ rows, pal: {} })} width={size} label={label} />;
 }
 
-/** L'icône d'une étiquette : une icône en pixels de sa couleur, ou sa petite image. */
+/** L'icône d'une étiquette : un petit objet en pixels de sa couleur (éclairé, cerné), ou sa petite image. */
 export function TagIcon({ icon, color, size = 20, label }: { icon: string; color: string; size?: number; label?: string }) {
   if (icon.startsWith('data:')) return <img className="tag-img" src={icon} alt={label ?? ''} width={size} height={size} style={{ borderColor: color }} />;
-  const rows = TAG_ICONS[icon] ?? TAG_ICONS.dots;
+  const make = () => {
+    const r = ramp(color);
+    return { rows: itemRows(TAG_ICONS[icon] ?? TAG_ICONS.dots), pal: { h: r.hi, b: r.base, s: r.shade, o: lineOf(color) } };
+  };
   return (
     <span className="tag-icon" style={{ color, width: size, height: size }}>
-      <Pixels id={`tag-${icon}`} make={() => ({ rows, pal: {} })} width={size} label={label} />
+      <Pixels id={`tag-${icon}-${color}`} make={make} width={size} label={label} />
     </span>
   );
 }

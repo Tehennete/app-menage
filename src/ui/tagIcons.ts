@@ -451,6 +451,32 @@ export const TAG_ICONS: Record<string, string[]> = {
   ],
 };
 
+/**
+ * Une icône d'étiquette en « objet de jeu » (14 × 14) : sa silhouette prend la couleur de l'étiquette, éclairée en
+ * haut à gauche (reflet sur les arêtes du haut et de gauche, ombre en bas et à droite, « d » dans l'ombre),
+ * cernée d'un trait sombre de la même teinte. Lettres : h reflet, b base, s ombre, o contour.
+ */
+export function itemRows(rows: string[]): string[] {
+  const H = rows.length, W = rows[0].length;
+  const full = (x: number, y: number) => y >= 0 && y < H && x >= 0 && x < W && rows[y][x] !== '.';
+  const g: string[][] = Array.from({ length: H + 2 }, () => Array(W + 2).fill('.'));
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const c = rows[y][x];
+      if (c === '.') continue;
+      g[y + 1][x + 1] = c === 'd' ? 's' : !full(x, y - 1) || !full(x - 1, y) ? 'h' : !full(x, y + 1) || !full(x + 1, y) ? 's' : 'b';
+    }
+  }
+  const filled = g.map((row) => row.map((c) => c !== '.'));
+  for (let y = 0; y < H + 2; y++) {
+    for (let x = 0; x < W + 2; x++) {
+      if (filled[y][x]) continue;
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => filled[y + dy]?.[x + dx])) g[y][x] = 'o';
+    }
+  }
+  return g.map((row) => row.join(''));
+}
+
 /** Les icônes qu'on peut choisir pour une étiquette (sans celles de la navigation). */
 export const TAG_ICON_IDS = Object.keys(TAG_ICONS).filter((k) => k !== 'broom' && k !== 'coin');
 
