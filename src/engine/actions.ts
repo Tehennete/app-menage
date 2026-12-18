@@ -402,6 +402,10 @@ export function setSpread(state: AppState, on: boolean): AppState {
   return { ...state, rules: { ...state.rules, spread: on } };
 }
 
+export function setKeepLate(state: AppState, on: boolean): AppState {
+  return { ...state, rules: { ...state.rules, keepLate: on } };
+}
+
 export function setMaxPerDay(state: AppState, max: number | null): AppState {
   return { ...state, rules: { ...state.rules, maxPerDay: max === null ? null : Math.max(1, Math.round(max)) } };
 }

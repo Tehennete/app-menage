@@ -180,6 +180,11 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   tâche déjà cochée, la même icône corrige son temps. Dans les deux cas les points suivent la durée et
   l'estimation de la tâche s'ajuste (`setEntryMinutes` dans `src/engine/actions.ts` ; `typed` sur l'entrée du
   journal distingue un temps saisi d'un temps mesuré).
+- **Une tâche pas faite reste à la même personne** (Réglages > Ménage > Règles de répartition, décoché par
+  défaut) : une tâche en retard reste à qui l'avait le premier jour où elle était dans sa liste, au lieu d'être
+  redistribuée selon la charge. Elle change de main pendant une absence ou après un échange accepté, et si la
+  journée de cette personne est pleine elle attend plutôt que de passer à l'autre (`rules.keepLate` ; `dayPlan`
+  recalcule les journées passées, deux semaines au plus, pour retrouver à qui elle revenait).
 - **Maximum par jour** (Réglages > Règles de répartition) : au-delà, la tâche passe à l'autre
   s'il a de la place, sinon elle est reportée. Les tâches à heure fixe ne comptent pas.
 - **Cinq onglets** : Ménage (Aujourd'hui, Pièces, Semaine), Courses, Finances, Nous et Bilan.

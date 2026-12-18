@@ -708,7 +708,7 @@ function extras(cv: Canvas, kind: RoomKind) {
       break;
     case 'rangement':
       F.broom(cv, 26, 14, 22);
-      F.bucket(cv, 23, 35);
+      F.bucket(cv, 16, 36);
       break;
     default:
       clock(cv, 26, 8);

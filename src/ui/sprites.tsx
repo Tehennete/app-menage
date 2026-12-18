@@ -8,7 +8,7 @@ export { ACCESSORIES, ACCESSORY_IDS, COATS, COAT_IDS, coatLabel } from './catArt
 
 /* Pixel art rendu en SVG net à toutes les tailles. */
 
-interface Rect { x: number; y: number; w: number; fill: string }
+interface Rect { x: number; y: number; w: number; fill: string; op?: number }
 
 function toRects(rows: string[], pal: Palette): Rect[] {
   const out: Rect[] = [];
@@ -19,7 +19,8 @@ function toRects(rows: string[], pal: Palette): Rect[] {
       if (c === '.') { x++; continue; }
       let x2 = x;
       while (x2 < row.length && row[x2] === c) x2++;
-      out.push({ x, y, w: x2 - x, fill: pal[c] ?? 'currentColor' });
+      // « d » sans couleur à elle : la couleur du texte en demi-teinte (les icônes)
+      out.push(pal[c] ? { x, y, w: x2 - x, fill: pal[c] } : c === 'd' ? { x, y, w: x2 - x, fill: 'currentColor', op: 0.45 } : { x, y, w: x2 - x, fill: 'currentColor' });
       x = x2;
     }
   });
@@ -52,7 +53,7 @@ export function Pixels({ id, make, width, label }: { id: string; make: () => { r
       aria-hidden={label ? undefined : true}
     >
       {a.rects.map((r, i) => (
-        <rect key={i} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} />
+        <rect key={i} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} fillOpacity={r.op} />
       ))}
     </svg>
   );

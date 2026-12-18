@@ -13,7 +13,7 @@ import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task
 import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, afterOf, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, needsAllBefore, neverOf, swapFor, taskNames, taskWeight, weight } from '../engine/engine';
 import {
   HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, setEntryMinutes, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
-  addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, setSpread, uid, setPerson, startChrono, stopChrono, updateTask, pullTask, unpullTask,
+  addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, setSpread, setKeepLate, uid, setPerson, startChrono, stopChrono, updateTask, pullTask, unpullTask,
 } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { isStorageOk, parseBackup, replaceState, setDeviceMe, update, useNow, useStoreInfo } from '../store';
@@ -1068,6 +1068,13 @@ function RulesPanel({ state }: { state: AppState }) {
       </label>
       <span className="hint">
         Quand des tâches en retard s'accumulent, chacun ne reçoit que ce qui tient dans ses points du jour. Le reste attend les jours suivants, en commençant par les tâches qui reviennent souvent. Celles prévues pour aujourd'hui restent toujours.
+      </span>
+      <label className="checkline">
+        <input type="checkbox" checked={!!state.rules?.keepLate} onChange={(e) => update((s) => setKeepLate(s, e.target.checked))} />
+        <span>Une tâche pas faite reste à la même personne</span>
+      </label>
+      <span className="hint">
+        Si une tâche prévue pour quelqu'un n'est pas faite dans la journée, elle reste dans sa liste les jours suivants au lieu d'être redistribuée. Elle ne change de main que pendant une absence ou après un échange accepté.
       </span>
     </div>
   );

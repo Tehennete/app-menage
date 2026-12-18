@@ -736,11 +736,27 @@ export function basket(cv: Canvas, x: number, y: number, w = 10, h = 8) {
 
 /** Un balai appuyé au mur (5 × h) : le manche, la brosse en paille. */
 export function broom(cv: Canvas, x: number, y: number, h = 22) {
-  const L = layer(5, h);
-  L.vline(2, 0, h - 5, OAK.base);
-  L.rect(1, h - 5, 3, 1, '#e05252');
-  for (let j = 0; j < 4; j++) for (let i = 0; i < 5; i++) if (!(j === 0 && (i === 0 || i === 4))) L.set(i, h - 4 + j, i % 2 ? BRASS : GOLD);
-  place(cv, L, x, y, { shadow: true });
+  // Un balai de paille posé contre le mur : manche en bois, ligature rouge, paille en éventail rayée
+  const L = layer(8, h);
+  const top = h - 9;
+  L.vline(3, 0, top, OAK.base);
+  L.vline(4, 0, top, OAK.shade);
+  L.set(3, 0, OAK.hi);
+  const straw = ramp('#f2c14e');
+  const rows = [
+    '..aRRa..',
+    '..arra..',
+    '..HYYy..',
+    '.HYyYyb.',
+    '.HyYyYyb',
+    'HYyYyYyb',
+    'HyYyYyYb',
+    'YyYyYyYb',
+    'y.y.y.yb',
+  ];
+  const pal: Record<string, string> = { R: '#e05252', r: '#a8343f', a: '#7a2530', H: straw.hi, Y: straw.base, y: BRASS, b: straw.shade };
+  rows.forEach((row, j) => [...row].forEach((c, i) => { if (c !== '.') L.set(i, top + j, pal[c]); }));
+  place(cv, L, x - 1, y, { shadow: true });
 }
 
 /** Un seau (7 × 7) et son anse. */

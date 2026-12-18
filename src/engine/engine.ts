@@ -465,7 +465,12 @@ export interface DayPlan {
  * Plan d'une journée. Il est calculé à partir de l'état en début de journée
  * (journal des jours précédents), pour que la répartition ne bouge pas au fil des cases cochées.
  */
-export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLog(state.log)): DayPlan {
+/** Les journées passées déjà recalculées, pour retrouver à qui revenait une tâche en retard. */
+const pastPlans = new WeakMap<AppState, Map<ISODate, DayPlan>>();
+/** Jusqu'où on remonte pour retrouver à qui revenait une tâche en retard. */
+const KEEP_LOOKBACK = 14;
+
+export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLog(state.log), nested = false): DayPlan {
   // 1. Tâches dues en début de journée
   const due = new Map<string, { task: Task; due: ISODate; late: number; urgent: boolean; at?: string | null; chain?: ChainDue | null }>();
   for (const task of state.tasks) {
@@ -585,6 +590,24 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     const trigger = [...(idx.get(task.cycle.task) ?? [])].reverse().find((e) => e.date <= today && !laterThan(e, mine));
     return (trigger?.by ?? mine.by).find((p) => pool.includes(p)) ?? mine.by.find((p) => pool.includes(p));
   };
+  // Réglage « une tâche pas faite reste à la même personne » : on retrouve le premier jour où elle était
+  // dans la journée de quelqu'un (le plan de ce jour-là, tel qu'il était), et elle lui reste
+  const keepLate = !nested && !!state.rules?.keepLate;
+  const planOn = (day: ISODate): DayPlan => {
+    let m = pastPlans.get(state);
+    if (!m) pastPlans.set(state, (m = new Map()));
+    let p = m.get(day);
+    if (!p) m.set(day, (p = dayPlan(state, day, idx, true)));
+    return p;
+  };
+  const ownerOf = (task: Task, d: ISODate): PersonId | undefined => {
+    const floor = addDays(today, -KEEP_LOOKBACK);
+    for (let day = d > floor ? d : floor; day < today; day = addDays(day, 1)) {
+      const row = planOn(day).rows.find((r) => r.task.id === task.id && !r.done);
+      if (row) return row.assigned;
+    }
+    return undefined;
+  };
   const postponed: Task[] = [];
   const spreadOut: Task[] = [];
   const pulledPts: Record<PersonId, number> = {};
@@ -613,6 +636,10 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     } else {
       assigned = pickAuto(w, pool);
     }
+    // Pas faite le jour prévu : elle reste à qui l'avait (sauf si cette personne est absente ou exclue)
+    const owner = keepLate && late > 0 && task.assign.kind !== 'fixed' ? ownerOf(task, d) : undefined;
+    const kept = !!owner && pool.includes(owner);
+    if (kept) assigned = owner!;
     // Échange accepté pour aujourd'hui
     const swap = swapFor(state, task.id, today);
     if (swap && swap.status === 'accepted' && !away[swap.to]) assigned = swap.to;
@@ -625,7 +652,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     // Maximum de tâches par jour : on passe à quelqu'un qui a de la place, sinon on reporte
     if (max !== null && !timed(task) && !done && !pull && (count[assigned] ?? 0) >= max) {
       const free = pool.filter((p) => p !== assigned && count[p] < max);
-      if (task.assign.kind !== 'fixed' && free.length) assigned = pickAuto(w, free);
+      if (task.assign.kind !== 'fixed' && !kept && free.length) assigned = pickAuto(w, free);
       else {
         postponed.push(task);
         continue;
@@ -635,7 +662,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     // (décidé sans regarder ce qui est déjà coché, pour que la répartition ne bouge pas quand on coche)
     if (spread && late > 0 && !steady(task) && !pull && !roomFor(assigned, w)) {
       const free = pool.filter((p) => p !== assigned && roomFor(p, w));
-      if (task.assign.kind !== 'fixed' && !(swap && swap.status === 'accepted') && free.length) assigned = pickAuto(w, free);
+      if (task.assign.kind !== 'fixed' && !kept && !(swap && swap.status === 'accepted') && free.length) assigned = pickAuto(w, free);
       else if (done) {
         // Faite quand même : elle s'affiche, sans prendre la place des suivantes
         const row: PlanRow = { task, points: done.coveredBy ? w : done.points, planned: w, due: d, late, urgent, assigned: done.by[0] ?? assigned, done, at };

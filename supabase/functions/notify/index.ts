@@ -240,7 +240,9 @@ function capsFor(state, date) {
 * Plan d'une journée. Il est calculé à partir de l'état en début de journée
 * (journal des jours précédents), pour que la répartition ne bouge pas au fil des cases cochées.
 */
-function dayPlan(state, today, idx = indexLog(state.log)) {
+/** Les journées passées déjà recalculées, pour retrouver à qui revenait une tâche en retard. */
+const pastPlans = /* @__PURE__ */ new WeakMap();
+function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 	const due = /* @__PURE__ */ new Map();
 	for (const task of state.tasks) {
 		if (task.cycle.kind === "after") {
@@ -353,6 +355,21 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 		if (!mine) return void 0;
 		return ([...idx.get(task.cycle.task) ?? []].reverse().find((e) => e.date <= today && !laterThan(e, mine))?.by ?? mine.by).find((p) => pool.includes(p)) ?? mine.by.find((p) => pool.includes(p));
 	};
+	const keepLate = !nested && !!state.rules?.keepLate;
+	const planOn = (day) => {
+		let m = pastPlans.get(state);
+		if (!m) pastPlans.set(state, m = /* @__PURE__ */ new Map());
+		let p = m.get(day);
+		if (!p) m.set(day, p = dayPlan(state, day, idx, true));
+		return p;
+	};
+	const ownerOf = (task, d) => {
+		const floor = addDays(today, -14);
+		for (let day = d > floor ? d : floor; day < today; day = addDays(day, 1)) {
+			const row = planOn(day).rows.find((r) => r.task.id === task.id && !r.done);
+			if (row) return row.assigned;
+		}
+	};
 	const postponed = [];
 	const spreadOut = [];
 	const pulledPts = {};
@@ -374,6 +391,9 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 			const start = prev && prev.by.length === 1 ? ids.indexOf(prev.by[0]) : -1;
 			assigned = (start < 0 ? null : [...ids.slice(start + 1), ...ids.slice(0, start + 1)].find((p) => pool.includes(p))) ?? pickAuto(w, pool);
 		} else assigned = pickAuto(w, pool);
+		const owner = keepLate && late > 0 && task.assign.kind !== "fixed" ? ownerOf(task, d) : void 0;
+		const kept = !!owner && pool.includes(owner);
+		if (kept) assigned = owner;
 		const swap = swapFor(state, task.id, today);
 		if (swap && swap.status === "accepted" && !away[swap.to]) assigned = swap.to;
 		const pull = task.pulled && task.pulled.date === today ? task.pulled : null;
@@ -382,7 +402,7 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 		const done = chain ? null : todays.find((e) => !e.coveredBy) ?? todays[0] ?? null;
 		if (max !== null && !timed(task) && !done && !pull && (count[assigned] ?? 0) >= max) {
 			const free = pool.filter((p) => p !== assigned && count[p] < max);
-			if (task.assign.kind !== "fixed" && free.length) assigned = pickAuto(w, free);
+			if (task.assign.kind !== "fixed" && !kept && free.length) assigned = pickAuto(w, free);
 			else {
 				postponed.push(task);
 				continue;
@@ -390,7 +410,7 @@ function dayPlan(state, today, idx = indexLog(state.log)) {
 		}
 		if (spread && late > 0 && !steady(task) && !pull && !roomFor(assigned, w)) {
 			const free = pool.filter((p) => p !== assigned && roomFor(p, w));
-			if (task.assign.kind !== "fixed" && !(swap && swap.status === "accepted") && free.length) assigned = pickAuto(w, free);
+			if (task.assign.kind !== "fixed" && !kept && !(swap && swap.status === "accepted") && free.length) assigned = pickAuto(w, free);
 			else if (done) {
 				const row = {
 					task,

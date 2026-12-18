@@ -534,6 +534,11 @@ export interface Rules {
    * pour aujourd'hui restent. Absent = oui.
    */
   spread?: boolean;
+  /**
+   * Une tâche pas faite le jour prévu reste à la personne qui l'avait ce jour-là, les jours suivants,
+   * au lieu d'être redistribuée selon la charge. Absent = non.
+   */
+  keepLate?: boolean;
 }
 
 export type Level = 'ok' | 'todo' | 'urgent';

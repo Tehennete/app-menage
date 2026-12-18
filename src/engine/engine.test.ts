@@ -960,3 +960,66 @@ describe('prendre pour aujourd’hui une tâche qui attend', () => {
     expect(dayPlan(pullTask(s, 'c', MON, null, 1), MON).rows.find((r) => r.task.id === 'c')).toMatchObject({ assigned: 'p1', pulled: true });
   });
 });
+
+describe('une tâche pas faite reste à la même personne (réglage)', () => {
+  const TUE = addDays(MON, 1);
+  // Lundi, l'aspirateur revient à quelqu'un ; ce jour-là, cette personne fait aussi un gros imprévu,
+  // si bien que mardi, à la charge, l'aspirateur passerait à l'autre
+  const setup = (keepLate: boolean) => {
+    let s = stateWith([task('aspi', { minutes: 30 })]);
+    s = { ...s, rules: { ...s.rules, keepLate } };
+    const monday = dayPlan(s, MON).rows.find((r) => r.task.id === 'aspi')!.assigned;
+    const other = monday === 'p1' ? 'p2' : 'p1';
+    s = addOneOffDone(s, { name: 'Grand rangement', minutes: 90, hardness: 3, roomId: null }, [monday], MON, 1);
+    return { s, monday, other };
+  };
+
+  it('sans le réglage, le retard est redistribué selon la charge', () => {
+    const { s, other } = setup(false);
+    const row = dayPlan(s, TUE).rows.find((r) => r.task.id === 'aspi')!;
+    expect(row.late).toBe(1);
+    expect(row.assigned).toBe(other);
+  });
+
+  it('avec le réglage, elle reste à qui l\'avait le jour prévu, les jours suivants aussi', () => {
+    const { s, monday } = setup(true);
+    expect(dayPlan(s, TUE).rows.find((r) => r.task.id === 'aspi')!.assigned).toBe(monday);
+    expect(dayPlan(s, addDays(MON, 3)).rows.find((r) => r.task.id === 'aspi')!.assigned).toBe(monday);
+    // Le jour prévu lui-même ne change pas
+    expect(dayPlan(s, MON).rows.find((r) => r.task.id === 'aspi')!.assigned).toBe(monday);
+  });
+
+  it('absente le lendemain : la tâche passe à l\'autre ce jour-là, puis lui revient', () => {
+    const { s, monday, other } = setup(true);
+    const away = addAbsence(s, monday, TUE, TUE);
+    expect(dayPlan(away, TUE).rows.find((r) => r.task.id === 'aspi')!.assigned).toBe(other);
+    expect(dayPlan(away, addDays(MON, 2)).rows.find((r) => r.task.id === 'aspi')!.assigned).toBe(monday);
+  });
+
+  it('journée pleine : elle attend un autre jour au lieu de passer à l\'autre', () => {
+    const { s, monday } = setup(true);
+    // Celle qui avait la tâche n'a presque plus de points, et sa journée est déjà prise par une tâche quotidienne
+    // (son lundi est assez large pour que l'aspirateur lui revienne ce jour-là)
+    const caps = { ...s.caps, [monday]: [60, 5, 20, 20, 20, 20, 20] };
+    const daily = task('lit', { cycle: { kind: 'interval', every: 1 }, assign: { kind: 'fixed', person: monday }, startOn: TUE });
+    const full = { ...s, caps, weekCaps: { [MON]: caps }, tasks: [...s.tasks, daily] };
+    expect(dayPlan(full, MON).rows.find((r) => r.task.id === 'aspi')!.assigned).toBe(monday);
+    const plan = dayPlan(full, TUE);
+    // Elle n'est pas passée à l'autre : elle attend un jour où il y a de la place
+    expect(plan.rows.find((r) => r.task.id === 'aspi')).toBeUndefined();
+    expect(plan.spread.map((t) => t.id)).toContain('aspi');
+    // Sans le réglage, elle serait allée à l'autre
+    const free = dayPlan({ ...full, rules: { ...full.rules, keepLate: false } }, TUE).rows.find((r) => r.task.id === 'aspi');
+    expect(free?.assigned).not.toBe(monday);
+  });
+
+  it('une tâche attribuée à quelqu\'un en particulier ne change pas, et un échange accepté passe avant', () => {
+    let s = stateWith([task('fixe', { assign: { kind: 'fixed', person: 'p2' } })]);
+    s = { ...s, rules: { ...s.rules, keepLate: true } };
+    expect(dayPlan(s, TUE).rows.find((r) => r.task.id === 'fixe')!.assigned).toBe('p2');
+    const { s: base, monday, other } = setup(true);
+    let sw = proposeSwap(base, 'aspi', TUE, monday, other, 1);
+    sw = answerSwap(sw, sw.swaps[sw.swaps.length - 1].id, true, 2);
+    expect(dayPlan(sw, TUE).rows.find((r) => r.task.id === 'aspi')!.assigned).toBe(other);
+  });
+});
