@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
-import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight } from './engine';
+import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, dayTargets, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight } from './engine';
 import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, pullTask, unpullTask, checkTask, setEntryMinutes, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPerson, setupState, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
@@ -1021,5 +1021,29 @@ describe('une tâche pas faite reste à la même personne (réglage)', () => {
     let sw = proposeSwap(base, 'aspi', TUE, monday, other, 1);
     sw = answerSwap(sw, sw.swaps[sw.swaps.length - 1].id, true, 2);
     expect(dayPlan(sw, TUE).rows.find((r) => r.task.id === 'aspi')!.assigned).toBe(other);
+  });
+});
+
+describe('total du jour affiché', () => {
+  it('une tâche prévue pour l\'un, cochée par l\'autre : chacun peut encore arriver à 100 %', () => {
+    const s0 = stateWith([task('a', { assign: { kind: 'fixed', person: 'p1' } }), task('b', { assign: { kind: 'fixed', person: 'p1' } }), task('c', { assign: { kind: 'fixed', person: 'p2' } })]);
+    const w = dayPlan(s0, MON).rows[0].points;
+    expect(dayTargets(dayPlan(s0, MON))).toEqual({ p1: 2 * w, p2: w });
+    // Jennifer coche une tâche prévue pour Hugo : elle compte pour elle, et sort du total de Hugo
+    const s1 = checkTask(s0, 'a', ['p2'], MON, 1);
+    const plan = dayPlan(s1, MON);
+    expect(plan.planned.p1).toBe(2 * w); // le plan de la journée, lui, ne bouge pas
+    expect(dayTargets(plan)).toEqual({ p1: w, p2: 2 * w });
+    // Tout coché : 100 % pour les deux
+    const s2 = checkTask(checkTask(s1, 'b', ['p1'], MON, 2), 'c', ['p2'], MON, 3);
+    const end = dayPlan(s2, MON);
+    expect(dayTargets(end)).toEqual(end.done);
+  });
+
+  it('faite à deux : chacun sa part, et 100 % une fois cochée', () => {
+    const s = checkTask(stateWith([task('a', { assign: { kind: 'fixed', person: 'p1' } })]), 'a', ['p1', 'p2'], MON, 1);
+    const plan = dayPlan(s, MON);
+    expect(dayTargets(plan)).toEqual(plan.done);
+    expect(plan.done.p1).toBeGreaterThan(0);
   });
 });

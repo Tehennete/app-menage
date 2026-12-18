@@ -844,6 +844,17 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
 }
 
 /**
+ * Le total du jour de chacun, tel qu'on l'affiche : ce qu'il a fait aujourd'hui, plus ce qui reste à cocher dans
+ * sa liste. « Tout coché » fait donc toujours 100 %, même quand les tâches ont changé de main en cours de journée
+ * (une tâche prévue pour l'un, cochée par l'autre, compte pour celui qui l'a faite et sort du total du premier).
+ */
+export function dayTargets(plan: DayPlan): Record<PersonId, number> {
+  const out: Record<PersonId, number> = { ...plan.done };
+  for (const r of plan.rows) if (!r.done) out[r.assigned] = (out[r.assigned] ?? 0) + r.points;
+  return out;
+}
+
+/**
  * Range chaque suite juste sous la tâche qui la déclenche, quand les deux sont dans la liste (et la suite de la
  * suite sous celle-ci). Le reste garde son ordre.
  */

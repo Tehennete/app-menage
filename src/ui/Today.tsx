@@ -2,7 +2,7 @@ import { BackupReminder } from './Backup';
 import { IncomeReminderCard } from './Share';
 import { Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Chrono, ISODate, LogEntry, PersonId, Task } from '../engine/types';
-import { type LogIndex, type NextStep, type PlanRow, absenceOn, dayPlan, followWhen, lastEntry, sinceLabel, taskCycleShort, taskNames, taskWeight, weight } from '../engine/engine';
+import { type LogIndex, type NextStep, type PlanRow, absenceOn, dayPlan, dayTargets, followWhen, lastEntry, sinceLabel, taskCycleShort, taskNames, taskWeight, weight } from '../engine/engine';
 import { answerSwap, cancelSwap, checkTask, chronoOf, pullTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
@@ -125,6 +125,9 @@ export function Today({ state, today, idx, open }: Props) {
     (who === 'all' || (r.done ? r.done.by.includes(who) : r.assigned === who)) &&
     (room === 'all' || (room === 'global' ? r.task.roomId === null : r.task.roomId === room)) &&
     (group === 'all' || r.task.group === group);
+  // Ce qu'il a fait plus ce qui reste dans sa liste : tout coché, c'est 100 %
+  const targets = useMemo(() => dayTargets(plan), [plan]);
+
   /* Animations */
   const [recent, setRecent] = useState<Record<string, number>>({});
   // Une tâche qu'on vient de cocher reste un instant à sa place (le tampon, le chat qui saute) avant de descendre
@@ -277,7 +280,7 @@ export function Today({ state, today, idx, open }: Props) {
       <section className="card sumgrid">
         {people.map((p) => {
           const done = plan.done[p.id] ?? 0;
-          const planned = plan.planned[p.id] ?? 0;
+          const planned = targets[p.id] ?? 0;
           return (
             <div className="sumrow" key={p.id}>
               <Avatar person={p} size={28} />
