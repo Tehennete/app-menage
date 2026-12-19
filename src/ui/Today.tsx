@@ -6,7 +6,7 @@ import { type LogIndex, type NextStep, type PlanRow, absenceOn, dayPlan, dayScor
 import { answerSwap, cancelSwap, checkTask, chronoOf, pullTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
-import { Avatar, Bar, Cats, type Modal, chronoMinutes, clockOf, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar, HeadCat, WhoButtons, useLongPress } from './common';
+import { Avatar, Cats, type Modal, chronoMinutes, clockOf, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar, HeadCat, WhoButtons, useLongPress } from './common';
 import { Cat, Icon, TagIcon, furColor } from './sprites';
 import { useMe } from '../sync/manager';
 import { todayNotes } from '../engine/together';
@@ -284,14 +284,11 @@ export function Today({ state, today, idx, open }: Props) {
             <div className="sumrow" key={p.id}>
               <Avatar person={p} size={28} />
               <span className="px sum-name">{p.name}{p.id === me ? <span className="me-tag">vous</span> : null}</span>
-              <Bar pct={goal ? (done / goal) * 100 : 0} color={furColor(p.fur)} paw />
-              <span className="px sum-pts">{pts(done)} / {pts(goal)} pts</span>
-              {/* Les points faits en plus de ses tâches du jour : ils n'agrandissent pas la barre, ils s'ajoutent */}
-              {extra > 0 ? (
-                <span className="sum-extra px">
-                  <Icon name="paw" size={12} /> +{pts(extra)} pts en plus
-                </span>
-              ) : null}
+              <ScoreBar done={done} goal={goal} extra={extra} color={furColor(p.fur)} />
+              <span className="px sum-pts">
+                {pts(done)} / {pts(goal)} pts
+                {extra > 0 ? <span className="sum-extra">+{pts(extra)} en plus</span> : null}
+              </span>
             </div>
           );
         })}
@@ -726,6 +723,42 @@ function useSlide(ref: RefObject<HTMLElement | null>, order: string) {
     }
   });
 }
+/**
+ * La barre du jour, toujours de la même taille : elle représente toute la journée de la personne, ses tâches
+ * prévues (à gauche du trait) et ce qu'elle a fait en plus (en or, à droite). Ajouter du travail en plus fait
+ * reculer le trait, avec un petit éclat doré. Tout fait, elle est pleine.
+ */
+function ScoreBar({ done, goal, extra, color }: { done: number; goal: number; extra: number; color: string }) {
+  const total = goal + extra;
+  const own = total ? (done / total) * 100 : 0;
+  const zone = total ? (goal / total) * 100 : 100;
+  const [gain, setGain] = useState<{ n: number; key: number } | null>(null);
+  const was = useRef(extra);
+  useEffect(() => {
+    const before = was.current;
+    was.current = extra;
+    if (extra <= before) return;
+    setGain({ n: Math.round((extra - before) * 10) / 10, key: Date.now() });
+    const t = window.setTimeout(() => setGain(null), 1200);
+    return () => window.clearTimeout(t);
+  }, [extra]);
+  return (
+    <div className="pawbar scorebar">
+      <div className={'bar' + (gain ? ' gain' : '')} style={{ height: 12 }}>
+        <div className="sb-own" style={{ width: own + '%', background: color }} />
+        {extra > 0 ? <div className="sb-extra" key={gain?.key ?? 0} style={{ left: zone + '%', width: 100 - zone + '%' }} /> : null}
+      </div>
+      {extra > 0 && goal > 0 ? <span className="sb-zone" style={{ left: zone + '%' }} aria-hidden="true" /> : null}
+      {own > 0 ? <span className="paw-tip" style={{ left: `clamp(7px, ${own}%, calc(100% - 7px))` }} /> : null}
+      {gain ? (
+        <span className="sb-pop px" key={gain.key} style={{ left: `clamp(16px, ${zone + (100 - zone) / 2}%, calc(100% - 16px))` }} aria-hidden="true">
+          +{pts(gain.n)}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function CheckButton({ row, onToggle, onLong }: { row: PlanRow; onToggle: () => void; onLong: () => void }) {
   // L'appui long ne sert qu'à une tâche pas encore cochée (pour une tâche faite, un toucher la décoche)
   const press = useLongPress(row.done ? onToggle : onLong, onToggle);

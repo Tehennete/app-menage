@@ -179,8 +179,10 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   l'ancienne ; il est coupé quand l'appareil demande moins d'animations.
 - **Le score du jour** (les barres en haut d'Aujourd'hui, `dayScores`) : l'objectif de chacun, ce sont ses tâches
   prévues ; tout coché fait 100 %. Ce qu'on fait en plus (tâche ponctuelle, tâche ajoutée à la main, récupérée ou
-  acceptée d'un autre, tâche d'un autre cochée) n'agrandit pas la barre : il s'affiche dessous, « +12 pts en
-  plus ». Une tâche prévue pour l'un et cochée par l'autre sort de l'objectif du premier.
+  acceptée d'un autre, tâche d'un autre cochée) ne change pas la taille de la barre : elle représente toute la
+  journée, la part prévue à gauche d'un trait et le travail en plus en or à droite (`ScoreBar` dans
+  `src/ui/Today.tsx`) ; chaque ajout fait reculer le trait avec un éclat doré. Sous les points : « +12 en plus ».
+  Une tâche prévue pour l'un et cochée par l'autre sort de l'objectif du premier.
 - **Le temps d'une tâche** : le chronomètre au bout de chaque ligne de la liste du jour ouvre une fenêtre avec deux
   choix. Lancer un chrono (l'icône s'allume, et cocher la tâche enregistre la durée mesurée), ou entrer le temps
   passé à la main, pour les fois où on ne l'a pas chronométrée mais où elle a duré bien plus que prévu. Sur une

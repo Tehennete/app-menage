@@ -113,8 +113,19 @@ h3 { font-family: var(--pixel); font-weight: 600; font-size: 16px; color: var(--
 .sumrow { display: contents; }
 .sum-name { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sum-pts { font-size: 15px; text-align: right; }
-/* Les points faits en plus, sous la barre */
-.sum-extra { grid-column: 3 / -1; justify-self: end; display: inline-flex; align-items: center; gap: 5px; margin-top: -6px; font-size: 13px; color: var(--accent); }
+/* La barre du jour : la part prévue à gauche du trait, les points en plus en or à droite */
+.sum-extra { display: block; font-size: 12px; line-height: 1; margin-top: 3px; color: var(--accent); }
+.scorebar .bar > div { position: absolute; top: 0; bottom: 0; }
+.scorebar .sb-own { left: 0; }
+.scorebar .sb-extra { background: repeating-linear-gradient(135deg, #ffd34d 0 4px, #f2a93b 4px 8px); transition: left 0.5s steps(8, end), width 0.5s steps(8, end); }
+.scorebar .sb-own { transition: width 0.5s steps(10, end); }
+.scorebar .sb-zone { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text, #eef3f8); box-shadow: 0 0 0 1px var(--line); transition: left 0.5s steps(8, end); z-index: 2; pointer-events: none; }
+/* Un travail en plus : l'or s'allume et un « +4 » s'envole */
+.scorebar .bar.gain .sb-extra { animation: sb-flash 0.9s steps(6, end); }
+@keyframes sb-flash { 0% { filter: brightness(1.9) saturate(.6); } 40% { filter: brightness(1.4); } 100% { filter: none; } }
+.scorebar .sb-pop { position: absolute; bottom: 10px; transform: translateX(-50%); font-size: 13px; color: var(--accent); text-shadow: 0 2px 0 var(--line); pointer-events: none; animation: sb-pop 1.1s ease-out forwards; z-index: 3; }
+@keyframes sb-pop { 0% { opacity: 0; transform: translate(-50%, 6px) scale(.6); } 20% { opacity: 1; transform: translate(-50%, 0) scale(1.15); } 70% { opacity: 1; transform: translate(-50%, -8px) scale(1); } 100% { opacity: 0; transform: translate(-50%, -14px); } }
+@media (prefers-reduced-motion: reduce) { .scorebar .bar.gain .sb-extra, .scorebar .sb-pop { animation: none; } .scorebar .sb-pop { display: none; } }
 .chrono-banner { display: flex; align-items: center; gap: 10px; border-color: var(--accent); }
 .chrono-time { font-size: 20px; color: var(--accent); }
 .row { display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 2px; background: var(--card); border: 2px solid var(--line); box-shadow: 3px 3px 0 var(--line); }
