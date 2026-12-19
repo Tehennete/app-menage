@@ -353,6 +353,16 @@ export function proposeSwap(state: AppState, taskId: string, date: ISODate, from
   return { ...state, swaps: [...swaps, { id: uid(), taskId, date, from, to, status: 'pending', at: now }] };
 }
 
+/**
+ * Récupère pour soi une tâche prévue pour quelqu'un d'autre ce jour-là : pas besoin de son accord, c'est un coup
+ * de main. L'échange est noté comme accepté, ce qui la passe dans sa liste et prévient l'autre (« Hugo prend … »).
+ */
+export function takeTask(state: AppState, taskId: string, date: ISODate, from: PersonId, me: PersonId, now: number): AppState {
+  if (from === me) return state;
+  const swaps = state.swaps.filter((s) => !(s.taskId === taskId && s.date === date));
+  return { ...state, swaps: [...swaps, { id: uid(), taskId, date, from, to: me, status: 'accepted', at: now }] };
+}
+
 export function answerSwap(state: AppState, id: string, accept: boolean, now: number): AppState {
   return { ...state, swaps: state.swaps.map((s) => (s.id === id ? { ...s, status: accept ? 'accepted' : 'declined', at: now } : s)) };
 }

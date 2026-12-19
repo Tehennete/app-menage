@@ -13,7 +13,7 @@ import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task
 import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, afterOf, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, needsAllBefore, neverOf, swapFor, taskNames, taskWeight, weight } from '../engine/engine';
 import {
   HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, setEntryMinutes, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
-  addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, renameGroup, renameRoom, setMaxPerDay, setSpread, setKeepLate, uid, setPerson, startChrono, stopChrono, updateTask, pullTask, unpullTask,
+  addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, takeTask, renameGroup, renameRoom, setMaxPerDay, setSpread, setKeepLate, uid, setPerson, startChrono, stopChrono, updateTask, pullTask, unpullTask,
 } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { isStorageOk, parseBackup, replaceState, setDeviceMe, update, useNow, useStoreInfo } from '../store';
@@ -241,12 +241,23 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
         </button>
       ) : null}
 
-      {row ? (
+      {row && !row.done ? (
         swap && swap.status === 'pending' ? (
           <div className="card col">
             <span className="sub">Proposée à {personOf(state, swap.to).name} aujourd'hui, en attente de réponse.</span>
             <button type="button" className="btn" onClick={() => update((s) => cancelSwap(s, swap.id))}>Annuler la proposition</button>
           </div>
+        ) : swap && swap.status === 'accepted' && me && swap.to === me ? (
+          // Je l'ai récupérée (ou acceptée) : je peux la rendre
+          <div className="card col">
+            <span className="sub">Prise à la place de {personOf(state, swap.from).name} aujourd'hui.</span>
+            <button type="button" className="btn" onClick={() => update((s) => cancelSwap(s, swap.id))}>La rendre à {personOf(state, swap.from).name}</button>
+          </div>
+        ) : me && row.assigned !== me ? (
+          // La tâche de quelqu'un d'autre : je la prends, tout simplement
+          <button type="button" className="btn" onClick={() => { update((s) => takeTask(s, id, today, row.assigned, me, Date.now())); close(); }}>
+            Récupérer la tâche
+          </button>
         ) : (
           <SwapPicker state={state} today={today} from={row.assigned} onPick={(to) => { update((s) => proposeSwap(s, id, today, row.assigned, to, Date.now())); close(); }} />
         )
@@ -383,15 +394,19 @@ export function TimeSheet({ state, today, idx, id, close }: { state: AppState; t
   );
 }
 
-/** « Proposer à ... » : une seule personne possible en couple, un choix au-delà. */
+/** « Proposer à … » une de mes tâches : directement à l'autre en duo ; à plusieurs, on choisit ensuite à qui. */
 function SwapPicker({ state, today, from, onPick }: { state: AppState; today: ISODate; from: PersonId; onPick: (to: PersonId) => void }) {
+  const [choosing, setChoosing] = useState(false);
   const others = peopleOf(state).filter((p) => p.id !== from && !isAbsent(state, p.id, today));
   if (!others.length) return null;
   if (others.length === 1) {
     return <button type="button" className="btn" onClick={() => onPick(others[0].id)}>Proposer à {others[0].name} pour aujourd'hui</button>;
   }
+  if (!choosing) {
+    return <button type="button" className="btn" aria-expanded={false} onClick={() => setChoosing(true)}>Proposer à…</button>;
+  }
   return (
-    <Field label="Proposer pour aujourd'hui à">
+    <Field label="À qui la proposer pour aujourd'hui ?">
       <div className="who">
         {others.map((p) => (
           <button key={p.id} type="button" className="btn" onClick={() => onPick(p.id)}>

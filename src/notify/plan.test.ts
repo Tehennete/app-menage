@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerSwap, checkTask, proposeSwap, seedState, setPushDevice, toggleThanks } from '../engine/actions';
+import { answerSwap, cancelSwap, checkTask, proposeSwap, takeTask, seedState, setPushDevice, toggleThanks } from '../engine/actions';
 import { dayPlan } from '../engine/engine';
 import type { AppState } from '../engine/types';
 import { addNote, markRead } from '../engine/together';
@@ -205,6 +205,20 @@ describe('notifications entre nous', () => {
     expect(at({ ...no, swaps: no.swaps.map((x) => ({ ...x, status: 'declined' as const })) }, 'p1')[0].title).toBe(`Jennifer ne prend pas « ${task.name} »`);
     // Une proposition pour un jour passé ne s'annonce plus
     expect(notesFor(s, 'p1', QUIET, '2026-12-08', '09:00', new Set(), NOW + 130_000)).toEqual([]);
+  });
+
+  it("une tâche récupérée passe chez celui qui la prend, et prévient celui qui l'avait, sans rien lui demander", () => {
+    const base = seedState(MON);
+    const task = dayPlan(base, MON).rows.find((r) => r.assigned === 'p2')!.task;
+    const s = takeTask(base, task.id, MON, 'p2', 'p1', NOW);
+    expect(s.swaps).toHaveLength(1);
+    expect(s.swaps[0]).toMatchObject({ from: 'p2', to: 'p1', status: 'accepted' });
+    expect(dayPlan(s, MON).rows.find((r) => r.task.id === task.id)!.assigned).toBe('p1');
+    expect(at(s, 'p2')).toEqual([{ tag: 'reponse:' + s.swaps[0].id, title: `Hugo prend « ${task.name} »`, body: "C'est noté pour aujourd'hui." }]);
+    expect(at(s, 'p1')).toEqual([]);
+    // Récupérer sa propre tâche ne fait rien ; la rendre (annuler) la remet à l'autre
+    expect(takeTask(base, task.id, MON, 'p1', 'p1', NOW)).toBe(base);
+    expect(dayPlan(cancelSwap(s, s.swaps[0].id), MON).rows.find((r) => r.task.id === task.id)!.assigned).toBe('p2');
   });
 
   it('les mercis du moment sont annoncés ensemble, et jamais deux fois', () => {

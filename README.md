@@ -152,7 +152,10 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
 - **Cocher** une tâche : avec un compte, c'est la personne connectée qui est créditée ;
   sans compte, la personne prévue. La fiche de la tâche permet de choisir.
 - **Merci** : le cœur sur une tâche faite par l'autre. Il reçoit un message sur son appareil.
-- **Échange** : depuis la fiche d'une tâche du jour, « Proposer à ... ». L'autre accepte ou refuse.
+- **Échange** : depuis la fiche d'une de ses tâches du jour, « Proposer à Jennifer » en duo, ou « Proposer à… »
+  puis le choix de la personne à plusieurs. L'autre accepte ou refuse. Sur la tâche de quelqu'un d'autre, la fiche
+  propose « Récupérer la tâche » : elle passe aussitôt chez soi, sans rien demander (`takeTask`, un échange noté
+  accepté), l'autre en est prévenu et on peut la lui rendre.
 - **Absence** : onglet Semaine. Les tâches passent à l'autre, et ces jours-là ne comptent
   pas pour les médailles.
 - **Sons** : un son par personne (Réglages), synthétisé en direct par `src/ui/sounds.ts`.
