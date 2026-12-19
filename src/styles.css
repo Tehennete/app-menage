@@ -113,6 +113,8 @@ h3 { font-family: var(--pixel); font-weight: 600; font-size: 16px; color: var(--
 .sumrow { display: contents; }
 .sum-name { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sum-pts { font-size: 15px; text-align: right; }
+/* Les points faits en plus, sous la barre */
+.sum-extra { grid-column: 3 / -1; justify-self: end; display: inline-flex; align-items: center; gap: 5px; margin-top: -6px; font-size: 13px; color: var(--accent); }
 .chrono-banner { display: flex; align-items: center; gap: 10px; border-color: var(--accent); }
 .chrono-time { font-size: 20px; color: var(--accent); }
 .row { display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 2px; background: var(--card); border: 2px solid var(--line); box-shadow: 3px 3px 0 var(--line); }

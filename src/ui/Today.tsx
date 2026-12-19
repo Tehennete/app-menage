@@ -2,7 +2,7 @@ import { BackupReminder } from './Backup';
 import { IncomeReminderCard } from './Share';
 import { Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Chrono, ISODate, LogEntry, PersonId, Task } from '../engine/types';
-import { type LogIndex, type NextStep, type PlanRow, absenceOn, dayPlan, dayTargets, followWhen, lastEntry, sinceLabel, taskCycleShort, taskNames, taskWeight, weight } from '../engine/engine';
+import { type LogIndex, type NextStep, type PlanRow, absenceOn, dayPlan, dayScores, followWhen, lastEntry, sinceLabel, taskCycleShort, taskNames, taskWeight, weight } from '../engine/engine';
 import { answerSwap, cancelSwap, checkTask, chronoOf, pullTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
@@ -126,7 +126,7 @@ export function Today({ state, today, idx, open }: Props) {
     (room === 'all' || (room === 'global' ? r.task.roomId === null : r.task.roomId === room)) &&
     (group === 'all' || r.task.group === group);
   // Ce qu'il a fait plus ce qui reste dans sa liste : tout coché, c'est 100 %
-  const targets = useMemo(() => dayTargets(plan), [plan]);
+  const scores = useMemo(() => dayScores(state, plan, today), [state, plan, today]);
 
   /* Animations */
   const [recent, setRecent] = useState<Record<string, number>>({});
@@ -279,14 +279,19 @@ export function Today({ state, today, idx, open }: Props) {
 
       <section className="card sumgrid">
         {people.map((p) => {
-          const done = plan.done[p.id] ?? 0;
-          const planned = targets[p.id] ?? 0;
+          const { done, goal, extra } = scores[p.id] ?? { done: 0, goal: 0, extra: 0 };
           return (
             <div className="sumrow" key={p.id}>
               <Avatar person={p} size={28} />
               <span className="px sum-name">{p.name}{p.id === me ? <span className="me-tag">vous</span> : null}</span>
-              <Bar pct={planned ? (done / planned) * 100 : done ? 100 : 0} color={furColor(p.fur)} paw />
-              <span className="px sum-pts">{pts(done)} / {pts(planned)} pts</span>
+              <Bar pct={goal ? (done / goal) * 100 : 0} color={furColor(p.fur)} paw />
+              <span className="px sum-pts">{pts(done)} / {pts(goal)} pts</span>
+              {/* Les points faits en plus de ses tâches du jour : ils n'agrandissent pas la barre, ils s'ajoutent */}
+              {extra > 0 ? (
+                <span className="sum-extra px">
+                  <Icon name="paw" size={12} /> +{pts(extra)} pts en plus
+                </span>
+              ) : null}
             </div>
           );
         })}

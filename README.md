@@ -177,9 +177,10 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   glisse en bas de la liste du jour, et les autres remontent ; décochée, elle reprend sa place parmi celles à faire.
   Le glissement (`useSlide` dans `src/ui/Today.tsx`) note la position de chaque ligne et la fait partir de
   l'ancienne ; il est coupé quand l'appareil demande moins d'animations.
-- **Le total du jour** (les barres en haut d'Aujourd'hui) : ce que chacun a fait aujourd'hui plus ce qui reste à
-  cocher dans sa liste (`dayTargets`). Tout coché fait 100 %, même si une tâche a changé de main en cours de
-  journée. `plan.planned` reste le plan de la journée, utilisé pour la répartition.
+- **Le score du jour** (les barres en haut d'Aujourd'hui, `dayScores`) : l'objectif de chacun, ce sont ses tâches
+  prévues ; tout coché fait 100 %. Ce qu'on fait en plus (tâche ponctuelle, tâche ajoutée à la main, récupérée ou
+  acceptée d'un autre, tâche d'un autre cochée) n'agrandit pas la barre : il s'affiche dessous, « +12 pts en
+  plus ». Une tâche prévue pour l'un et cochée par l'autre sort de l'objectif du premier.
 - **Le temps d'une tâche** : le chronomètre au bout de chaque ligne de la liste du jour ouvre une fenêtre avec deux
   choix. Lancer un chrono (l'icône s'allume, et cocher la tâche enregistre la durée mesurée), ou entrer le temps
   passé à la main, pour les fois où on ne l'a pas chronométrée mais où elle a duré bien plus que prévu. Sur une

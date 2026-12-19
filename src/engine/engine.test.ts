@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
-import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, dayTargets, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight } from './engine';
-import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, pullTask, unpullTask, checkTask, setEntryMinutes, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPerson, setupState, toggleThanks } from './actions';
+import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, dayScores, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight } from './engine';
+import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, takeTask, pullTask, unpullTask, checkTask, setEntryMinutes, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPerson, setupState, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
 const THU = '2026-12-10';
@@ -932,6 +932,8 @@ describe('prendre pour aujourd’hui une tâche qui attend', () => {
     expect(plan.spread.map((t) => t.id)).toEqual(['frigo']);
     // La journée grandit d'autant : 20 + 10 points
     expect(plan.planned.p1).toBe(before.planned.p1 + weight(9, 3));
+    // Mais pas l'objectif affiché : elle compte « en plus » une fois faite
+    expect(dayScores(s, plan, MON).p1.goal).toBe(before.planned.p1);
     // Le lendemain, la marque ne vaut plus : elle attend de nouveau
     expect(dayPlan(s, addDays(MON, 1)).rows.some((r) => r.task.id === 'four' && r.pulled)).toBe(false);
     // Remise à plus tard
@@ -942,6 +944,8 @@ describe('prendre pour aujourd’hui une tâche qui attend', () => {
     expect(plan.rows.find((r) => r.task.id === 'four')!.done).not.toBeNull();
     expect(plan.done.p1).toBe(weight(9, 3));
     expect(s.tasks.find((t) => t.id === 'four')!.pulled).toBeNull();
+    // Faite : toujours en plus, l'objectif n'a pas bougé
+    expect(dayScores(s, plan, MON).p1).toEqual({ done: 0, goal: before.planned.p1, extra: weight(9, 3) });
   });
 
   it('prise par quelqu’un d’autre que la personne prévue, et au-delà du maximum par jour', () => {
@@ -1024,26 +1028,45 @@ describe('une tâche pas faite reste à la même personne (réglage)', () => {
   });
 });
 
-describe('total du jour affiché', () => {
-  it('une tâche prévue pour l\'un, cochée par l\'autre : chacun peut encore arriver à 100 %', () => {
-    const s0 = stateWith([task('a', { assign: { kind: 'fixed', person: 'p1' } }), task('b', { assign: { kind: 'fixed', person: 'p1' } }), task('c', { assign: { kind: 'fixed', person: 'p2' } })]);
-    const w = dayPlan(s0, MON).rows[0].points;
-    expect(dayTargets(dayPlan(s0, MON))).toEqual({ p1: 2 * w, p2: w });
-    // Jennifer coche une tâche prévue pour Hugo : elle compte pour elle, et sort du total de Hugo
-    const s1 = checkTask(s0, 'a', ['p2'], MON, 1);
-    const plan = dayPlan(s1, MON);
-    expect(plan.planned.p1).toBe(2 * w); // le plan de la journée, lui, ne bouge pas
-    expect(dayTargets(plan)).toEqual({ p1: w, p2: 2 * w });
-    // Tout coché : 100 % pour les deux
-    const s2 = checkTask(checkTask(s1, 'b', ['p1'], MON, 2), 'c', ['p2'], MON, 3);
-    const end = dayPlan(s2, MON);
-    expect(dayTargets(end)).toEqual(end.done);
+describe('score du jour affiché', () => {
+  const fixed = (p: string): Assign => ({ kind: 'fixed', person: p });
+  const base = () => stateWith([task('a', { assign: fixed('p1') }), task('b', { assign: fixed('p1') }), task('c', { assign: fixed('p2') })]);
+  const w = () => dayPlan(base(), MON).rows[0].points;
+
+  it('l\'objectif, ce sont ses tâches prévues ; tout coché fait 100 %', () => {
+    let s = base();
+    expect(dayScores(s, dayPlan(s, MON), MON)).toEqual({ p1: { done: 0, goal: 2 * w(), extra: 0 }, p2: { done: 0, goal: w(), extra: 0 } });
+    s = checkTask(checkTask(s, 'a', ['p1'], MON, 1), 'b', ['p1'], MON, 2);
+    expect(dayScores(s, dayPlan(s, MON), MON).p1).toEqual({ done: 2 * w(), goal: 2 * w(), extra: 0 });
   });
 
-  it('faite à deux : chacun sa part, et 100 % une fois cochée', () => {
-    const s = checkTask(stateWith([task('a', { assign: { kind: 'fixed', person: 'p1' } })]), 'a', ['p1', 'p2'], MON, 1);
-    const plan = dayPlan(s, MON);
-    expect(dayTargets(plan)).toEqual(plan.done);
-    expect(plan.done.p1).toBeGreaterThan(0);
+  it('une tâche prévue pour l\'un, cochée par l\'autre : elle sort de l\'objectif du premier, et compte en plus pour l\'autre', () => {
+    const s = checkTask(base(), 'a', ['p2'], MON, 1);
+    const sc = dayScores(s, dayPlan(s, MON), MON);
+    expect(sc.p1).toEqual({ done: 0, goal: w(), extra: 0 });
+    expect(sc.p2).toEqual({ done: 0, goal: w(), extra: w() });
+  });
+
+  it('une tâche ponctuelle, ou récupérée d\'un autre, n\'agrandit pas l\'objectif : elle compte en plus', () => {
+    let s = addOneOffDone(base(), { name: 'Grand rangement', minutes: 30, hardness: 3, roomId: null }, ['p1'], MON, 1);
+    let sc = dayScores(s, dayPlan(s, MON), MON);
+    expect(sc.p1.goal).toBe(2 * w());
+    expect(sc.p1.extra).toBe(dayPlan(s, MON).done.p1);
+    // Hugo récupère la tâche de Jennifer : pas dans son objectif, ni dans celui de Jennifer
+    s = takeTask(base(), 'c', MON, 'p2', 'p1', 2);
+    sc = dayScores(s, dayPlan(s, MON), MON);
+    expect(sc.p1.goal).toBe(2 * w());
+    expect(sc.p2.goal).toBe(0);
+    s = checkTask(s, 'c', ['p1'], MON, 3);
+    sc = dayScores(s, dayPlan(s, MON), MON);
+    expect(sc.p1).toEqual({ done: 0, goal: 2 * w(), extra: w() });
+  });
+
+  it('faite à deux : chacun sa part dans son objectif', () => {
+    const s = checkTask(base(), 'a', ['p1', 'p2'], MON, 1);
+    const sc = dayScores(s, dayPlan(s, MON), MON);
+    expect(sc.p1.done).toBe(w() / 2);
+    expect(sc.p1.goal).toBe(w() / 2 + w());
+    expect(sc.p2.extra).toBe(w() / 2);
   });
 });

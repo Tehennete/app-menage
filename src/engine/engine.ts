@@ -422,6 +422,8 @@ export interface PlanRow {
   early?: boolean;
   /** Ajoutée à la main : elle attendait un jour moins chargé, quelqu'un l'a prise pour aujourd'hui. */
   pulled?: boolean;
+  /** Faite en plus de la journée prévue (une tâche en retard faite alors que la journée était pleine). */
+  extra?: boolean;
 }
 
 /** Une tâche « à la suite » qui n'est pas encore à faire, mais qu'une tâche de la journée va déclencher. */
@@ -791,6 +793,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
       rows.push({ task: u.task, points: w, planned: w, due: u.due, late: diffDays(today, u.due), urgent: false, assigned, done: null, at: null, bonus: true, early: true });
     }
   }
+  for (const r of rows) if (!counted.has(r.task.id) && !r.bonus) r.extra = true;
   // Une tâche faite compte pour ses points réels (chrono) : le total prévu suit, et « tout fait » fait 100 %
   for (const r of rows) {
     if (!r.done || r.done.coveredBy || r.points === r.done.points) continue;
@@ -843,14 +846,41 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
   return { rows: chained, next, waiting, postponed, spread: spreadOut, skipped, extras, planned, done, gained };
 }
 
+export interface DayScore {
+  /** Ce qui était prévu pour la personne et qu'elle a fait. */
+  done: number;
+  /** Son objectif du jour : ses tâches prévues, faites ou à faire. Tout coché = 100 %. */
+  goal: number;
+  /** Ce qu'elle a fait en plus : tâches ajoutées à la main, récupérées ou acceptées, tâches des autres, imprévus. */
+  extra: number;
+}
+
 /**
- * Le total du jour de chacun, tel qu'on l'affiche : ce qu'il a fait aujourd'hui, plus ce qui reste à cocher dans
- * sa liste. « Tout coché » fait donc toujours 100 %, même quand les tâches ont changé de main en cours de journée
- * (une tâche prévue pour l'un, cochée par l'autre, compte pour celui qui l'a faite et sort du total du premier).
+ * Le score du jour de chacun, tel qu'on l'affiche. L'objectif, ce sont ses tâches prévues : une tâche qu'on
+ * s'ajoute, qu'on récupère d'un autre ou qu'un autre nous passe ne l'agrandit pas, elle compte « en plus ».
+ * Une tâche prévue pour l'un et faite par l'autre sort de l'objectif du premier et compte en plus pour l'autre.
  */
-export function dayTargets(plan: DayPlan): Record<PersonId, number> {
-  const out: Record<PersonId, number> = { ...plan.done };
-  for (const r of plan.rows) if (!r.done) out[r.assigned] = (out[r.assigned] ?? 0) + r.points;
+export function dayScores(state: AppState, plan: DayPlan, today: ISODate): Record<PersonId, DayScore> {
+  const out: Record<PersonId, DayScore> = {};
+  const get = (p: PersonId) => (out[p] ??= { done: 0, goal: 0, extra: 0 });
+  for (const p of Object.keys(plan.done)) get(p);
+  for (const r of plan.rows) {
+    const p = r.assigned;
+    const swap = swapFor(state, r.task.id, today);
+    // Ajoutée par la personne elle-même, ou venue d'un autre : ce n'est pas son plan du jour
+    if (r.extra || r.pulled || (swap && swap.status === 'accepted' && swap.to === p)) continue;
+    const s = get(p);
+    if (!r.done) s.goal += r.points;
+    else if (!r.done.coveredBy) {
+      const mine = share(r.done, p);
+      s.goal += mine;
+      s.done += mine;
+    }
+  }
+  for (const [p, total] of Object.entries(plan.done)) {
+    const s = get(p);
+    s.extra = Math.max(0, Math.round((total - s.done) * 10) / 10);
+  }
   return out;
 }
 

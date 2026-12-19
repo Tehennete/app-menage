@@ -583,6 +583,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 			early: true
 		});
 	}
+	for (const r of rows) if (!counted.has(r.task.id) && !r.bonus) r.extra = true;
 	for (const r of rows) {
 		if (!r.done || r.done.coveredBy || r.points === r.done.points) continue;
 		if (counted.has(r.task.id) && r.assigned in planned) planned[r.assigned] += r.done.points - r.points;
