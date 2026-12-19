@@ -94,7 +94,7 @@ export function Medal({ size = 44, label }: { size?: number; label?: string }) {
 
 /* ---------- Icônes d'une couleur, qui prennent la couleur du texte ---------- */
 
-const ICONS = {
+export const ICONS = {
   paw: ['...TT.TT...', '...TT.TT...', 'TT.......TT', 'TT..TTT..TT', '...TTTTT...', '..TTTTTTT..', '..TTTTTTT..', '...TTTTT...'],
   today: ['.....LL.....', '.....LL.....', '.L........L.', '...LLLLLL...', '...LLLLLL...', 'LL.LLLLLL.LL', 'LL.LLLLLL.LL', '...LLLLLL...', '...LLLLLL...', '.L........L.', '.....LL.....', '.....LL.....'],
   rooms: ['.....LL.....', '....LLLL....', '...LLLLLL...', '..LLLLLLLL..', '.LLLLLLLLLL.', 'LLLLLLLLLLLL', '.LLLLLLLLLL.', '.LLLLLLLLLL.', '.LLLL..LLLL.', '.LLLL..LLLL.', '.LLLL..LLLL.', '.LLLL..LLLL.'],

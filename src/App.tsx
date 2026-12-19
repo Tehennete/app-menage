@@ -6,7 +6,8 @@ import { LOCAL, setDeviceMe, setScope, update, useAppState, useStoreInfo, useTod
 import { publishHousehold, signOut, useMe, useSyncStatus } from './sync/manager';
 import { supabase } from './sync/client';
 import { type Modal, leaveBlocked, useWide } from './ui/common';
-import { Cat, Icon, ItemIcon, type IconName } from './ui/sprites';
+import { Cat, Icon, type IconName } from './ui/sprites';
+import { NavIcon } from './ui/navAnim';
 import { Today } from './ui/Today';
 import { Rooms } from './ui/Rooms';
 import { warmRooms } from './ui/Apartment';
@@ -36,15 +37,13 @@ import { Tour, initTour, useTourWanted } from './ui/tour';
 
 type Tab = 'menage' | 'courses' | 'finances' | 'nous' | 'bilan';
 type Sub = 'today' | 'rooms' | 'week';
-/** Les onglets du bas : des icônes en petits objets, grises, et jaune pour l'onglet ouvert. */
-const NAV_YELLOW = '#ffd34d';
-const NAV_GREY = '#a9b3c4';
-const TABS: { id: Tab; label: string; icon: IconName; color: string }[] = [
-  { id: 'menage', label: 'Ménage', icon: 'broom', color: NAV_YELLOW },
-  { id: 'courses', label: 'Courses', icon: 'cart', color: NAV_YELLOW },
-  { id: 'finances', label: 'Finances', icon: 'coin', color: NAV_YELLOW },
-  { id: 'nous', label: 'Nous', icon: 'us', color: NAV_YELLOW },
-  { id: 'bilan', label: 'Bilan', icon: 'bilan', color: NAV_YELLOW },
+/** Les onglets du bas (leurs icônes animées sont dans ui/navAnim). */
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'menage', label: 'Ménage' },
+  { id: 'courses', label: 'Courses' },
+  { id: 'finances', label: 'Finances' },
+  { id: 'nous', label: 'Nous' },
+  { id: 'bilan', label: 'Bilan' },
 ];
 
 const PAGE_ORDER = ['menage:today', 'menage:rooms', 'menage:week', 'courses', 'finances', 'nous', 'bilan'];
@@ -361,7 +360,7 @@ export function App() {
         </span>
         {TABS.map((t) => (
           <button type="button" key={t.id} className={'navbtn' + (t.id === tab ? ' on' : '')} aria-current={t.id === tab ? 'page' : undefined} onClick={() => setTab(t.id)}>
-            <ItemIcon name={t.icon} color={t.id === tab ? t.color : NAV_GREY} size={26} />
+            <NavIcon tab={t.id} on={t.id === tab} size={30} />
             <span>{t.id === 'nous' ? togetherLabel(state) : t.label}</span>
             {t.id === 'nous' && unread ? <span className="navdot" aria-label={`${unread} mot${unread > 1 ? 's' : ''} non lu${unread > 1 ? 's' : ''}`}>{unread}</span> : null}
           </button>

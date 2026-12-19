@@ -226,6 +226,13 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
 - **Pièces et groupes** : choisis dans des menus, avec « + Nouvelle pièce » ou « + Nouveau
   groupe » en bas ; ajout, renommage et suppression dans les réglages.
 
+## Icônes des onglets du bas
+
+`src/ui/navAnim.tsx` : chaque onglet a son icône en petit objet de jeu (16 × 16), grise à l'arrêt et jaune quand
+l'onglet est ouvert, avec une courte animation en s'ouvrant (vaporisateur qui pschitte, caddie qui file, pièce qui
+tourne, cœur qui bat, coupe qui saute). Les images sont décrites par des lettres (L objet, d ombre, w reflet,
+e effet) ; `shadeFrame` ajoute reflet, ombre et contour. Pas d'animation si l'appareil demande moins de mouvement.
+
 ## Thèmes de saison
 
 Six thèmes de deux à trois semaines (Saint-Valentin, printemps, été, automne, Halloween, Noël) changent les couleurs, l'accessoire du chat du haut de page, ce qui flotte derrière les cartes et le décor des pièces. Les dates et les accessoires sont dans `src/ui/season.ts`, les couleurs à la fin de `src/styles.css`, le décor des pièces dans `seasonGround` et `seasonDecor` de `src/ui/roomHD.ts`. Chaque appareil peut les couper, en garder un ou les essayer tous (Réglages, onglet Moi).
