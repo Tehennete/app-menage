@@ -4,6 +4,7 @@
     "date": "2026-12-20",
     "items": [
       "Après le passage en caisse, le prix de chaque article se note depuis la dépense (« Dernier passage en caisse », ou la dépense dans Finances), même une fois le panier vidé.",
+      "Dans un ancien ticket, les articles se corrigent aussi : quantité, sorte, article coché à la place d'un autre (son prix suit), ligne à retirer ou oubli à ajouter.",
       "Un article déjà acheté reprend son dernier prix, en pâle : le toucher le garde, ou on le corrige.",
       "Photos : un bouton pour prendre la photo avec l'appareil, un autre pour la galerie."
     ]

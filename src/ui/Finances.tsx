@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AppState, Expense, ISODate, PersonId, SplitMode, Tag } from '../engine/types';
+import type { AppState, Expense, ISODate, PersonId, ShopItem, SplitMode, Tag } from '../engine/types';
 import {
   CURRENCIES, TAGS_VERSION, fastFoodCandidates, moveToFastFood, upgradeTags, balances, pairDebts, personTotals, decimalsOf, deleteExpense, deleteTag, ensureTags, evenValues, formatMoney, homeAmount, moneyInput, monthByTag,
   myShare, parseMoney, recordTransfer, redistribute, saveExpense, saveTag, settle, splitGap,
@@ -8,6 +8,7 @@ import { formatShort } from '../engine/dates';
 import { cartSummary, clearBought, inCart } from '../engine/together';
 import { estimate, pricesOn, setPricesOn } from '../engine/prices';
 import { lineLabel } from '../engine/together';
+import { addTicketLine, editTicketLine, removeTicketLine } from '../engine/ticket';
 import { AmountInput, PriceInput, UnitHint } from './linePrice';
 import { type ImportFile, applyImport, guessPeople, planImport, readSharedCsv, removeImported } from '../engine/tricount';
 import { uid } from '../engine/actions';
@@ -290,17 +291,50 @@ function Balances({ state, today, me, open }: { state: AppState; today: ISODate;
 
 /* ---------- Saisie d'une dépense ou d'un remboursement ---------- */
 
+/** Corriger une ligne d'un ancien ticket : l'article, la quantité, la sorte ; ou la retirer. */
+function TicketLineEditor({ item, expId, done }: { item: ShopItem; expId: string; done: () => void }) {
+  const [name, setName] = useState(item.name);
+  const [qty, setQty] = useState(item.qty ?? '');
+  const [type, setType] = useState(item.type ?? '');
+  const [brand, setBrand] = useState(item.brand ?? '');
+  const save = () => {
+    update((s) => editTicketLine(s, expId, item.id, { name, qty, sort: { type, brand } }, Date.now()));
+    done();
+  };
+  return (
+    <div className="card col tight lineeditor">
+      <input className="input" aria-label="Article" placeholder="Article" value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="input" aria-label="Quantité" placeholder="Quantité (2, x3, 500 g…)" value={qty} onChange={(e) => setQty(e.target.value)} />
+      <div className="grid2">
+        <input className="input" aria-label="Type" placeholder="Type (falafels…)" value={type} onChange={(e) => setType(e.target.value)} />
+        <input className="input" aria-label="Marque" placeholder="Marque" value={brand} onChange={(e) => setBrand(e.target.value)} />
+      </div>
+      <div className="grid3">
+        <button type="button" className="btn small primary" disabled={!name.trim()} onClick={save}>OK</button>
+        <button type="button" className="btn small" onClick={done}>Annuler</button>
+        <button type="button" className="btn small danger" onClick={() => { update((s) => removeTicketLine(s, expId, item.id, Date.now())); done(); }}>Retirer</button>
+      </div>
+      <span className="hint">Un autre nom d'article : la ligne passe à cet article (créé dans le catalogue s'il n'y est pas), avec son prix.</span>
+    </div>
+  );
+}
+
 /**
- * Dans la dépense d'un passage en caisse : le prix de chaque article, ticket en main. Ils rejoignent l'historique
- * des articles (et le prix habituel), même une fois le panier vidé.
+ * Dans la dépense d'un passage en caisse : les articles du ticket, ticket en main. Leurs prix rejoignent
+ * l'historique des articles, même une fois le panier vidé ; dans un ticket déjà enregistré, on corrige aussi
+ * les articles (quantité, sorte, article coché à la place d'un autre), on en retire ou on ajoute un oubli.
  */
-function TicketPrices({ state, lines, amount, useTotal }: { state: AppState; lines: string[]; amount: number; useTotal: (v: number) => void }) {
+function TicketPrices({ state, lines, expId, amount, useTotal }: { state: AppState; lines: string[]; expId?: string; amount: number; useTotal: (v: number) => void }) {
+  const me = useMe();
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [extra, setExtra] = useState('');
   const home = state.finance.currency;
+  const withPrices = pricesOn(state);
   const byId = new Map(state.shop.map((x) => [x.id, x]));
   const list = lines.map((id) => byId.get(id)).filter((x) => !!x);
   if (!list.length) return null;
-  if (!pricesOn(state)) {
+  if (!withPrices && !expId) {
     return (
       <button type="button" className="btn small" onClick={() => { update((s) => setPricesOn(s, true)); setOpen(true); }}>
         Noter le prix de chaque article
@@ -309,27 +343,55 @@ function TicketPrices({ state, lines, amount, useTotal }: { state: AppState; lin
   }
   const priced = list.filter((x) => x.price);
   const total = priced.reduce((t, x) => t + (x.price ?? 0), 0);
+  const add = () => {
+    if (!expId || !extra.trim()) return;
+    update((s) => addTicketLine(s, expId, extra, me, Date.now()).state);
+    setExtra('');
+  };
+  const label = expId
+    ? withPrices && priced.length ? `Articles et prix (${priced.length} prix sur ${list.length})` : withPrices ? 'Modifier les articles et leurs prix' : 'Modifier les articles'
+    : priced.length ? `Prix des articles (${priced.length} sur ${list.length})` : 'Noter le prix des articles';
   return (
     <div className="col tight">
-      <button type="button" className="btn small" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? 'Masquer les prix' : priced.length ? `Prix des articles (${priced.length} sur ${list.length})` : 'Noter le prix des articles'}
+      <button type="button" className="btn small" aria-expanded={open} onClick={() => { setOpen(!open); setEditing(null); }}>
+        {open ? (expId ? 'Masquer les articles' : 'Masquer les prix') : label}
       </button>
       {open ? (
         <div className="col tight ticketprices">
-          {list.map((x) => (
-            <div key={x.id} className="row shoprow bought">
-              <span className="row-main">
-                <span className="px row-name">{lineLabel(x)}{x.qty ? ` ${x.qty}` : ''}</span>
-                <UnitHint state={state} item={x} />
-              </span>
-              <AmountInput state={state} item={x} />
-              <PriceInput state={state} item={x} />
+          {list.map((x) =>
+            expId && editing === x.id ? (
+              <TicketLineEditor key={x.id} item={x} expId={expId} done={() => setEditing(null)} />
+            ) : (
+              <div key={x.id} className="row shoprow bought">
+                {expId ? (
+                  <button type="button" className="row-main" aria-label={'Modifier : ' + lineLabel(x)} onClick={() => setEditing(x.id)}>
+                    <span className="px row-name">{lineLabel(x)}{x.qty ? ` ${x.qty}` : ''}</span>
+                    {withPrices ? <UnitHint state={state} item={x} /> : null}
+                  </button>
+                ) : (
+                  <span className="row-main">
+                    <span className="px row-name">{lineLabel(x)}{x.qty ? ` ${x.qty}` : ''}</span>
+                    <UnitHint state={state} item={x} />
+                  </span>
+                )}
+                {withPrices ? <AmountInput state={state} item={x} /> : null}
+                {withPrices ? <PriceInput key={x.id + ':' + (x.cat ?? '') + ':' + (x.qty ?? '')} state={state} item={x} /> : null}
+              </div>
+            ),
+          )}
+          {expId ? (
+            <div className="addbar">
+              <input className="input small grow" aria-label="Article oublié" placeholder="Un oubli (lait x2…)" value={extra} onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+              <button type="button" className="btn small" disabled={!extra.trim()} onClick={add}>Ajouter</button>
             </div>
-          ))}
+          ) : null}
           <span className="hint">
-            {priced.length ? `Prix notés : ${formatMoney(total, home)} pour ${priced.length} article${priced.length > 1 ? 's' : ''} sur ${list.length}. ` : ''}
-            Le dernier prix connu est repris en pâle : touchez-le pour le garder ou le corriger.
-            {priced.length === list.length && total !== amount ? (
+            {withPrices && priced.length ? `Prix notés : ${formatMoney(total, home)} pour ${priced.length} article${priced.length > 1 ? 's' : ''} sur ${list.length}. ` : ''}
+            {expId ? 'Touchez un article pour le corriger ou le retirer. ' : ''}
+            {withPrices ? 'Le dernier prix connu est repris en pâle : touchez-le pour le garder ou le corriger.' : (
+              <button type="button" className="linkbtn" onClick={() => update((s) => setPricesOn(s, true))}>Noter aussi les prix</button>
+            )}
+            {withPrices && priced.length === list.length && total !== amount ? (
               <>{' '}<button type="button" className="linkbtn" onClick={() => useTotal(total)}>Mettre {formatMoney(total, home)} comme montant</button></>
             ) : null}
           </span>
@@ -493,7 +555,7 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
               ) : null}
             </span>
           ) : null}
-          <TicketPrices state={state} lines={existing?.lines ?? cart?.lines ?? []} amount={amount} useTotal={(v) => setAmountText(moneyInput(v, state.finance.currency))} />
+          <TicketPrices state={state} lines={existing?.lines ?? cart?.lines ?? []} expId={existing?.id} amount={amount} useTotal={(v) => setAmountText(moneyInput(v, state.finance.currency))} />
         </section>
       ) : null}
 

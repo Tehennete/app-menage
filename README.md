@@ -126,6 +126,7 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
 - `src/engine/catalog.ts` : le catalogue de courses ; `src/engine/finance.ts` : dépenses, divisions, soldes
 - `src/ui/Courses.tsx`, `src/ui/Finances.tsx` : leurs écrans ; `src/ui/tagIcons.ts` : les icônes des étiquettes
 - `src/engine/prices.ts` : les prix des articles (historique, prix habituel en médiane, dernier prix repris) ; `src/ui/linePrice.tsx` : les champs du prix d'une ligne achetée, partagés par le panier et la dépense d'un passage en caisse. Sans prix noté, le champ montre le dernier prix (× la quantité) en pâle : le toucher le confirme, ce qui l'ajoute à l'historique ; sinon il ne compte que comme estimation
+- `src/engine/ticket.ts` : les articles d'un ancien ticket (une dépense faite depuis le panier) : corriger une ligne (quantité, sorte, autre article, le prix suit), la retirer, ajouter un oubli ; la liste lisible de la dépense (`items`) suit ses lignes (`lines`)
 - `src/ui/Animals.tsx` : les fiches des animaux ; `src/ui/Ceremony.tsx` : la remise des médailles
 - `src/ui/catArt.ts` : le pixel art des chats et du chien (pelages, humeurs, accessoires) et de la médaille
 - `src/ui/coat.ts` : le pelage sur mesure (motif, taches, poil, couleurs, yeux), écrit en une courte chaîne dans `fur` ;
