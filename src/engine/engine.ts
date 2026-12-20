@@ -853,6 +853,8 @@ export interface DayScore {
   goal: number;
   /** Ce qu'elle a fait en plus : tâches ajoutées à la main, récupérées ou acceptées, tâches des autres, imprévus. */
   extra: number;
+  /** Ce qu'elle a encore à faire en plus : une tâche récupérée, acceptée d'un autre ou ajoutée, pas encore cochée. */
+  bonus: number;
 }
 
 /**
@@ -862,13 +864,17 @@ export interface DayScore {
  */
 export function dayScores(state: AppState, plan: DayPlan, today: ISODate): Record<PersonId, DayScore> {
   const out: Record<PersonId, DayScore> = {};
-  const get = (p: PersonId) => (out[p] ??= { done: 0, goal: 0, extra: 0 });
+  const get = (p: PersonId) => (out[p] ??= { done: 0, goal: 0, extra: 0, bonus: 0 });
   for (const p of Object.keys(plan.done)) get(p);
   for (const r of plan.rows) {
     const p = r.assigned;
     const swap = swapFor(state, r.task.id, today);
-    // Ajoutée par la personne elle-même, ou venue d'un autre : ce n'est pas son plan du jour
-    if (r.extra || r.pulled || (swap && swap.status === 'accepted' && swap.to === p)) continue;
+    // Ajoutée par la personne elle-même, ou venue d'un autre (un échange) : ce n'est pas son plan du jour.
+    // Elle sort de l'objectif de qui l'avait, et devient un bonus pour qui la prend
+    if (r.extra || r.pulled || (swap && swap.status === 'accepted' && swap.to === p)) {
+      if (!r.done) get(p).bonus += r.points;
+      continue;
+    }
     const s = get(p);
     if (!r.done) s.goal += r.points;
     else if (!r.done.coveredBy) {

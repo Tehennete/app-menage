@@ -119,6 +119,9 @@ h3 { font-family: var(--pixel); font-weight: 600; font-size: 16px; color: var(--
 .scorebar .sb-own { left: 0; }
 .scorebar .sb-extra { background: repeating-linear-gradient(135deg, #ffd34d 0 4px, #f2a93b 4px 8px); transition: left 0.5s steps(8, end), width 0.5s steps(8, end); }
 .scorebar .sb-own { transition: width 0.5s steps(10, end); }
+/* Le bonus encore à faire (une tâche reçue d'un autre) : de l'or éteint, qui s'allumera une fois cochée */
+.scorebar .sb-bonus { background: repeating-linear-gradient(135deg, rgba(255, 211, 77, 0.32) 0 4px, rgba(242, 169, 59, 0.16) 4px 8px); box-shadow: none !important; transition: left 0.5s steps(8, end), width 0.5s steps(8, end); }
+.sum-bonus { display: block; margin-top: 3px; opacity: 0.75; }
 .scorebar .sb-zone { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text, #eef3f8); box-shadow: 0 0 0 1px var(--line); transition: left 0.5s steps(8, end); z-index: 2; pointer-events: none; }
 /* Un travail en plus : l'or s'allume et un « +4 » s'envole */
 .scorebar .bar.gain .sb-extra { animation: sb-flash 0.9s steps(6, end); }

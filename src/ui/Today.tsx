@@ -279,15 +279,20 @@ export function Today({ state, today, idx, open }: Props) {
 
       <section className="card sumgrid">
         {people.map((p) => {
-          const { done, goal, extra } = scores[p.id] ?? { done: 0, goal: 0, extra: 0 };
+          const { done, goal, extra, bonus } = scores[p.id] ?? { done: 0, goal: 0, extra: 0, bonus: 0 };
           return (
             <div className="sumrow" key={p.id}>
               <Avatar person={p} size={28} />
               <span className="px sum-name">{p.name}{p.id === me ? <span className="me-tag">vous</span> : null}</span>
-              <ScoreBar done={done} goal={goal} extra={extra} color={furColor(p.fur)} />
+              <ScoreBar done={done} goal={goal} extra={extra} bonus={bonus} color={furColor(p.fur)} />
               <span className="px sum-pts">
                 {pts(done)} / {pts(goal)} pts
-                {extra > 0 ? <span className="sum-extra">+{pts(extra)} en plus</span> : null}
+                {extra > 0 || bonus > 0 ? (
+                  <span className="sum-extra">
+                    {extra > 0 ? `+${pts(extra)} en plus` : ''}
+                    {bonus > 0 ? <span className="sum-bonus">+{pts(bonus)} à faire</span> : null}
+                  </span>
+                ) : null}
               </span>
             </div>
           );
@@ -728,10 +733,12 @@ function useSlide(ref: RefObject<HTMLElement | null>, order: string) {
  * prévues (à gauche du trait) et ce qu'elle a fait en plus (en or, à droite). Ajouter du travail en plus fait
  * reculer le trait, avec un petit éclat doré. Tout fait, elle est pleine.
  */
-function ScoreBar({ done, goal, extra, color }: { done: number; goal: number; extra: number; color: string }) {
-  const total = goal + extra;
+function ScoreBar({ done, goal, extra, bonus, color }: { done: number; goal: number; extra: number; bonus: number; color: string }) {
+  // Toute la journée : la part prévue, ce qui est fait en plus, et le bonus encore à faire (une tâche reçue)
+  const total = goal + extra + bonus;
   const own = total ? (done / total) * 100 : 0;
   const zone = total ? (goal / total) * 100 : 100;
+  const gold = total ? (extra / total) * 100 : 0;
   const [gain, setGain] = useState<{ n: number; key: number } | null>(null);
   const was = useRef(extra);
   useEffect(() => {
@@ -746,12 +753,13 @@ function ScoreBar({ done, goal, extra, color }: { done: number; goal: number; ex
     <div className="pawbar scorebar">
       <div className={'bar' + (gain ? ' gain' : '')} style={{ height: 12 }}>
         <div className="sb-own" style={{ width: own + '%', background: color }} />
-        {extra > 0 ? <div className="sb-extra" key={gain?.key ?? 0} style={{ left: zone + '%', width: 100 - zone + '%' }} /> : null}
+        {extra > 0 ? <div className="sb-extra" key={gain?.key ?? 0} style={{ left: zone + '%', width: gold + '%' }} /> : null}
+        {bonus > 0 ? <div className="sb-bonus" style={{ left: zone + gold + '%', width: 100 - zone - gold + '%' }} /> : null}
       </div>
-      {extra > 0 && goal > 0 ? <span className="sb-zone" style={{ left: zone + '%' }} aria-hidden="true" /> : null}
+      {(extra > 0 || bonus > 0) && goal > 0 ? <span className="sb-zone" style={{ left: zone + '%' }} aria-hidden="true" /> : null}
       {own > 0 ? <span className="paw-tip" style={{ left: `clamp(7px, ${own}%, calc(100% - 7px))` }} /> : null}
       {gain ? (
-        <span className="sb-pop px" key={gain.key} style={{ left: `clamp(16px, ${zone + (100 - zone) / 2}%, calc(100% - 16px))` }} aria-hidden="true">
+        <span className="sb-pop px" key={gain.key} style={{ left: `clamp(16px, ${zone + gold / 2}%, calc(100% - 16px))` }} aria-hidden="true">
           +{pts(gain.n)}
         </span>
       ) : null}

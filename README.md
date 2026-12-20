@@ -183,6 +183,9 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   journée, la part prévue à gauche d'un trait et le travail en plus en or à droite (`ScoreBar` dans
   `src/ui/Today.tsx`) ; chaque ajout fait reculer le trait avec un éclat doré. Sous les points : « +12 en plus ».
   Une tâche prévue pour l'un et cochée par l'autre sort de l'objectif du premier.
+  Une tâche reçue par un échange accepté (ou récupérée, ou ajoutée à la main) sort de l'objectif de qui l'avait et
+  devient un bonus à faire pour l'autre (`DayScore.bonus`) : de l'or éteint au bout de sa barre, « +8 à faire »,
+  qui s'allume une fois la tâche cochée.
 - **Le temps d'une tâche** : le chronomètre au bout de chaque ligne de la liste du jour ouvre une fenêtre avec deux
   choix. Lancer un chrono (l'icône s'allume, et cocher la tâche enregistre la durée mesurée), ou entrer le temps
   passé à la main, pour les fois où on ne l'a pas chronométrée mais où elle a duré bien plus que prévu. Sur une

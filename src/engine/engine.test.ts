@@ -932,8 +932,9 @@ describe('prendre pour aujourd’hui une tâche qui attend', () => {
     expect(plan.spread.map((t) => t.id)).toEqual(['frigo']);
     // La journée grandit d'autant : 20 + 10 points
     expect(plan.planned.p1).toBe(before.planned.p1 + weight(9, 3));
-    // Mais pas l'objectif affiché : elle compte « en plus » une fois faite
+    // Mais pas l'objectif affiché : c'est un bonus à faire, qui comptera « en plus » une fois fait
     expect(dayScores(s, plan, MON).p1.goal).toBe(before.planned.p1);
+    expect(dayScores(s, plan, MON).p1.bonus).toBe(weight(9, 3));
     // Le lendemain, la marque ne vaut plus : elle attend de nouveau
     expect(dayPlan(s, addDays(MON, 1)).rows.some((r) => r.task.id === 'four' && r.pulled)).toBe(false);
     // Remise à plus tard
@@ -945,7 +946,7 @@ describe('prendre pour aujourd’hui une tâche qui attend', () => {
     expect(plan.done.p1).toBe(weight(9, 3));
     expect(s.tasks.find((t) => t.id === 'four')!.pulled).toBeNull();
     // Faite : toujours en plus, l'objectif n'a pas bougé
-    expect(dayScores(s, plan, MON).p1).toEqual({ done: 0, goal: before.planned.p1, extra: weight(9, 3) });
+    expect(dayScores(s, plan, MON).p1).toEqual({ done: 0, goal: before.planned.p1, extra: weight(9, 3), bonus: 0 });
   });
 
   it('prise par quelqu’un d’autre que la personne prévue, et au-delà du maximum par jour', () => {
@@ -1035,16 +1036,16 @@ describe('score du jour affiché', () => {
 
   it('l\'objectif, ce sont ses tâches prévues ; tout coché fait 100 %', () => {
     let s = base();
-    expect(dayScores(s, dayPlan(s, MON), MON)).toEqual({ p1: { done: 0, goal: 2 * w(), extra: 0 }, p2: { done: 0, goal: w(), extra: 0 } });
+    expect(dayScores(s, dayPlan(s, MON), MON)).toEqual({ p1: { done: 0, goal: 2 * w(), extra: 0, bonus: 0 }, p2: { done: 0, goal: w(), extra: 0, bonus: 0 } });
     s = checkTask(checkTask(s, 'a', ['p1'], MON, 1), 'b', ['p1'], MON, 2);
-    expect(dayScores(s, dayPlan(s, MON), MON).p1).toEqual({ done: 2 * w(), goal: 2 * w(), extra: 0 });
+    expect(dayScores(s, dayPlan(s, MON), MON).p1).toEqual({ done: 2 * w(), goal: 2 * w(), extra: 0, bonus: 0 });
   });
 
   it('une tâche prévue pour l\'un, cochée par l\'autre : elle sort de l\'objectif du premier, et compte en plus pour l\'autre', () => {
     const s = checkTask(base(), 'a', ['p2'], MON, 1);
     const sc = dayScores(s, dayPlan(s, MON), MON);
-    expect(sc.p1).toEqual({ done: 0, goal: w(), extra: 0 });
-    expect(sc.p2).toEqual({ done: 0, goal: w(), extra: w() });
+    expect(sc.p1).toEqual({ done: 0, goal: w(), extra: 0, bonus: 0 });
+    expect(sc.p2).toEqual({ done: 0, goal: w(), extra: w(), bonus: 0 });
   });
 
   it('une tâche ponctuelle, ou récupérée d\'un autre, n\'agrandit pas l\'objectif : elle compte en plus', () => {
@@ -1056,10 +1057,25 @@ describe('score du jour affiché', () => {
     s = takeTask(base(), 'c', MON, 'p2', 'p1', 2);
     sc = dayScores(s, dayPlan(s, MON), MON);
     expect(sc.p1.goal).toBe(2 * w());
+    // Elle sort de ce que Jennifer a à faire, et devient un bonus à faire pour Hugo
     expect(sc.p2.goal).toBe(0);
+    expect(sc.p1.bonus).toBe(w());
     s = checkTask(s, 'c', ['p1'], MON, 3);
     sc = dayScores(s, dayPlan(s, MON), MON);
-    expect(sc.p1).toEqual({ done: 0, goal: 2 * w(), extra: w() });
+    expect(sc.p1).toEqual({ done: 0, goal: 2 * w(), extra: w(), bonus: 0 });
+  });
+
+  it('un échange accepté : moins à faire pour qui la proposait, un bonus pour qui l\'accepte', () => {
+    let s = proposeSwap(base(), 'a', MON, 'p1', 'p2', 1);
+    // En attente : rien ne bouge
+    expect(dayScores(s, dayPlan(s, MON), MON).p1.goal).toBe(2 * w());
+    s = answerSwap(s, s.swaps[0].id, true, 2);
+    let sc = dayScores(s, dayPlan(s, MON), MON);
+    expect(sc.p1).toEqual({ done: 0, goal: w(), extra: 0, bonus: 0 });
+    expect(sc.p2).toEqual({ done: 0, goal: w(), extra: 0, bonus: w() });
+    s = checkTask(s, 'a', ['p2'], MON, 3);
+    sc = dayScores(s, dayPlan(s, MON), MON);
+    expect(sc.p2).toEqual({ done: 0, goal: w(), extra: w(), bonus: 0 });
   });
 
   it('faite à deux : chacun sa part dans son objectif', () => {
