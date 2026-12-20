@@ -6,7 +6,9 @@ import {
 } from '../engine/finance';
 import { formatShort } from '../engine/dates';
 import { cartSummary, clearBought, inCart } from '../engine/together';
-import { estimate, pricesOn } from '../engine/prices';
+import { estimate, pricesOn, setPricesOn } from '../engine/prices';
+import { lineLabel } from '../engine/together';
+import { AmountInput, PriceInput, UnitHint } from './linePrice';
 import { type ImportFile, applyImport, guessPeople, planImport, readSharedCsv, removeImported } from '../engine/tricount';
 import { uid } from '../engine/actions';
 import { fetchRate } from '../notify/rates';
@@ -288,6 +290,55 @@ function Balances({ state, today, me, open }: { state: AppState; today: ISODate;
 
 /* ---------- Saisie d'une dépense ou d'un remboursement ---------- */
 
+/**
+ * Dans la dépense d'un passage en caisse : le prix de chaque article, ticket en main. Ils rejoignent l'historique
+ * des articles (et le prix habituel), même une fois le panier vidé.
+ */
+function TicketPrices({ state, lines, amount, useTotal }: { state: AppState; lines: string[]; amount: number; useTotal: (v: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const home = state.finance.currency;
+  const byId = new Map(state.shop.map((x) => [x.id, x]));
+  const list = lines.map((id) => byId.get(id)).filter((x) => !!x);
+  if (!list.length) return null;
+  if (!pricesOn(state)) {
+    return (
+      <button type="button" className="btn small" onClick={() => { update((s) => setPricesOn(s, true)); setOpen(true); }}>
+        Noter le prix de chaque article
+      </button>
+    );
+  }
+  const priced = list.filter((x) => x.price);
+  const total = priced.reduce((t, x) => t + (x.price ?? 0), 0);
+  return (
+    <div className="col tight">
+      <button type="button" className="btn small" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Masquer les prix' : priced.length ? `Prix des articles (${priced.length} sur ${list.length})` : 'Noter le prix des articles'}
+      </button>
+      {open ? (
+        <div className="col tight ticketprices">
+          {list.map((x) => (
+            <div key={x.id} className="row shoprow bought">
+              <span className="row-main">
+                <span className="px row-name">{lineLabel(x)}{x.qty ? ` ${x.qty}` : ''}</span>
+                <UnitHint state={state} item={x} />
+              </span>
+              <AmountInput state={state} item={x} />
+              <PriceInput state={state} item={x} />
+            </div>
+          ))}
+          <span className="hint">
+            {priced.length ? `Prix notés : ${formatMoney(total, home)} pour ${priced.length} article${priced.length > 1 ? 's' : ''} sur ${list.length}. ` : ''}
+            Le dernier prix connu est repris en pâle : touchez-le pour le garder ou le corriger.
+            {priced.length === list.length && total !== amount ? (
+              <>{' '}<button type="button" className="linkbtn" onClick={() => useTotal(total)}>Mettre {formatMoney(total, home)} comme montant</button></>
+            ) : null}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function ExpenseSheet({ state, today, id, type, fromCart = false, close }: {
   state: AppState; today: ISODate; id: string | null; type: Expense['kind']; fromCart?: boolean; open?: (m: Modal) => void; close: () => void;
 }) {
@@ -442,6 +493,7 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
               ) : null}
             </span>
           ) : null}
+          <TicketPrices state={state} lines={existing?.lines ?? cart?.lines ?? []} amount={amount} useTotal={(v) => setAmountText(moneyInput(v, state.finance.currency))} />
         </section>
       ) : null}
 

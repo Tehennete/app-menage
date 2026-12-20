@@ -633,6 +633,11 @@ button.livepet:focus-visible { outline: 2px dashed var(--accent); outline-offset
 .estimate .px { color: var(--accent); font-size: 16px; }
 .shopprice { margin-left: auto; }
 .input.priceinput { width: 78px; flex: none; text-align: right; padding: 4px 6px; }
+/* Le dernier prix noté, repris en pâle tant qu'on ne l'a pas touché */
+.input.proposed { color: var(--muted); font-style: italic; }
+.ticketprices { gap: 6px; }
+.ticketprices .shoprow { min-height: 0; padding: 6px 8px; }
+.ticketprices .row-name { font-size: 13px; }
 .pricehistory { padding: 6px 0; }
 
 /* Le calcul du solde */
@@ -1102,3 +1107,6 @@ body { background: transparent; }
 @media (prefers-reduced-motion: reduce) { :root[data-deco] .screen :is(.card, .row)::before { animation: none; } }
 /* L'été, une bande d'eau et son écume tout en haut de chaque page, à la place de la trame */
 :root[data-season='ete'] .screen { background-image: var(--waves); }
+
+/* Appareil photo et galerie, côte à côte */
+.photobtns { display: inline-flex; gap: 6px; flex-wrap: wrap; }

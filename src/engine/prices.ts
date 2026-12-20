@@ -46,6 +46,25 @@ export function usualPrice(item: CatItem | undefined, sort?: { type?: string; br
 }
 
 /**
+ * Le dernier prix noté d'un article (une pièce, un kilo ou un litre) : celui qu'on reprend d'une semaine à
+ * l'autre, puisqu'il bouge rarement. Même ordre de recherche que le prix habituel (la sorte, son type, sa marque).
+ */
+export function lastPrice(item: CatItem | undefined, sort?: { type?: string; brand?: string }): number | null {
+  const b = basisOf(item);
+  const all = (item?.prices ?? []).filter((p) => pointBasis(p) === b);
+  let list = all;
+  if (sort?.type || sort?.brand) {
+    const steps = [
+      all.filter((p) => same(p.type, sort.type) && same(p.brand, sort.brand)),
+      sort.type ? all.filter((p) => same(p.type, sort.type)) : [],
+      sort.brand ? all.filter((p) => same(p.brand, sort.brand)) : [],
+    ];
+    list = steps.find((x) => x.length) ?? all;
+  }
+  return list.length ? list[list.length - 1].v : null;
+}
+
+/**
  * Lit une quantité : « 2 », « x3 », « 3x » (des pièces), « 500 g », « 1,2 kg » (un poids, en kilos),
  * « 75 cl », « 1 l », « 500 ml » (un volume, en litres). Sinon : une pièce, sans quantité précise.
  */
@@ -183,8 +202,17 @@ function usualAmount(item: CatItem): number | null {
  */
 export function linePrice(state: AppState, x: ShopItem): { v: number; paid: boolean } | null {
   if (x.price) return { v: x.price, paid: true };
+  return lineFrom(state, x, usualPrice);
+}
+
+/** Le prix d'une ligne au dernier prix noté (× la quantité) : ce qu'on propose dans le champ du prix. */
+export function lastLinePrice(state: AppState, x: ShopItem): number | null {
+  return lineFrom(state, { ...x, price: undefined }, lastPrice)?.v ?? null;
+}
+
+function lineFrom(state: AppState, x: ShopItem, unitOf: (item: CatItem | undefined, sort?: { type?: string; brand?: string }) => number | null): { v: number; paid: boolean } | null {
   const item = state.catItems.find((i) => i.id === x.cat);
-  const u = usualPrice(item, x);
+  const u = unitOf(item, x);
   if (!u || !item) return null;
   const b = basisOf(item);
   const q = parseQty(x.qty);

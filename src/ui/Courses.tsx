@@ -6,12 +6,13 @@ import {
 } from '../engine/catalog';
 import { clearBought, inCart, lastCheckout, lineLabel, removeShopItem, toggleBought } from '../engine/together';
 import { formatMoney, homeAmount, isMoneySum, moneyInput, parseMoney } from '../engine/finance';
-import { type PriceBasis, addCatPrice, basisOf, basisSuffix, estimate, linePrice, lineUnit, normalizeAmount, parseQty, pricesOn, removeCatPrice, setItemBasis, setLinePrice, setLineQty, qtyFactor, unitOfLine, usualPrice } from '../engine/prices';
+import { type PriceBasis, addCatPrice, basisOf, basisSuffix, estimate, lastLinePrice, linePrice, lineUnit, pricesOn, removeCatPrice, setItemBasis, setLinePrice, setLineQty, qtyFactor, unitOfLine, usualPrice } from '../engine/prices';
 import { formatShort } from '../engine/dates';
 import { update } from '../store';
 import { uid } from '../engine/actions';
 import { useMe } from '../sync/manager';
 import { PriceChart } from './PriceChart';
+import { AmountInput, PriceInput, UnitHint } from './linePrice';
 import { PhotoButton, Thumb } from './photo';
 import { Avatar, Choice, HeadCat, useLongPress, useWide, type Modal, peopleOf, personOf } from './common';
 import { BlinkCat, Icon } from './sprites';
@@ -256,7 +257,9 @@ function ListItemEditor({ state, me, item, done }: { state: AppState; me: Person
   const [qty, setQty] = useState(item.qty ?? '');
   const [type, setType] = useState(item.type ?? '');
   const [brand, setBrand] = useState(item.brand ?? '');
-  const [priceText, setPriceText] = useState(item.price ? moneyInput(item.price, home) : '');
+  const [priceTyped, setPriceText] = useState(item.price ? moneyInput(item.price, home) : '');
+  // Sans prix noté, le champ reprend le dernier prix (× la quantité), en pâle tant qu'on n'y touche pas
+  const [priceTouched, setPriceTouched] = useState(!!item.price);
   // undefined : photo inchangée ; null : à enlever
   const [photo, setPhotoDraft] = useState<string | null | undefined>(undefined);
   const sort = { type, brand };
@@ -264,6 +267,9 @@ function ListItemEditor({ state, me, item, done }: { state: AppState; me: Person
   const own = photo !== undefined ? photo : ownPhoto(state, item.cat, sort);
   const fallback = !own && withSortNow ? photoOf(state, item.cat) : null;
   const priceRef = useRef<HTMLInputElement>(null);
+  const lastFor = withPrices && !priceTouched ? lastLinePrice(state, { ...item, qty: qty.trim() || undefined, type: type.trim() || undefined, brand: brand.trim() || undefined }) : null;
+  const proposed = lastFor ? moneyInput(lastFor, home) : '';
+  const priceText = priceTouched ? priceTyped : '';
   const parsed = priceText.trim() ? parseMoney(priceText, home) : null;
   const price = parsed !== null && !Number.isNaN(parsed) && parsed > 0 ? parsed : null;
   // Plusieurs prix additionnés (« 2,49+1,99+3x1,50 ») : le total s'affiche
@@ -350,12 +356,21 @@ function ListItemEditor({ state, me, item, done }: { state: AppState; me: Person
           <div className="addbar">
             <input
               ref={priceRef}
-              className="input grow"
               inputMode="decimal"
               aria-label="Prix de la ligne"
+              className={'input grow' + (proposed ? ' proposed' : '')}
               placeholder={guess ? `Prix (≈ ${moneyInput(guess.v, home)} d’habitude)` : `Prix payé ou vu en rayon (${home})`}
-              value={priceText}
-              onChange={(e) => setPriceText(e.target.value)}
+              value={proposed || priceText}
+              onFocus={(e) => {
+                if (priceTouched) return;
+                setPriceTouched(true);
+                if (proposed) {
+                  setPriceText(proposed);
+                  const el = e.target;
+                  requestAnimationFrame(() => el.select());
+                }
+              }}
+              onChange={(e) => { setPriceTouched(true); setPriceText(e.target.value); }}
             />
             <button
               type="button"
@@ -363,7 +378,9 @@ function ListItemEditor({ state, me, item, done }: { state: AppState; me: Person
               aria-label="Ajouter un autre prix"
               title="Additionner plusieurs prix"
               onClick={() => {
-                setPriceText((t) => (t.trim() && !/[+]\s*$/.test(t) ? t.trim() + '+' : t));
+                const t0 = priceTouched ? priceTyped : proposed;
+                setPriceTouched(true);
+                setPriceText(t0.trim() && !/[+]\s*$/.test(t0) ? t0.trim() + '+' : t0);
                 priceRef.current?.focus();
               }}
             >
@@ -372,6 +389,7 @@ function ListItemEditor({ state, me, item, done }: { state: AppState; me: Person
           </div>
           <span className="hint" role="status">
             {sum ? (bad ? 'Calcul incomplet : un prix par « + » (3x1,50 pour trois fois le même).' : `= ${formatMoney(price ?? 0, home)} au total. `) : ''}
+            {proposed ? 'Le dernier prix noté, repris tel quel : touchez-le pour le garder ou le corriger. ' : ''}
             {price
               ? unit && (unit.per !== 'piece' || qtyFactor(draft.qty) > 1)
                 ? `Soit ${formatMoney(unit.v, home)}${unit.per === 'piece' ? ' la pièce' : basisSuffix(unit.per)}.`
@@ -679,72 +697,6 @@ function ItemPhotos({ state, item }: { state: AppState; item: CatItem }) {
 }
 
 /* ---------- Prix ---------- */
-
-/** Sous le nom d'une ligne payée : son prix à la pièce, au kilo ou au litre. */
-function UnitHint({ state, item }: { state: AppState; item: ShopItem }) {
-  const home = state.finance.currency;
-  const cat = state.catItems.find((i) => i.id === item.cat);
-  const b = basisOf(cat);
-  const u = lineUnit(state, item);
-  if (u) return <span className="sub unitprice">{formatMoney(u.v, home)}{u.per === 'piece' ? ' la pièce' : basisSuffix(u.per)}</span>;
-  if (b !== 'piece' && item.price && parseQty(item.qty).basis !== b) return <span className="sub unitprice warn">{b === 'kg' ? 'Poids ?' : 'Volume ?'} pour le prix {b === 'kg' ? 'au kilo' : 'au litre'}</span>;
-  return null;
-}
-
-/** Pour un article au kilo (ou au litre) : le poids pesé, s'il n'est pas déjà dans la quantité. */
-function AmountInput({ state, item }: { state: AppState; item: ShopItem }) {
-  const cat = state.catItems.find((i) => i.id === item.cat);
-  const b = basisOf(cat);
-  const q = parseQty(item.qty);
-  const [text, setText] = useState('');
-  const [bad, setBad] = useState(false);
-  if (b === 'piece' || q.basis === b) return null;
-  const commit = () => {
-    if (!text.trim()) return setBad(false);
-    const v = normalizeAmount(text, b);
-    if (!v) return setBad(true);
-    setBad(false);
-    update((s) => setLineQty(s, item.id, v, Date.now()));
-  };
-  return (
-    <input
-      className={'input small amountinput' + (bad ? ' bad' : '')}
-      inputMode="decimal"
-      aria-label={(b === 'kg' ? 'Poids : ' : 'Volume : ') + lineLabel(item)}
-      placeholder={b === 'kg' ? 'g / kg' : 'cl / L'}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-    />
-  );
-}
-
-/** Le prix payé pour une ligne du panier : on le tape, il rejoint l'historique de l'article. */
-function PriceInput({ state, item }: { state: AppState; item: ShopItem }) {
-  const home = state.finance.currency;
-  const [text, setText] = useState(item.price ? moneyInput(item.price, home) : '');
-  const guess = linePrice(state, { ...item, price: undefined });
-  const commit = () => {
-    const v = text.trim() ? parseMoney(text, home) : null;
-    if (v !== null && Number.isNaN(v)) return;
-    if (v !== null && v > 0 && isMoneySum(text)) setText(moneyInput(v, home));
-    if ((v ?? 0) === (item.price ?? 0)) return;
-    update((s) => setLinePrice(s, item.id, v, Date.now()));
-  };
-  return (
-    <input
-      className="input small priceinput"
-      inputMode="decimal"
-      aria-label={'Prix payé : ' + lineLabel(item)}
-      placeholder={guess ? '≈ ' + moneyInput(guess.v, home) : 'Prix'}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-    />
-  );
-}
 
 /** Dans le catalogue : le prix habituel d'un article, ses derniers prix, en ajouter ou en retirer. */
 function PriceHistory({ state, item }: { state: AppState; item: CatItem }) {

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import type React from 'react';
 
 /** Charge une image (photo prise ou choisie) pour la dessiner. */
 async function decode(file: Blob): Promise<{ img: CanvasImageSource; w: number; h: number; close: () => void }> {
@@ -38,37 +39,41 @@ export function Thumb({ src, size = 36, faded = false, alt = '' }: { src: string
   return <img className={'thumb' + (faded ? ' faded' : '')} src={src} alt={alt} width={size} height={size} style={{ width: size, height: size }} draggable={false} />;
 }
 
-/** Un bouton qui ouvre l'appareil photo (ou la galerie) et rend la vignette. */
+/**
+ * Deux boutons : l'appareil photo (capture, l'objectif de dos) et la galerie. Sur Android, un seul champ
+ * « image » n'ouvre souvent que la galerie : l'appareil photo a besoin de son propre champ.
+ */
 export function PhotoButton({ label, onPhoto, className = 'btn small' }: { label: string; onPhoto: (data: string) => void; className?: string }) {
-  const input = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const read = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBusy(true);
+    setError(false);
+    try {
+      onPhoto(await shrinkPhoto(file));
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <>
-      <button type="button" className={className} disabled={busy} onClick={() => input.current?.click()}>
-        {busy ? 'Photo…' : label}
-      </button>
-      <input
-        ref={input}
-        type="file"
-        accept="image/*"
-        hidden
-        aria-label={label}
-        onChange={async (e) => {
-          const file = e.target.files?.[0];
-          e.target.value = '';
-          if (!file) return;
-          setBusy(true);
-          setError(false);
-          try {
-            onPhoto(await shrinkPhoto(file));
-          } catch {
-            setError(true);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      />
+      <span className="photobtns">
+        <button type="button" className={className} disabled={busy} onClick={() => camera.current?.click()}>
+          {busy ? 'Photo…' : label}
+        </button>
+        <button type="button" className={className} disabled={busy} aria-label={'Galerie : ' + label} title="Choisir dans la galerie" onClick={() => gallery.current?.click()}>
+          Galerie
+        </button>
+      </span>
+      <input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-label={label} onChange={read} />
+      <input ref={gallery} type="file" accept="image/*" hidden aria-label={'Galerie : ' + label} onChange={read} />
       {error ? <span className="hint warnline">Cette image n’a pas pu être lue.</span> : null}
     </>
   );

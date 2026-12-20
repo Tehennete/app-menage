@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addCatPrice, estimate, linePrice, lineUnit, median, normalizeAmount, parseQty, qtyFactor, removeCatPrice, setItemBasis, setLinePrice, setLineQty, usualPrice } from './prices';
+import { addCatPrice, estimate, lastLinePrice, lastPrice, linePrice, lineUnit, median, normalizeAmount, parseQty, qtyFactor, removeCatPrice, setItemBasis, setLinePrice, setLineQty, usualPrice } from './prices';
 import type { AppState } from './types';
 
 const base = (): AppState =>
@@ -50,6 +50,24 @@ describe('prix des courses', () => {
     s = setLinePrice(s, 'a', 240, 30);
     // la médiane du lait est maintenant celle de 110 et 120
     expect(estimate(s, s.shop)).toMatchObject({ total: 240 + 130, paid: 1, paidTotal: 240 });
+  });
+});
+
+describe('dernier prix repris', () => {
+  it('le dernier prix noté, pas la médiane, et pour la bonne sorte', () => {
+    let s = base();
+    for (const [v, at] of [[110, 1], [115, 2], [130, 3]]) s = addCatPrice(s, 'lait', v, at);
+    expect(lastPrice(s.catItems[0])).toBe(130);
+    // × la quantité de la ligne (x2), même si la ligne a déjà un prix
+    expect(lastLinePrice(s, s.shop[0])).toBe(260);
+    expect(lastLinePrice(s, { ...s.shop[0], price: 999 })).toBe(260);
+    // Une sorte : ses prix à elle d'abord
+    s = { ...s, catItems: s.catItems.map((i) => (i.id === 'lait' ? { ...i, prices: [...(i.prices ?? []), { v: 200, at: 4, brand: 'Bio' }] } : i)) };
+    expect(lastPrice(s.catItems[0], { brand: 'Bio' })).toBe(200);
+    expect(lastPrice(s.catItems[0], { brand: 'Autre' })).toBe(200);
+    // Sans prix ou sans article du catalogue : rien
+    expect(lastLinePrice(s, s.shop[1])).toBeNull();
+    expect(lastLinePrice(s, s.shop[2])).toBeNull();
   });
 });
 

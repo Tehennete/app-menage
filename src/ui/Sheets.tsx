@@ -939,6 +939,7 @@ async function pixelPhoto(file: File): Promise<string> {
 
 export function PhotoPicker({ photo, onChange, what = 'le chat' }: { photo: string | null | undefined; onChange: (photo: string | null) => void; what?: string }) {
   const ref = useRef<HTMLInputElement>(null);
+  const cam = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const pick = async (file: File | undefined) => {
     if (!file) return;
@@ -952,7 +953,8 @@ export function PhotoPicker({ photo, onChange, what = 'le chat' }: { photo: stri
   return (
     <div className="col tight">
       <div className="grid2">
-        <button type="button" className="btn small" onClick={() => ref.current?.click()}>{photo ? 'Changer la photo' : 'Mettre une photo'}</button>
+        <button type="button" className="btn small" onClick={() => cam.current?.click()}>Prendre une photo</button>
+        <button type="button" className="btn small" onClick={() => ref.current?.click()}>{photo ? 'Autre de la galerie' : 'Depuis la galerie'}</button>
         {photo ? (
           <button type="button" className="btn small" onClick={() => onChange(null)}>Revenir au dessin</button>
         ) : null}
@@ -960,6 +962,7 @@ export function PhotoPicker({ photo, onChange, what = 'le chat' }: { photo: stri
       <span className="hint">{photo ? `La photo remplace ${what}, en petits pixels.` : `En option : une photo, réduite en petits pixels, à la place ${what === 'le chat' ? 'du chat' : 'du dessin'}.`}</span>
       {error ? <span className="hint" style={{ color: 'var(--urgent)' }}>{error}</span> : null}
       <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
+      <input ref={cam} type="file" accept="image/*" capture="environment" hidden aria-label="Prendre une photo" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
     </div>
   );
 }
