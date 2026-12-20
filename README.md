@@ -235,6 +235,14 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
 - **Pièces et groupes** : choisis dans des menus, avec « + Nouvelle pièce » ou « + Nouveau
   groupe » en bas ; ajout, renommage et suppression dans les réglages.
 
+## Plusieurs foyers sur un même appareil
+
+Un appareil abonné aux notifications dans plusieurs foyers reçoit chaque notification avec le nom du foyer devant
+le titre, et des étiquettes séparées par foyer (`pushPayload` dans `src/notify/plan.ts`). Chaque notification
+emporte l'identifiant de son foyer : la toucher ouvre ce foyer-là (`?foyer=<id>` au lancement, ou un message du
+service worker si l'app est déjà ouverte ; `requestHousehold` dans `src/sync/manager.ts`, qui ignore un foyer dont
+on n'est pas membre).
+
 ## Icônes des onglets du bas
 
 `src/ui/navAnim.tsx` : chaque onglet a son icône en petit objet de jeu (16 × 16), grise à l'arrêt et jaune quand

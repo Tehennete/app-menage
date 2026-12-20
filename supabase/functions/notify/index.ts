@@ -1224,6 +1224,19 @@ function eveningSummary(state, person, today, open) {
 		body: lines.join("\n")
 	};
 }
+/**
+* Ce qu'on envoie au téléphone pour une notification. Un appareil abonné dans plusieurs foyers (`shared`) voit le nom
+* du foyer devant le titre, et des étiquettes séparées par foyer (le résumé du matin de l'un ne remplace pas celui de
+* l'autre). Le foyer part toujours avec : en touchant la notification, l'app ouvre ce foyer-là.
+*/
+function pushPayload(n, home) {
+	return {
+		title: home.shared && home.name ? `${home.name} : ${n.title}` : n.title,
+		body: n.body,
+		tag: home.shared ? `${home.id.slice(0, 8)}:${n.tag}` : n.tag,
+		foyer: home.id
+	};
+}
 // supabase/functions-src/notify.ts
 const CORS = {
 	"access-control-allow-origin": "*",
@@ -1292,7 +1305,12 @@ Deno.serve(async (req) => {
 		} catch {
 			throw new Error("Secrets VAPID_PUBLIC_KEY ou VAPID_PRIVATE_KEY mal remplis : recopiez-les depuis secrets.txt");
 		}
-		const push = async (s, n) => {
+		/**
+		* Un appareil abonné dans plusieurs foyers : on dit de quel foyer vient la notification (son nom devant le titre),
+		* on sépare ses étiquettes (le résumé du matin d'un foyer ne remplace pas celui de l'autre), et on donne le foyer
+		* à l'app, qui l'ouvre quand on touche la notification.
+		*/
+		const push = async (s, n, home) => {
 			try {
 				await webpush.sendNotification({
 					endpoint: s.endpoint,
@@ -1300,11 +1318,7 @@ Deno.serve(async (req) => {
 						p256dh: s.p256dh,
 						auth: s.auth
 					}
-				}, JSON.stringify({
-					title: n.title,
-					body: n.body,
-					tag: n.tag
-				}), {
+				}, JSON.stringify(pushPayload(n, home)), {
 					TTL: 3600,
 					urgency: /^(heure|suite|relance|mot|echange|reponse):/.test(n.tag) ? "high" : "normal"
 				});
@@ -1322,6 +1336,12 @@ Deno.serve(async (req) => {
 		/** Un passage : pour chaque foyer, ses données, puis pour chaque appareil ce qui est à envoyer maintenant. */
 		const pass = async (byHousehold) => {
 			let sent = 0;
+			const endpoints = [...new Set([...byHousehold.values()].flat().map((s) => s.endpoint))];
+			const homesOf = /* @__PURE__ */ new Map();
+			for (let i = 0; i < endpoints.length; i += 200) {
+				const { data } = await db.from("push_subscriptions").select("endpoint, household_id").in("endpoint", endpoints.slice(i, i + 200));
+				for (const r of data ?? []) homesOf.set(r.endpoint, (homesOf.get(r.endpoint) ?? /* @__PURE__ */ new Set()).add(r.household_id));
+			}
 			for (const [household, list] of byHousehold) {
 				const items = /* @__PURE__ */ new Map();
 				for (let from = 0;; from += 1e3) {
@@ -1355,7 +1375,11 @@ Deno.serve(async (req) => {
 							onConflict: "subscription_id,day,tag",
 							ignoreDuplicates: true
 						});
-						const r = await push(s, n);
+						const r = await push(s, n, {
+							id: household,
+							name: state.home?.name || "Foyer",
+							shared: (homesOf.get(s.endpoint)?.size ?? 1) > 1
+						});
 						if (r === "ok") sent++;
 						if (r === "gone") break;
 					}
@@ -1388,6 +1412,10 @@ Deno.serve(async (req) => {
 				tag: "essai",
 				title: "Ménage : les rappels marchent",
 				body: "Vous recevrez ici vos rappels de tâches."
+			}, {
+				id: sub.household_id,
+				name: "",
+				shared: false
 			});
 			return json({ result: r });
 		}

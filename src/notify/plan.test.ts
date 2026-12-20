@@ -3,7 +3,7 @@ import { answerSwap, cancelSwap, checkTask, proposeSwap, takeTask, seedState, se
 import { dayPlan } from '../engine/engine';
 import type { AppState } from '../engine/types';
 import { addNote, markRead } from '../engine/together';
-import { CHAIN_NUDGE, DEFAULT_PREFS, chainRecipients, eventNotes, fullPrefs, isEventTag, localNow, notesFor, worthAnnouncing } from './plan';
+import { CHAIN_NUDGE, DEFAULT_PREFS, chainRecipients, eventNotes, fullPrefs, isEventTag, localNow, notesFor, pushPayload, worthAnnouncing } from './plan';
 
 const MON = '2026-12-07';
 
@@ -297,5 +297,12 @@ describe('réglages des notifications', () => {
     expect(s.people.find((p) => p.id === 'p1')!.pushDevices).toEqual(['tablette']);
     expect(s.people.find((p) => p.id === 'p2')!.pushDevices).toBeUndefined();
     expect(setPushDevice(s, 'inconnu', 'x', true)).toBe(s);
+  });
+
+  it('un appareil de plusieurs foyers : le nom du foyer devant le titre, des étiquettes séparées, et le foyer à ouvrir', () => {
+    const n = { tag: 'matin', title: 'Vos tâches du jour', body: 'Vaisselle, linge' };
+    const id = '0f1e2d3c-1111-2222-3333-444455556666';
+    expect(pushPayload(n, { id, name: 'Chez papa', shared: false })).toEqual({ title: 'Vos tâches du jour', body: 'Vaisselle, linge', tag: 'matin', foyer: id });
+    expect(pushPayload(n, { id, name: 'Chez papa', shared: true })).toEqual({ title: 'Chez papa : Vos tâches du jour', body: 'Vaisselle, linge', tag: '0f1e2d3c:matin', foyer: id });
   });
 });

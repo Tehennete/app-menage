@@ -14,7 +14,8 @@ self.addEventListener('push', (event) => {
       renotify: true,
       icon: './icon-192.png',
       badge: './notif-badge.png',
-      data: { url: './' },
+      // Le foyer d'où vient la notification : en la touchant, l'app ouvre ce foyer-là
+      data: { url: data.foyer ? './?foyer=' + encodeURIComponent(data.foyer) : './', foyer: data.foyer || null },
     }),
   );
 });
@@ -24,8 +25,12 @@ self.addEventListener('notificationclick', (event) => {
   const target = new URL((event.notification.data && event.notification.data.url) || './', self.registration.scope).href;
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const foyer = event.notification.data && event.notification.data.foyer;
       for (const c of list) {
-        if (c.url.startsWith(self.registration.scope) && 'focus' in c) return c.focus();
+        if (c.url.startsWith(self.registration.scope) && 'focus' in c) {
+          if (foyer) c.postMessage({ type: 'foyer', id: foyer });
+          return c.focus();
+        }
       }
       return self.clients.openWindow(target);
     }),

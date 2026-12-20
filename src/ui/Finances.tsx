@@ -14,7 +14,7 @@ import { update } from '../store';
 import { useMe } from '../sync/manager';
 import { IncomeReminderCard, ShareCard } from './Share';
 import { ruleApplies, ruleOf, sharesIn } from '../engine/share';
-import { Avatar, Field, type Modal, Sheet, peopleOf, personOf, HeadCat, useLeave, useWide } from './common';
+import { Avatar, Field, type Modal, Sheet, evenText, peopleOf, personOf, HeadCat, useLeave, useWide } from './common';
 import { BlinkCat, Icon, TagIcon } from './sprites';
 import { TAG_COLORS, TAG_ICON_IDS } from './tagIcons';
 import { PhotoPicker } from './Sheets';
@@ -42,6 +42,8 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
   const people = peopleOf(state);
   const bal = useMemo(() => balances(state), [state]);
   const plan = useMemo(() => settle(bal), [bal]);
+  // Le bandeau : d'abord les remboursements qui me concernent
+  const owePreview = [...plan].sort((a, b) => Number(b.from === me || b.to === me) - Number(a.from === me || a.to === me)).slice(0, 2);
   const list = state.expenses.filter((e) => e.date.startsWith(month)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.at - a.at));
   const byTag = monthByTag(state, month);
   const monthTotal = byTag.reduce((a, t) => a + t.total, 0);
@@ -54,9 +56,10 @@ export function Finances({ state, today, open }: { state: AppState; today: ISODa
     <>
       {!solo && !wide && plan.length ? (
         <button type="button" className="card owe-banner" onClick={() => setPart('soldes')}>
-          {plan.slice(0, 2).map((t) => (
+          {owePreview.map((t) => (
             <span key={t.from + t.to}>{personOf(state, t.from).name} doit <b>{formatMoney(t.amount, home)}</b> à {personOf(state, t.to).name}</span>
           ))}
+          {plan.length > owePreview.length ? <span className="sub">et {plan.length - owePreview.length} autre{plan.length - owePreview.length > 1 ? 's' : ''} remboursement{plan.length - owePreview.length > 1 ? 's' : ''}</span> : null}
           <span className="linkbtn">Voir les soldes ›</span>
         </button>
       ) : null}
@@ -518,7 +521,7 @@ export function ExpenseSheet({ state, today, id, type, fromCart = false, close }
           </div>
           {mode === 'foyer' ? (
             <span className="hint">
-              Selon la règle du foyer ({ruleOf(state).mode === 'fixe' ? 'pourcentage fixe' : ruleOf(state).mode === 'revenus' ? 'selon les revenus' : '50/50 pour l’instant'}) : la part de chacun suit celle du mois de la dépense, et se met à jour si les revenus changent.
+              Selon la règle du foyer ({ruleOf(state).mode === 'fixe' ? 'pourcentage fixe' : ruleOf(state).mode === 'revenus' ? 'selon les revenus' : `${evenText(people.length)} pour l’instant`}) : la part de chacun suit celle du mois de la dépense, et se met à jour si les revenus changent.
             </span>
           ) : null}
           <div className="col tight splitlist">

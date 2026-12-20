@@ -143,6 +143,20 @@ async function startSession(hid: string, after?: () => void) {
   refresh();
 }
 
+/** Un foyer demandé (une notification touchée qui venait d'un autre foyer) : on l'ouvre dès qu'on sait qu'on en est. */
+let wanted: string | null = null;
+export function requestHousehold(id: string): void {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+  wanted = id;
+  openWanted();
+}
+function openWanted(): void {
+  if (!wanted || !households) return;
+  const id = wanted;
+  wanted = null;
+  if (households.some((h) => h.householdId === id) && getScope() !== id) void openHousehold(id);
+}
+
 /** Relit les foyers du compte, et choisit lequel afficher. */
 async function loadHouseholds(): Promise<void> {
   if (!supabase || !uid) return;
@@ -179,6 +193,7 @@ async function loadHouseholds(): Promise<void> {
   if (now !== LOCAL) await startSession(now);
   else stopSession();
   refresh();
+  openWanted();
 }
 
 async function check() {

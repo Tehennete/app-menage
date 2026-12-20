@@ -1076,7 +1076,7 @@ function RulesPanel({ state }: { state: AppState }) {
         </div>
         {max !== null ? <button type="button" className="btn small" onClick={() => update((s) => setMaxPerDay(s, null))}>Sans limite</button> : null}
       </div>
-      <span className="hint">Les tâches à heure fixe ne comptent pas. Au-delà, la tâche passe à l'autre s'il a de la place, sinon elle est reportée au lendemain.</span>
+      <span className="hint">Les tâches à heure fixe ne comptent pas. Au-delà, la tâche passe {peopleOf(state).length > 2 ? "à quelqu'un qui a encore de la place" : "à l'autre s'il a de la place"}, sinon elle est reportée au lendemain.</span>
       <label className="checkline">
         <input type="checkbox" checked={state.rules?.spread !== false} onChange={(e) => update((s) => setSpread(s, e.target.checked))} />
         <span>Étaler le retard</span>

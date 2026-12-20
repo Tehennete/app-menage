@@ -10,6 +10,9 @@ import { useToday } from '../store';
 export const LEVEL_COLOR: Record<Level, string> = { ok: 'var(--ok)', todo: 'var(--todo)', urgent: 'var(--urgent)' };
 export const LEVEL_LABEL: Record<Level, string> = { ok: 'Fait', todo: 'À faire', urgent: 'Urgent' };
 
+/** Partager à égalité : « 50/50 » à deux, « parts égales » à plus. */
+export const evenLabel = (n: number): string => (n === 2 ? '50/50' : 'Parts égales');
+export const evenText = (n: number): string => (n === 2 ? '50/50' : 'à parts égales');
 export const personOf = (state: AppState, id: PersonId): Person => state.people.find((p) => p.id === id) ?? state.people[0];
 
 /** Arrondi d'affichage des points (les tâches faites à deux donnent des demi-points). */

@@ -12,7 +12,7 @@ import { type SupabaseClient, createClient } from 'npm:@supabase/supabase-js@2';
 import { emptyState } from '../../src/engine/actions';
 import { addDays } from '../../src/engine/dates';
 import { fromEntities } from '../../src/sync/entities';
-import { type Note, type NotifyPrefs, fullPrefs, isEventTag, localNow, notesFor } from '../../src/notify/plan';
+import { type Note, type NotifyPrefs, fullPrefs, isEventTag, localNow, notesFor, pushPayload } from '../../src/notify/plan';
 
 interface Sub {
   id: string;
@@ -93,11 +93,16 @@ Deno.serve(async (req) => {
       throw new Error('Secrets VAPID_PUBLIC_KEY ou VAPID_PRIVATE_KEY mal remplis : recopiez-les depuis secrets.txt');
     }
 
-    const push = async (s: Sub, n: Note): Promise<'ok' | 'gone' | 'error'> => {
+    /**
+     * Un appareil abonné dans plusieurs foyers : on dit de quel foyer vient la notification (son nom devant le titre),
+     * on sépare ses étiquettes (le résumé du matin d'un foyer ne remplace pas celui de l'autre), et on donne le foyer
+     * à l'app, qui l'ouvre quand on touche la notification.
+     */
+    const push = async (s: Sub, n: Note, home: { id: string; name: string; shared: boolean }): Promise<'ok' | 'gone' | 'error'> => {
       try {
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-          JSON.stringify({ title: n.title, body: n.body, tag: n.tag }),
+          JSON.stringify(pushPayload(n, home)),
           // À l'heure dite, ou quelqu'un vient d'écrire : le téléphone ne doit pas attendre son prochain réveil
           { TTL: 3600, urgency: /^(heure|suite|relance|mot|echange|reponse):/.test(n.tag) ? 'high' : 'normal' },
         );
@@ -117,6 +122,13 @@ Deno.serve(async (req) => {
     /** Un passage : pour chaque foyer, ses données, puis pour chaque appareil ce qui est à envoyer maintenant. */
     const pass = async (byHousehold: Map<string, Sub[]>): Promise<number> => {
       let sent = 0;
+      // Les appareils abonnés dans plus d'un foyer
+      const endpoints = [...new Set([...byHousehold.values()].flat().map((s) => s.endpoint))];
+      const homesOf = new Map<string, Set<string>>();
+      for (let i = 0; i < endpoints.length; i += 200) {
+        const { data } = await db.from('push_subscriptions').select('endpoint, household_id').in('endpoint', endpoints.slice(i, i + 200));
+        for (const r of data ?? []) homesOf.set(r.endpoint as string, (homesOf.get(r.endpoint as string) ?? new Set()).add(r.household_id as string));
+      }
       for (const [household, list] of byHousehold) {
         // Les données du foyer, par pages de 1000
         const items = new Map<string, unknown>();
@@ -142,7 +154,7 @@ Deno.serve(async (req) => {
             if (n.covers?.length) {
               await db.from('push_sent').upsert(n.covers.map((tag) => ({ subscription_id: s.id, day: today, tag })), { onConflict: 'subscription_id,day,tag', ignoreDuplicates: true });
             }
-            const r = await push(s, n);
+            const r = await push(s, n, { id: household, name: state.home?.name || 'Foyer', shared: (homesOf.get(s.endpoint)?.size ?? 1) > 1 });
             if (r === 'ok') sent++;
             if (r === 'gone') break;
           }
@@ -174,7 +186,7 @@ Deno.serve(async (req) => {
       const { data: sub, error: subError } = await db.from('push_subscriptions').select('*').eq('endpoint', typeof endpoint === 'string' ? endpoint : '').eq('user_id', user.user.id).maybeSingle();
       if (subError) throw new Error('Lecture des abonnements impossible : ' + subError.message);
       if (!sub) return json({ error: 'Cet appareil n’est pas abonné' }, 404);
-      const r = await push(sub as Sub, { tag: 'essai', title: 'Ménage : les rappels marchent', body: 'Vous recevrez ici vos rappels de tâches.' });
+      const r = await push(sub as Sub, { tag: 'essai', title: 'Ménage : les rappels marchent', body: 'Vous recevrez ici vos rappels de tâches.' }, { id: (sub as Sub).household_id, name: '', shared: false });
       return json({ result: r });
     }
 

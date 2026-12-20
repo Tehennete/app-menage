@@ -280,3 +280,17 @@ export function worthAnnouncing(prev: AppState, next: AppState): boolean {
   }
   return false;
 }
+
+/**
+ * Ce qu'on envoie au téléphone pour une notification. Un appareil abonné dans plusieurs foyers (`shared`) voit le nom
+ * du foyer devant le titre, et des étiquettes séparées par foyer (le résumé du matin de l'un ne remplace pas celui de
+ * l'autre). Le foyer part toujours avec : en touchant la notification, l'app ouvre ce foyer-là.
+ */
+export function pushPayload(n: Note, home: { id: string; name: string; shared: boolean }): { title: string; body: string; tag: string; foyer: string } {
+  return {
+    title: home.shared && home.name ? `${home.name} : ${n.title}` : n.title,
+    body: n.body,
+    tag: home.shared ? `${home.id.slice(0, 8)}:${n.tag}` : n.tag,
+    foyer: home.id,
+  };
+}

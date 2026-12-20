@@ -8,7 +8,7 @@ import {
 import { DAY_NAMES, formatLong, formatShort, parseISO, todayISO } from '../engine/dates';
 import { update } from '../store';
 import { useMe } from '../sync/manager';
-import { Avatar, Choice, Field, type Modal, Sheet, peopleOf, personOf, useLeave } from './common';
+import { Avatar, Choice, Field, type Modal, Sheet, evenLabel, evenText, namesOf, peopleOf, personOf, useLeave } from './common';
 import { Icon, TagIcon } from './sprites';
 
 const monthTitle = (m: string) => {
@@ -26,7 +26,7 @@ const PERIODS: { value: SharePeriod; label: string; hint: string; short: string 
 const periodOf = (p: SharePeriod) => PERIODS.find((x) => x.value === p) ?? PERIODS[2];
 const GOAL_HINT: Record<ShareGoal, string> = {
   prorata: 'Chacun paie la même part de ce qu’il gagne. Celui qui gagne plus garde plus, dans la même proportion que les revenus.',
-  ecart: 'Vous choisissez de combien celui qui gagne le plus peut garder plus que l’autre, une fois les dépenses communes payées.',
+  ecart: 'Vous choisissez de combien celui qui gagne le plus peut garder plus que celui qui gagne le moins, une fois les dépenses communes payées.',
   reste: 'Après les dépenses communes, il reste la même somme à chacun.',
 };
 const signed = (n: number) => (Math.round(n) > 0 ? '+' : '') + Math.round(n) + ' %';
@@ -57,7 +57,7 @@ export function RulePanel({ state, open }: { state: AppState; open: (m: Modal) =
         label="Répartition des dépenses communes"
         value={rule.mode}
         onChange={setMode}
-        options={[{ value: 'egal', label: '50/50' }, { value: 'fixe', label: 'Pourcentage' }, { value: 'revenus', label: 'Selon les revenus' }]}
+        options={[{ value: 'egal', label: evenLabel(peopleOf(state).length) }, { value: 'fixe', label: 'Pourcentage' }, { value: 'revenus', label: 'Selon les revenus' }]}
       />
       {rule.mode === 'egal' ? <span className="hint">Chaque dépense est partagée à parts égales (on peut toujours changer une dépense à part).</span> : null}
 
@@ -95,7 +95,7 @@ export function RulePanel({ state, open }: { state: AppState; open: (m: Modal) =
           </Field>
           <button type="button" className="btn small" onClick={() => open({ kind: 'incomes', fromSettings: true })}>Saisir les revenus</button>
           {share.missing.length ? (
-            <span className="note warn">Revenus à saisir : {share.missing.map((p) => personOf(state, p).name).join(', ')}. En attendant, c’est 50/50.</span>
+            <span className="note warn">Revenus à saisir : {namesOf(state, share.missing)}. En attendant, c’est {evenText(peopleOf(state).length)}.</span>
           ) : null}
           <ReminderPanel state={state} />
           <label className="checkline">
@@ -188,7 +188,7 @@ function GoalPanel({ state, month }: { state: AppState; month: string }) {
             ))}
           </div>
           {pro !== null && pro !== undefined && half !== null && half !== undefined ? (
-            <span className="hint">Repères avec vos chiffres : 0 % = même reste · {signed(pro)} = prorata · {signed(half)} = 50/50.{gap > half ? ' Au-delà, celui qui gagne le moins paierait plus que la moitié.' : ''}</span>
+            <span className="hint">Repères avec vos chiffres : 0 % = même reste · {signed(pro)} = prorata · {signed(half)} = {evenText(peopleOf(state).length)}.{gap > half ? ' Au-delà, celui qui gagne le moins paierait plus que la moitié.' : ''}</span>
           ) : null}
         </div>
       ) : null}
@@ -208,7 +208,7 @@ function GoalPanel({ state, month }: { state: AppState; month: string }) {
                 {cmp.reference === 'foyer' ? `Sur les ${formatMoney(cmp.amount, home)} de dépenses « Foyer » de la période` : cmp.reference === 'toutes' ? `Sur les ${formatMoney(cmp.amount, home)} de dépenses de la période` : `Exemple sur ${formatMoney(cmp.amount, home)} de dépenses`} :
               </span>
               {cmp.options.map((o) => {
-                const label = o.id === 'egal' ? '50/50' : o.id === 'prorata' ? 'Prorata' : o.id === 'reste' ? 'Même reste' : `Écart choisi (${o.gap} %)`;
+                const label = o.id === 'egal' ? evenLabel(peopleOf(state).length) : o.id === 'prorata' ? 'Prorata' : o.id === 'reste' ? 'Même reste' : `Écart choisi (${o.gap} %)`;
                 const body = (
                   <>
                     <span className="spread">
@@ -361,7 +361,7 @@ export function ShareCard({ state, today, open }: { state: AppState; today: ISOD
         <span className="sub">{period}</span>
       </div>
       {share.missing.length ? (
-        <span className="note warn">Revenus de {share.missing.map((p) => personOf(state, p).name).join(' et ')} à saisir : 50/50 en attendant.</span>
+        <span className="note warn">Revenus de {namesOf(state, share.missing)} à saisir : {evenText(people.length)} en attendant.</span>
       ) : (
         <div className="sharebar" aria-label={people.map((p) => `${p.name} ${pct(share.weights[p.id] ?? 0)}`).join(', ')}>
           {people.map((p) => (

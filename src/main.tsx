@@ -16,8 +16,23 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 // Les photos (rangées à part, dans IndexedDB) sont lues avant les données de l'app, qui en ont besoin
 void (async () => {
   await preloadPhotos();
-  const [{ App }, { initSync }] = await Promise.all([import('./App'), import('./sync/manager')]);
+  const [{ App }, { initSync, requestHousehold }] = await Promise.all([import('./App'), import('./sync/manager')]);
   initSync();
+  // Une notification d'un autre foyer, touchée : l'app ouvre ce foyer (au lancement par l'adresse, sinon par un message)
+  try {
+    const url = new URL(location.href);
+    const foyer = url.searchParams.get('foyer');
+    if (foyer) {
+      requestHousehold(foyer);
+      url.searchParams.delete('foyer');
+      history.replaceState(null, '', url.pathname + url.search + url.hash);
+    }
+  } catch {
+    /* adresse illisible : rien à faire */
+  }
+  navigator.serviceWorker?.addEventListener('message', (e: MessageEvent) => {
+    if (e.data?.type === 'foyer' && typeof e.data.id === 'string') requestHousehold(e.data.id);
+  });
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />
