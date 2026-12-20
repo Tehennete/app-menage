@@ -373,6 +373,49 @@ export const ROW_KINDS = 11;
 /** D'une page à l'autre, les rangs tournent : la même liste ne porte pas le même décor partout (voir decoMix). */
 export const MIXES = 3;
 const TURN = { card: 3, row: 4 };
+/**
+ * Le rang de chaque cadre se compte sur toute la page, dans l'ordre où on la lit : une liste rangée en rayons
+ * (courses, catalogue…) continue la suite au lieu de repartir de un à chaque rayon. Le mélange de la page décale
+ * la suite. `data-dr` (lignes) et `data-dc` (cartes) portent ce rang, posés par `rankDeco`.
+ */
+export function decoRanks(kinds: ('row' | 'card')[], mix: number, start: { row?: number; card?: number } = {}): number[] {
+  // Le compte part de la place du premier cadre dans sa liste : une page faite d'une seule liste garde le décor
+  // qu'elle avait, et les listes suivantes continuent le fil au lieu de recommencer.
+  let r = start.row ?? 0;
+  let c = start.card ?? 0;
+  return kinds.map((k) => (k === 'row' ? (r++ + mix * TURN.row) % ROW_KINDS : (c++ + mix * TURN.card) % CARD_KINDS));
+}
+
+/** Pose les rangs sur les cadres de chaque page, et les tient à jour quand la page change. */
+export function rankDeco(): () => void {
+  let raf = 0;
+  const run = () => {
+    raf = 0;
+    document.querySelectorAll<HTMLElement>('.page').forEach((page) => {
+      const mix = Number(page.dataset.mix ?? 0) || 0;
+      const els = [...page.querySelectorAll<HTMLElement>('.screen .row, .screen .card')];
+      const kinds = els.map((el) => (el.classList.contains('row') ? 'row' : 'card') as 'row' | 'card');
+      const at = (k: 'row' | 'card') => {
+        const el = els[kinds.indexOf(k)];
+        return el?.parentElement ? [...el.parentElement.children].indexOf(el) : 0;
+      };
+      decoRanks(kinds, mix, { row: at('row'), card: at('card') }).forEach((n, i) => {
+        const key = kinds[i] === 'row' ? 'dr' : 'dc';
+        if (els[i].dataset[key] !== String(n)) els[i].dataset[key] = String(n);
+      });
+    });
+  };
+  // Seuls les ajouts et retraits d'éléments comptent : poser un rang ne relance rien
+  const mo = new MutationObserver(() => {
+    if (!raf) raf = requestAnimationFrame(run);
+  });
+  mo.observe(document.body, { childList: true, subtree: true });
+  run();
+  return () => {
+    mo.disconnect();
+    cancelAnimationFrame(raf);
+  };
+}
 const TILE = 256;
 
 /**
@@ -511,7 +554,7 @@ const depVars = (dep: Comp['dep']): string =>
     `--d-depx:${dep?.x ?? '0px'}`,
     `--d-tide:${dep?.tide ? 'deco-tide' : 'none'}`,
   ].join(';');
-const vars = (c: Comp): string =>
+const fullVars = (c: Comp): string =>
   [depVars(c.dep), `--d-img:${c.items.length ? c.items.map((i) => i.img).join(',') : 'none'}`, `--d-pos:${c.items.length ? c.items.map((i) => i.pos).join(',') : '0 0'}`].join(';');
 
 /**
@@ -521,18 +564,17 @@ const vars = (c: Comp): string =>
 export function decoCss(season: Season): string {
   const { images, cards, rows, hero } = compose(season);
   const root = ':root[data-deco]';
-  const rules = [`${root}{${images.map((u, i) => `--di${i}:${u}`).join(';')}}`, `${root} .screen :is(.card,.row){${vars(NONE)}}`];
-  for (let mix = 0; mix < MIXES; mix++) {
-    const scope = mix ? `${root} [data-mix="${mix}"] .screen` : `${root} .screen`;
-    const put = (kind: 'card' | 'row', list: Comp[]) =>
-      list.forEach((base, k) => {
-        const c = list[(k + mix * TURN[kind]) % list.length];
-        // Le premier mélange part de zéro ; les suivants remplacent ce que le premier a posé à ce rang
-        if (c !== NONE || (mix && base !== NONE)) rules.push(`${scope} .${kind}:nth-child(${list.length}n+${k + 1}){${vars(c)}}`);
-      });
-    put('card', cards);
-    put('row', rows);
-  }
+  // Chaque décor est décrit une fois, sur la racine ; les règles par rang n'en citent que le numéro
+  const comps = [NONE, ...new Set([...cards, ...rows])].filter((c, i, a) => a.indexOf(c) === i);
+  const named = comps.map((c, n) => fullVars(c).replace(/--d-(\w+):/g, `--dc${n}$1:`)).join(';');
+  const vars = (c: Comp): string => {
+    const n = comps.indexOf(c);
+    return ['dep', 'depp', 'depr', 'depx', 'tide', 'img', 'pos'].map((k) => `--d-${k}:var(--dc${n}${k})`).join(';');
+  };
+  const rules = [`${root}{${images.map((u, i) => `--di${i}:${u}`).join(';')};${named}}`, `${root} .screen :is(.card,.row){${vars(NONE)}}`];
+  // Ce que porte chaque rang (posé par rankDeco sur toute la page)
+  cards.forEach((c, k) => c !== NONE && rules.push(`${root} .screen .card[data-dc="${k}"]{${vars(c)}}`));
+  rows.forEach((c, k) => c !== NONE && rules.push(`${root} .screen .row[data-dr="${k}"]{${vars(c)}}`));
   rules.push(`${root} .screen>.card:not(.card~.card){${depVars(hero)}}`);
   return rules.join('\n');
 }

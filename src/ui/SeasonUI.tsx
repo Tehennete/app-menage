@@ -34,8 +34,10 @@ export function SeasonSky({ season }: { season: Season | null }) {
       return;
     }
     let live = true;
-    void import('./seasonDeco').then(({ decoCss }) => {
+    let stop = () => {};
+    void import('./seasonDeco').then(({ decoCss, rankDeco }) => {
       if (!live) return;
+      stop = rankDeco();
       let sheet = document.getElementById('season-deco');
       if (!sheet) {
         sheet = document.createElement('style');
@@ -47,6 +49,7 @@ export function SeasonSky({ season }: { season: Season | null }) {
     });
     return () => {
       live = false;
+      stop();
     };
   }, [season, deco]);
   if (!season) return null;

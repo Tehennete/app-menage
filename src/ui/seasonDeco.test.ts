@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SEASONS } from './season';
 import { SPRITES } from './seasonArt';
-import { CARD_KINDS, LEDGE, MIXES, ROWS, ROW_KINDS, compose, decoCss } from './seasonDeco';
+import { CARD_KINDS, LEDGE, MIXES, decoRanks, ROWS, ROW_KINDS, compose, decoCss } from './seasonDeco';
 
 const seasons = SEASONS.map((s) => s.id);
 
@@ -40,12 +40,14 @@ describe('décors des cadres', () => {
     for (const season of seasons) {
       const css = decoCss(season);
       expect(decoCss(season)).toBe(css);
+      // Les décors sont décrits une fois sur la racine ; les règles par rang ne citent que leur numéro
       expect([season, css.length < 40_000]).toEqual([season, true]);
       // Toutes les images citées existent
       const defined = new Set([...css.matchAll(/--di(\d+):url/g)].map((m) => m[1]));
       for (const m of css.matchAll(/var\(--di(\d+)\)/g)) expect([season, m[1], defined.has(m[1])]).toEqual([season, m[1], true]);
       // Tout est remis à zéro avant les règles par rang : une ligne dans une carte n'hérite pas du décor de la carte
-      expect(css).toContain(':root[data-deco] .screen :is(.card,.row){--d-dep:none');
+      expect(css).toContain(':root[data-deco] .screen :is(.card,.row){--d-dep:var(--dc0dep)');
+      expect(css).toMatch(/--dc0dep:none[;}]/);
     }
   });
 
@@ -97,27 +99,26 @@ describe('décors des cadres', () => {
     }
   });
 
-  it("d'une page à l'autre les rangs tournent, et la première carte garde sa chape", () => {
+  it("le rang se compte sur toute la page : une liste en rayons continue sa suite, et les pages se décalent", () => {
+    // Deux rayons de trois lignes, avec un titre de carte entre les deux : les lignes continuent 0, 1, 2, 3...
+    const kinds = ['card', 'row', 'row', 'row', 'card', 'row', 'row', 'row'] as const;
+    expect(decoRanks([...kinds], 0)).toEqual([0, 0, 1, 2, 1, 3, 4, 5]);
+    // Une autre page décale la suite (4 rangs pour les lignes, 3 pour les cartes)
+    expect(decoRanks([...kinds], 1)).toEqual([3, 4, 5, 6, 4, 7, 8, 9]);
+    // Au-delà du nombre de décors, on reboucle
+    expect(decoRanks(Array(ROW_KINDS + 2).fill('row'), 0).slice(-2)).toEqual([0, 1]);
+    // Le fil part de la place du premier cadre dans sa liste (comme l'ancien rang dans la liste)
+    expect(decoRanks(['card', 'row', 'row', 'card'], 0, { row: 3, card: 1 })).toEqual([1, 3, 4, 2]);
+    expect(MIXES).toBeGreaterThan(1);
     for (const season of seasons) {
       const css = decoCss(season);
       const { cards, rows } = compose(season);
-      for (let mix = 1; mix < MIXES; mix++) {
-        const scope = `:root[data-deco] [data-mix="${mix}"] .screen`;
-        // Le rang 1 d'un autre mélange porte ce que le rang 4 (cartes) ou 5 (lignes) porte dans le premier
-        const card = css.split('\n').find((r) => r.startsWith(`${scope} .card:nth-child(${CARD_KINDS}n+1){`))!;
-        const base = css.split('\n').find((r) => r.startsWith(`:root[data-deco] .screen .card:nth-child(${CARD_KINDS}n+${((mix * 3) % CARD_KINDS) + 1}){`))!;
-        expect([season, mix, card.slice(card.indexOf('{'))]).toEqual([season, mix, base.slice(base.indexOf('{'))]);
-        // Un rang nu dans ce mélange efface ce que le premier y avait posé
-        rows.forEach((first, k) => {
-          const here = rows[(k + mix * 4) % ROW_KINDS];
-          const rule = css.split('\n').find((r) => r.startsWith(`${scope} .row:nth-child(${ROW_KINDS}n+${k + 1}){`));
-          const bare = !here.dep && !here.items.length;
-          const firstBare = !first.dep && !first.items.length;
-          expect([season, mix, k, !!rule]).toEqual([season, mix, k, !(bare && firstBare)]);
-          if (rule && bare) expect(rule).toContain('{--d-dep:none;');
-        });
-      }
-      expect(cards.length).toBe(CARD_KINDS);
+      // Une règle par rang décoré, et rien pour les rangs nus
+      rows.forEach((c, k) => {
+        const bare = !c.dep && !c.items.length;
+        expect([season, k, css.includes(`.row[data-dr="${k}"]{`)]).toEqual([season, k, !bare]);
+      });
+      cards.forEach((_, k) => expect(css.includes(`.card[data-dc="${k}"]{`)).toBe(true));
       // La règle de la première carte vient en dernier : elle l'emporte sur son rang, sans toucher à ses objets
       const last = css.split('\n').at(-1)!;
       expect(last.startsWith(':root[data-deco] .screen>.card:not(.card~.card){--d-dep:var(--di')).toBe(true);
@@ -126,6 +127,7 @@ describe('décors des cadres', () => {
       expect(last).toContain('var(--d-shift, 0px)');
     }
   });
+
 
   it("l'été, la mer bouge et le sable non ; seul l'été a des vagues", () => {
     const { cards, rows, hero } = compose('ete');
@@ -138,4 +140,6 @@ describe('décors des cadres', () => {
     expect([hero.form, hero.tide, hero.layers[0].pos]).toEqual(['mer', true, 'var(--d-depx) 0']);
     for (const season of seasons.filter((s) => s !== 'ete')) expect(decoCss(season)).not.toContain('deco-tide');
   });
+
+
 });
