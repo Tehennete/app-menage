@@ -326,6 +326,13 @@ export function removePerson(state: AppState, id: string, now: number): AppState
     ...state,
     people: state.people.map((p) => (p.id === id ? { ...p, left: true } : p)),
     tasks: state.tasks.map((t) => (t.assign.kind === 'fixed' && t.assign.person === id ? { ...t, assign: { kind: 'auto' }, updatedAt: now } : t)),
+    // Les dépenses récurrentes ne la comptent plus ; celles qu'elle payait attendent qu'on choisisse qui paie
+    recurring: (state.recurring ?? []).map((r) => {
+      if (!r.split.people.includes(id) && r.paidBy !== id) return r;
+      const people = r.split.people.filter((p) => p !== id);
+      const values = r.split.values ? Object.fromEntries(Object.entries(r.split.values).filter(([p]) => p !== id)) : undefined;
+      return { ...r, split: { ...r.split, people, ...(values ? { values } : {}) }, ...(r.paidBy === id ? { paused: true } : {}) };
+    }),
   };
 }
 

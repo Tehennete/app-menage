@@ -51,6 +51,9 @@ export function RulePanel({ state, open }: { state: AppState; open: (m: Modal) =
   };
   const month = monthOf(todayISO());
   const share = periodShare(state, month);
+  // Des dépenses « Foyer » des mois passés : un changement de règle ne les touche pas, on le dit
+  const pastRuled = state.expenses.some((e) => e.kind === 'depense' && e.split.mode === 'foyer' && monthOf(e.date) < month);
+  const zero = rule.mode === 'fixe' ? people.filter((p) => !(fixed[p.id] > 0)) : [];
   return (
     <div className="card col">
       <Choice<ShareMode>
@@ -60,6 +63,7 @@ export function RulePanel({ state, open }: { state: AppState; open: (m: Modal) =
         options={[{ value: 'egal', label: evenLabel(peopleOf(state).length) }, { value: 'fixe', label: 'Pourcentage' }, { value: 'revenus', label: 'Selon les revenus' }]}
       />
       {rule.mode === 'egal' ? <span className="hint">Chaque dépense est partagée à parts égales (on peut toujours changer une dépense à part).</span> : null}
+      {pastRuled ? <span className="hint">Un changement vaut à partir de ce mois-ci : les mois passés gardent leur partage, et les soldes ne bougent pas.</span> : null}
 
       {rule.mode === 'fixe' ? (
         <div className="col tight">
@@ -82,6 +86,7 @@ export function RulePanel({ state, open }: { state: AppState; open: (m: Modal) =
               </span>
             </label>
           ))}
+          {zero.length ? <span className="note warn">{namesOf(state, zero.map((p) => p.id))} {zero.length > 1 ? 'sont' : 'est'} à 0 % : {zero.length > 1 ? 'ils ne paient' : 'ne paie'} rien des dépenses « Foyer ».</span> : null}
         </div>
       ) : null}
 
@@ -106,7 +111,7 @@ export function RulePanel({ state, open }: { state: AppState; open: (m: Modal) =
       ) : null}
 
       {rule.mode !== 'egal' ? (
-        <Field label="Étiquettes concernées" hint="Les nouvelles dépenses de ces étiquettes suivent la règle ; les autres restent à 50/50. Les dépenses déjà enregistrées ne changent pas.">
+        <Field label="Étiquettes concernées" hint={`Les nouvelles dépenses de ces étiquettes suivent la règle ; les autres restent ${evenText(people.length)}. Les dépenses déjà enregistrées ne changent pas.`}>
           <div className="taggrid small" role="group" aria-label="Étiquettes concernées">
             {tags.map((t) => {
               const on = rule.tags === null || rule.tags.includes(t.id);

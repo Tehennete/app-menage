@@ -357,6 +357,11 @@ export interface FinanceSettings {
   tagsVersion?: number;
   /** Répartition des dépenses communes (absente : 50/50). */
   rule?: ShareRule;
+  /**
+   * Les règles d'avant : chacune vaut jusqu'au mois `until` compris. Changer de règle ne réécrit pas les mois
+   * passés, leurs dépenses « Foyer » gardent leur partage.
+   */
+  ruleHistory?: { until: string; rule: ShareRule }[];
 }
 
 export interface Room {

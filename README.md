@@ -235,6 +235,20 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
 - **Pièces et groupes** : choisis dans des menus, avec « + Nouvelle pièce » ou « + Nouveau
   groupe » en bas ; ajout, renommage et suppression dans les réglages.
 
+## Partage des dépenses : ce qui est garanti
+
+`src/engine/finance-audit.test.ts` vérifie toutes les options à 2, 3 et 4 personnes : 50/50 (parts égales),
+pourcentage, selon les revenus (prorata, même reste, écart choisi) sur chaque période, et chaque division d'une
+dépense (égal, pourcentage, montants, règle du foyer, devise étrangère, remboursement). Les parts font toujours le
+total au centime, les soldes font zéro, les virements proposés les remettent à zéro.
+
+- Changer la règle (`setRule`) vaut à partir du mois en cours : l'ancienne règle est gardée dans
+  `finance.ruleHistory` pour les mois passés qui ont des dépenses « Foyer » (`ruleAt`), si bien que les soldes
+  ne bougent pas. Les réglages sans effet sur le partage (étiquettes, rappel, masquage) ne figent rien.
+- Sur plusieurs mois de revenus, la période ne remonte pas avant la première dépense « Foyer ».
+- Une personne partie compte encore pour les mois où elle avait des dépenses « Foyer » ; à son départ,
+  elle sort des dépenses récurrentes, et celles qu'elle payait se mettent en pause.
+
 ## Plusieurs foyers sur un même appareil
 
 Un appareil abonné aux notifications dans plusieurs foyers reçoit chaque notification avec le nom du foyer devant

@@ -11,13 +11,35 @@
 import type { AppState, Expense, ISODate, IncomeReminder, PersonId, RecurringExpense, ShareGoal, ShareRule, SharePeriod, Split, TaxYear, Income } from './types';
 import { apportion, homeAmount, homeShares } from './finance';
 import { uid } from './actions';
+import { todayISO } from './dates';
 
 export const DEFAULT_RULE: ShareRule = { mode: 'egal', blend: 50, goal: 'ecart', gap: 10, period: 'glissant', tags: null };
 export const ruleOf = (state: AppState): ShareRule => state.finance.rule ?? DEFAULT_RULE;
-export const setRule = (state: AppState, patch: Partial<ShareRule>): AppState => ({
-  ...state,
-  finance: { ...state.finance, rule: { ...ruleOf(state), ...patch } },
-});
+
+/** Ce qui change le partage d'une règle (les étiquettes, le rappel ou le masquage n'y touchent pas). */
+const WEIGHT_KEYS = ['mode', 'fixed', 'goal', 'gap', 'blend', 'period'] as const;
+
+/**
+ * Change la règle du foyer à partir du mois `month` (ce mois-ci par défaut). Les mois d'avant gardent la
+ * règle qu'ils avaient : leurs dépenses « Foyer », et donc les soldes, ne bougent pas.
+ */
+export function setRule(state: AppState, patch: Partial<ShareRule>, month: string = todayISO().slice(0, 7)): AppState {
+  const old = ruleOf(state);
+  const rule = { ...old, ...patch };
+  const changed = WEIGHT_KEYS.some((k) => JSON.stringify(old[k] ?? null) !== JSON.stringify(rule[k] ?? null));
+  let history = state.finance.ruleHistory ?? [];
+  const until = shiftMonth(month, -1);
+  // On fige l'ancienne règle pour les mois passés qui ont des dépenses « Foyer », une fois par mois de changement
+  const past = state.expenses.some((e) => isRuled(e) && monthOf(e.date) <= until);
+  if (changed && past && !history.some((h) => h.until >= until)) history = [...history, { until, rule: old }];
+  return { ...state, finance: { ...state.finance, rule, ...(history.length ? { ruleHistory: history } : {}) } };
+}
+
+/** La règle qui valait pour le mois `m`. */
+export function ruleAt(state: AppState, m: string): ShareRule {
+  const h = [...(state.finance.ruleHistory ?? [])].sort((a, b) => (a.until < b.until ? -1 : 1)).find((x) => m <= x.until);
+  return h ? h.rule : ruleOf(state);
+}
 
 /** La règle s'applique-t-elle d'office à une nouvelle dépense de cette étiquette ? */
 export function ruleApplies(state: AppState, tag: string | null): boolean {
@@ -173,8 +195,15 @@ const activeIds = (state: AppState): PersonId[] => state.people.filter((p) => !p
 
 /** La répartition du mois `m` avec une règle donnée (celle du foyer, ou une autre pour comparer). */
 export function shareWith(state: AppState, rule: ShareRule, m: string): PeriodShare {
-  const ids = activeIds(state);
-  const months = rule.mode === 'revenus' ? windowOf(rule.period, m) : [m];
+  // Sur plusieurs mois, on ne remonte pas avant la première dépense « Foyer » : les premiers mois d'un foyer,
+  // trois mois de revenus face à un seul mois de dépenses donneraient un partage faussé
+  const first = state.expenses.reduce<string | null>((a, e) => (isRuled(e) && (a === null || monthOf(e.date) < a) ? monthOf(e.date) : a), null);
+  const window = rule.mode === 'revenus' ? windowOf(rule.period, m).filter((x) => first === null || x >= first) : [m];
+  const months = window.length ? window : [m];
+  // Ceux qui sont partis comptent encore pour les mois où ils avaient des dépenses « Foyer » à partager
+  const ids = state.people
+    .filter((p) => !p.left || state.expenses.some((e) => isRuled(e) && monthOf(e.date) === m && e.split.people.includes(p.id)))
+    .map((p) => p.id);
   const home = state.finance.currency;
   const total = state.expenses.filter((e) => isRuled(e) && months.includes(monthOf(e.date))).reduce((a, e) => a + homeAmount(e, home), 0);
   const even = Object.fromEntries(ids.map((p) => [p, 1 / Math.max(1, ids.length)]));
@@ -224,7 +253,7 @@ export function periodShare(state: AppState, m: string): PeriodShare {
   if (!cache) memo.set(state, (cache = new Map()));
   const hit = cache.get(m);
   if (hit) return hit;
-  const out = shareWith(state, ruleOf(state), m);
+  const out = shareWith(state, ruleAt(state, m), m);
   cache.set(m, out);
   return out;
 }
