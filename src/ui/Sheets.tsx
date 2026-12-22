@@ -190,7 +190,7 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
         ) : null}
         <div><span className="muted">Prochaine fois : </span>{dueText}</div>
         <div><span className="muted">Attribution : </span>{assignLabel(state, task.assign)}</div>
-        {covered.length ? <div><span className="muted">Englobe : </span>{covered.join(', ')} (sautées le même jour)</div> : null}
+        {covered.length ? <div><span className="muted">Remplace : </span>{covered.join(', ')} (sautées le même jour)</div> : null}
         {neverOf(task).length ? <div><span className="muted">Jamais pour : </span>{namesOf(state, neverOf(task))}</div> : null}
         {befores.length ? <div><span className="muted">Seulement après : </span>{taskNames(befores, needsAllBefore(task, state.tasks))}{befores.length > 1 ? (needsAllBefore(task, state.tasks) ? ' (toutes)' : " (l'une suffit)") : ''}</div> : null}
         {task.measures.length ? <div><span className="muted">Dernières mesures : </span>{task.measures.join(', ')} min</div> : null}
@@ -470,19 +470,20 @@ export function TaskEditor({ state, today, id, roomId, close }: {
 
   const groups = allGroups(state);
   const coverable = state.tasks.filter((t) => t.roomId !== null && t.id !== id && t.cycle.kind !== 'ondemand' && t.cycle.kind !== 'once');
+  const [coversOpen, setCoversOpen] = useState(false);
+  // Rangées par groupe : le balai de tout l'appartement remplace d'un geste celles du groupe « Sols »
+  const coverGroups = [...groups, ''].map((g) => [g, coverable.filter((t) => (t.group || '') === g)] as const).filter(([, l]) => l.length);
   const assignValue = assign.kind === 'fixed' ? assign.person : assign.kind;
   const toggleDay = (d: number) => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort((a, b) => a - b));
   const toggleCover = (tid: string) => setCovers(covers.includes(tid) ? covers.filter((x) => x !== tid) : [...covers, tid]);
 
-  // Les réglages avancés sont repliés : on dit lesquels servent déjà pour cette tâche
+  // Les options en plus sont repliées : on dit lesquels servent déjà pour cette tâche
   const advSet = [
-    group.trim() ? 'groupe' : '',
     kind !== 'after' && time !== null ? 'heure fixe' : '',
     kind !== 'once' && kind !== 'ondemand' && months.length && months.length < 12 ? 'saison' : '',
     animals.length ? 'animaux' : '',
     never.length ? 'jamais pour' : '',
     kind !== 'after' && after.length ? (after.length > 1 ? 'conditions' : 'condition') : '',
-    room === null && covers.length ? 'tâches englobées' : '',
   ].filter(Boolean);
   const advCount = advSet.length;
   const [advOpen, setAdvOpen] = useState(false);
@@ -538,23 +539,77 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       <Field label="Nom">
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Par exemple : passer l'aspirateur" />
       </Field>
-      <Field label="Pièce">
-        <PickOrAdd
-          label="Pièce"
-          value={room ?? ''}
-          onChange={(v) => setRoom(v || null)}
-          options={[{ value: '', label: GLOBAL_NAME }, ...state.rooms.map((r) => ({ value: r.id, label: r.name }))]}
-          addLabel="+ Nouvelle pièce..."
-          placeholder="Nom de la pièce"
-          onAdd={(n) => {
-            const existingRoom = state.rooms.find((r) => r.name.toLowerCase() === n.toLowerCase());
-            if (existingRoom) return existingRoom.id;
-            const rid = uid();
-            update((s) => addRoom(s, n, rid));
-            return rid;
-          }}
-        />
-      </Field>
+      <div className="grid2 roomgroup">
+        <Field label="Pièce">
+          <PickOrAdd
+            label="Pièce"
+            value={room ?? ''}
+            onChange={(v) => setRoom(v || null)}
+            options={[{ value: '', label: GLOBAL_NAME }, ...state.rooms.map((r) => ({ value: r.id, label: r.name }))]}
+            addLabel="+ Nouvelle pièce..."
+            placeholder="Nom de la pièce"
+            onAdd={(n) => {
+              const existingRoom = state.rooms.find((r) => r.name.toLowerCase() === n.toLowerCase());
+              if (existingRoom) return existingRoom.id;
+              const rid = uid();
+              update((s) => addRoom(s, n, rid));
+              return rid;
+            }}
+          />
+        </Field>
+        <Field label="Groupe">
+          <PickOrAdd
+            label="Groupe"
+            value={group}
+            onChange={setGroup}
+            options={[{ value: '', label: 'Aucun' }, ...groups.map((g) => ({ value: g, label: g }))]}
+            addLabel="+ Nouveau groupe..."
+            placeholder="Nom du groupe"
+            onAdd={(n) => {
+              const found = groups.find((g) => g.toLowerCase() === n.toLowerCase());
+              if (found) return found;
+              update((s) => addGroup(s, n));
+              return n;
+            }}
+          />
+        </Field>
+      </div>
+      {room === null && coverable.length ? (
+        <Field label="Remplace ces tâches des pièces" hint="Si elles tombent le même jour, celles des pièces sautent. Cocher celle-ci les marque faites aussi.">
+          {covers.length && !coversOpen ? <span className="sub">{coverable.filter((t) => covers.includes(t.id)).map((t) => beforeLabel(t.id)).join(', ')}</span> : null}
+          <button type="button" className="btn small" aria-expanded={coversOpen} onClick={() => setCoversOpen(!coversOpen)}>
+            {coversOpen ? 'Refermer la liste' : covers.length ? `Changer (${covers.length} choisie${covers.length > 1 ? 's' : ''})` : 'Choisir les tâches'}
+          </button>
+          {coversOpen ? (
+            <div className="checklist">
+              {coverGroups.map(([g, list]) => {
+                const full = list.every((t) => covers.includes(t.id));
+                return (
+                  <div key={g} className="covergroup" role="group" aria-label={g || 'Sans groupe'}>
+                    <div className="spread">
+                      <span className="field-label">{g || 'Sans groupe'}</span>
+                      <button
+                        type="button"
+                        className="linkbtn"
+                        aria-label={`${full ? 'Aucune' : 'Toutes'} : ${g || 'Sans groupe'}`}
+                        onClick={() => setCovers(full ? covers.filter((c) => !list.some((t) => t.id === c)) : [...new Set([...covers, ...list.map((t) => t.id)])])}
+                      >
+                        {full ? 'Aucune' : 'Toutes'}
+                      </button>
+                    </div>
+                    {list.map((t) => (
+                      <label className="checkline" key={t.id}>
+                        <input type="checkbox" checked={covers.includes(t.id)} onChange={() => toggleCover(t.id)} />
+                        <span>{t.name} <span className="muted">({state.rooms.find((r) => r.id === t.roomId)?.name})</span></span>
+                      </label>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </Field>
+      ) : null}
 
       <Field label="Durée estimée" hint={existing?.measures.length ? `Dernières mesures au chrono : ${existing.measures.join(', ')} min.` : 'Le chrono pourra l\'affiner ensuite.'}>
         <Minutes value={minutes} onChange={setMinutes} />
@@ -657,33 +712,18 @@ export function TaskEditor({ state, today, id, roomId, close }: {
         />
       </Field>
 
-      <button type="button" className="kindtoggle advtoggle" aria-expanded={advOpen} onClick={() => setAdvOpen(!advOpen)}>
-        <span className="field-label grow">Avancé{advCount ? ` · ${advCount} réglage${advCount > 1 ? 's' : ''}` : ''}</span>
-        <span className="muted">{advOpen ? 'Fermer ▾' : 'Ouvrir ▸'}</span>
-      </button>
-      {!advOpen ? (
-        <span className="hint">
-          {advCount ? `Déjà réglé : ${advSet.join(', ')}.` : `Groupe, heure fixe, saison, condition, personnes exclues${state.animals.length ? ', animaux' : ''}.`}
+      <button type="button" className={'btn advtoggle' + (advOpen ? ' open' : '')} aria-expanded={advOpen} onClick={() => setAdvOpen(!advOpen)}>
+        <Icon name="gear" size={20} />
+        <span className="advtoggle-text">
+          <span>{advOpen ? "Masquer les options" : "Plus d'options"}</span>
+          <span className="advtoggle-sub">
+            {advCount ? `Déjà réglé : ${advSet.join(', ')}` : `Heure fixe, saison, conditions, personnes exclues${state.animals.length ? ', animaux' : ''}`}
+          </span>
         </span>
-      ) : null}
+        <span aria-hidden="true">{advOpen ? '▾' : '▸'}</span>
+      </button>
       {advOpen ? (
       <div className="col advanced">
-      <Field label="Groupe">
-        <PickOrAdd
-          label="Groupe"
-          value={group}
-          onChange={setGroup}
-          options={[{ value: '', label: 'Aucun' }, ...groups.map((g) => ({ value: g, label: g }))]}
-          addLabel="+ Nouveau groupe..."
-          placeholder="Nom du groupe"
-          onAdd={(n) => {
-            const found = groups.find((g) => g.toLowerCase() === n.toLowerCase());
-            if (found) return found;
-            update((s) => addGroup(s, n));
-            return n;
-          }}
-        />
-      </Field>
       {kind === 'interval' || kind === 'weekdays' ? (
         <Field label="Première fois à partir du" hint="Sert tant que la tâche n'a jamais été cochée.">
           <input className="input" type="date" aria-label="Première fois à partir du" value={startOn} onChange={(e) => setStartOn(e.target.value || today)} />
@@ -784,18 +824,6 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       </Field>
       )}
 
-      {room === null && coverable.length ? (
-        <Field label="Cette tâche globale englobe" hint="Si les deux tombent le même jour, la tâche de la pièce saute. Cocher la globale la marque faite aussi.">
-          <div className="checklist">
-            {coverable.map((t) => (
-              <label className="checkline" key={t.id}>
-                <input type="checkbox" checked={covers.includes(t.id)} onChange={() => toggleCover(t.id)} />
-                <span>{t.name} <span className="muted">({state.rooms.find((r) => r.id === t.roomId)?.name})</span></span>
-              </label>
-            ))}
-          </div>
-        </Field>
-      ) : null}
       </div>
       ) : null}
 

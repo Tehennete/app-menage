@@ -559,7 +559,15 @@ span.thanks { cursor: default; }
 .roomhead h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .roombig { display: flex; flex-direction: column; gap: 6px; }
 .roombig .aptile-art { border: 2px solid var(--line); box-shadow: 3px 3px 0 var(--line); }
-.advtoggle { border-top: 2px solid var(--line); padding-top: 12px; margin-top: 4px; }
+.advtoggle { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; text-align: left; flex: none; }
+.advtoggle-text { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.advtoggle-sub { font-family: var(--body); font-size: 12px; font-weight: 400; line-height: 1.35; color: var(--muted); white-space: normal; }
+/* Pièce et groupe côte à côte ; le champ d'un nouveau nom prend toute la largeur */
+.roomgroup > .field { min-width: 0; }
+.roomgroup select.input { padding-left: 8px; padding-right: 2px; font-size: 14px; }
+.roomgroup > .field:has(.roomedit) { grid-column: 1 / -1; }
+.covergroup { display: flex; flex-direction: column; padding: 6px 0; }
+.alltasks .gauge-name.wide { grid-column: 1 / -1; }
 .advanced { gap: 14px; }
 .waitnote p { margin: 0; }
 .waitlist { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

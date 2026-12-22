@@ -236,6 +236,10 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   en gardant personnes, avatars et historique.
 - **Pièces et groupes** : choisis dans des menus, avec « + Nouvelle pièce » ou « + Nouveau
   groupe » en bas ; ajout, renommage et suppression dans les réglages.
+- **Toutes les tâches** (`src/ui/AllTasks.tsx`) : sous les pièces, avant les animaux, repliées par défaut ; rangées par
+  pièce, par groupe ou selon l'attribution. L'ouverture et le classement sont retenus sur l'appareil.
+- **Tâche de tout l'appartement** : pièce « Tout l'appartement » ; les tâches de pièces qu'elle remplace (`covers`) se
+  choisissent juste sous la pièce et le groupe, hors de « Plus d'options ».
 
 ## Partage des dépenses : ce qui est garanti
 

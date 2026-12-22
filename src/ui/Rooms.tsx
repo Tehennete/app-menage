@@ -6,6 +6,7 @@ import { update } from '../store';
 import { Bar, LEVEL_COLOR, LEVEL_LABEL, type Modal, HeadCat } from './common';
 import { BlinkCat, Cat, Icon, moodOf } from './sprites';
 import { AnimalsStrip } from './Animals';
+import { AllTasks } from './AllTasks';
 import { Apartment, RoomHD, RoomScene, placePets, roomKey, sceneKind } from './Apartment';
 import { KIND_GROUPS, ROOM_KINDS, roomKind } from './roomKinds';
 
@@ -140,6 +141,8 @@ function RoomList({ state, today, idx, open, rs, all, openRoom }: {
         <button type="button" className="btn" onClick={() => setAdding(true)}>+ Nouvelle pièce</button>
       )}
 
+      <AllTasks state={state} today={today} idx={idx} rooms={all} open={open} />
+
       {/* Les animaux, après les pièces */}
       <AnimalsStrip state={state} today={today} idx={idx} open={open} />
     </div>
@@ -251,7 +254,7 @@ function RoomPage({ state, today, idx, open, rs, room, back }: {
           )}
         </section>
       ) : (
-        <p className="hint">Les tâches de tout le logement passent avant celles des pièces : le même jour, la tâche de la pièce est sautée.</p>
+        <p className="hint">Une tâche de tout l’appartement peut remplacer celles des pièces (le balai partout, au lieu du balai du salon) : ouvrez-la, touchez « Modifier la tâche », puis choisissez lesquelles sous « Pièce » et « Groupe ».</p>
       )}
     </div>
   );

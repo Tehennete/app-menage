@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-22-1",
+    "date": "2026-12-22",
+    "items": [
+      "Pièces : « Voir toutes les tâches », sous les pièces, rangées par pièce, par groupe ou par qui doit les faire (auto, alternance, chacun).",
+      "Fiche d'une tâche : le groupe est à côté de la pièce, et le bouton « Plus d'options » dit ce qu'il contient.",
+      "Une tâche de « Tout l'appartement » choisit juste en dessous les tâches de pièces qu'elle remplace, une par une ou tout un groupe d'un coup."
+    ]
+  },
+  {
     "id": "2026-12-20-5",
     "date": "2026-12-20",
     "items": [
