@@ -406,7 +406,7 @@ export interface Task {
   /** Heure fixe "HH:MM", ou null. */
   time: string | null;
   assign: Assign;
-  /** Tâches spécifiques englobées par cette tâche globale. */
+  /** Tâches d'autres pièces que celle-ci remplace ; ne sert que si elle est dans la pièce prioritaire (`coversOf`). */
   covers: string[];
   /** Dernières durées chronométrées, en minutes. */
   measures: number[];
@@ -544,6 +544,11 @@ export interface Rules {
    * au lieu d'être redistribuée selon la charge. Absent = non.
    */
   keepLate?: boolean;
+  /**
+   * La pièce prioritaire : ses tâches remplacent, le même jour, celles qu'elles englobent dans les autres pièces.
+   * Absent = tout l'appartement ; null = aucune.
+   */
+  priorityRoom?: string | null;
 }
 
 export type Level = 'ok' | 'todo' | 'urgent';

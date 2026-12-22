@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { AppState, ISODate } from '../engine/types';
-import { type LogIndex, type RoomState, cycleLabel, isPaused, lastEntry, roomsState, sinceLabel, taskCycleShort } from '../engine/engine';
-import { addRoom, deleteRoom, renameRoom, setRoomKind, uid } from '../engine/actions';
+import { GLOBAL_NAME, type LogIndex, type RoomState, coversOf, priorityRoomOf, cycleLabel, isPaused, lastEntry, roomsState, sinceLabel, taskCycleShort } from '../engine/engine';
+import { addRoom, deleteRoom, renameRoom, setPriorityRoom, setRoomKind, uid } from '../engine/actions';
 import { update } from '../store';
 import { Bar, LEVEL_COLOR, LEVEL_LABEL, type Modal, HeadCat } from './common';
 import { BlinkCat, Cat, Icon, moodOf } from './sprites';
@@ -203,6 +203,8 @@ function RoomPage({ state, today, idx, open, rs, room, back }: {
         <button type="button" className="btn" onClick={() => open({ kind: 'edit', id: null, roomId: room.id })}>+ Nouvelle tâche</button>
       </section>
 
+      {state.rooms.length ? <PriorityCard state={state} room={room} open={open} /> : null}
+
       {stored ? (
         <section className="card col">
           <h2 className="light">Réglages de la pièce</h2>
@@ -253,9 +255,44 @@ function RoomPage({ state, today, idx, open, rs, room, back }: {
             </button>
           )}
         </section>
-      ) : (
-        <p className="hint">Une tâche de tout l’appartement peut remplacer celles des pièces (le balai partout, au lieu du balai du salon) : ouvrez-la, touchez « Modifier la tâche », puis choisissez lesquelles sous « Pièce » et « Groupe ».</p>
-      )}
+      ) : null}
     </div>
+  );
+}
+
+/** La case « pièce prioritaire », et ce que ses tâches remplacent dans les autres pièces. */
+function PriorityCard({ state, room, open }: { state: AppState; room: RoomState; open: (m: Modal) => void }) {
+  const current = priorityRoomOf(state);
+  const on = current === room.id;
+  const nameOf = (id: string | null) => (id === null ? GLOBAL_NAME : state.rooms.find((r) => r.id === id)?.name ?? '');
+  const mine = on ? state.tasks.filter((t) => t.roomId === room.id && t.cycle.kind !== 'ondemand') : [];
+  const label = (id: string) => {
+    const t = state.tasks.find((x) => x.id === id);
+    return t ? `${t.name} (${nameOf(t.roomId)})` : '';
+  };
+  return (
+    <section className="card col">
+      <label className="checkline">
+        <input type="checkbox" checked={on} onChange={(e) => update((s) => setPriorityRoom(s, e.target.checked ? room.id : undefined, Date.now()))} />
+        <span>Pièce prioritaire</span>
+      </label>
+      <span className="hint">
+        {on
+          ? 'Le même jour, ses tâches remplacent celles des autres pièces. Touchez une tâche pour choisir lesquelles.'
+          : `Ses tâches passeraient avant celles des autres pièces. ${current === undefined ? 'Aucune pièce ne l’est pour l’instant.' : `Pour l’instant, c’est « ${nameOf(current)} » (une seule à la fois).`}`}
+      </span>
+      {mine.map((t) => {
+        const list = coversOf(state, t).map(label).filter(Boolean);
+        return (
+          <button type="button" key={t.id} className="gaugerow priorow" aria-label={'Choisir ce que remplace : ' + t.name} onClick={() => open({ kind: 'edit', id: t.id })}>
+            <span className="gauge-name">
+              {t.name}
+              <span className="gauge-sub">{list.length ? 'Remplace : ' + list.join(', ') : 'Ne remplace rien'}</span>
+            </span>
+            <span className="muted" aria-hidden="true">▸</span>
+          </button>
+        );
+      })}
+    </section>
   );
 }

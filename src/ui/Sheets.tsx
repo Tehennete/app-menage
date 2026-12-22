@@ -10,7 +10,7 @@ import { itemSortOf, setFavCount, setItemSort } from '../engine/catalog';
 import { pricesOn, setPricesOn } from '../engine/prices';
 import { CURRENCIES, setHomeCurrency } from '../engine/finance';
 import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task } from '../engine/types';
-import { COEFS, GLOBAL_NAME, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, afterOf, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, needsAllBefore, neverOf, swapFor, taskNames, taskWeight, weight } from '../engine/engine';
+import { COEFS, GLOBAL_NAME, coversOf, isPriorityRoom, twinsOf, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, afterOf, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, needsAllBefore, neverOf, swapFor, taskNames, taskWeight, weight } from '../engine/engine';
 import {
   HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, setEntryMinutes, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
   addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, takeTask, renameGroup, renameRoom, setMaxPerDay, setSpread, setKeepLate, uid, setPerson, startChrono, stopChrono, updateTask, pullTask, unpullTask,
@@ -116,7 +116,7 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
   const last = lastEntry(idx, id, today);
   const g = gauge(task, last ? last.date : null, today);
   const room = task.roomId ? state.rooms.find((r) => r.id === task.roomId)?.name ?? 'Pièce supprimée' : GLOBAL_NAME;
-  const covered = task.covers.map((c) => state.tasks.find((t) => t.id === c)?.name).filter(Boolean);
+  const covered = coversOf(state, task).map((c) => state.tasks.find((t) => t.id === c)?.name).filter(Boolean);
 
   const check = (by: PersonId[]) => {
     const minutes = chrono ? chronoMinutes(chrono.startedAt, Date.now()) : null;
@@ -460,7 +460,10 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const [startOn, setStartOn] = useState<ISODate>(existing?.startOn ?? today);
   const [time, setTime] = useState<string | null>(existing?.time ?? null);
   const [assign, setAssign] = useState<Assign>(existing?.assign ?? { kind: 'auto' });
-  const [covers, setCovers] = useState<string[]>(existing?.covers ?? []);
+  const [pickedCovers, setCovers] = useState<string[] | null>(existing?.covers ?? null);
+  const isPriority = isPriorityRoom(state, room);
+  // Nouvelle tâche de la pièce prioritaire : elle prend d'office les mêmes tâches des autres pièces
+  const covers = pickedCovers ?? (isPriority ? twinsOf(state, { name, group: group.trim(), roomId: room }) : []);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [never, setNever] = useState<PersonId[]>(existing ? neverOf(existing) : []);
   const people = peopleOf(state);
@@ -469,7 +472,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const [animals, setAnimals] = useState<string[]>(existing?.animals ?? []);
 
   const groups = allGroups(state);
-  const coverable = state.tasks.filter((t) => t.roomId !== null && t.id !== id && t.cycle.kind !== 'ondemand' && t.cycle.kind !== 'once');
+  const coverable = state.tasks.filter((t) => t.roomId !== room && t.id !== id && t.cycle.kind !== 'ondemand' && t.cycle.kind !== 'once');
   const [coversOpen, setCoversOpen] = useState(false);
   // Rangées par groupe : le balai de tout l'appartement remplace d'un geste celles du groupe « Sols »
   const coverGroups = [...groups, ''].map((g) => [g, coverable.filter((t) => (t.group || '') === g)] as const).filter(([, l]) => l.length);
@@ -512,7 +515,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       // Elle ne réclame que les fois à venir (pas celles d'avant sa création).
       time: chained ? null : time,
       assign: !chained && assign.kind === 'same' ? { kind: 'auto' } : assign,
-      covers: room === null ? covers : [],
+      covers: isPriority ? covers : existing?.covers ?? [],
       startOn: chained ? (existing?.cycle.kind === 'after' ? existing.startOn : today) : startOn,
       never: never.length ? never : null,
       // Une seule condition s'écrit comme avant (les appareils pas encore à jour la comprennent), plusieurs en liste
@@ -574,8 +577,8 @@ export function TaskEditor({ state, today, id, roomId, close }: {
           />
         </Field>
       </div>
-      {room === null && coverable.length ? (
-        <Field label="Remplace ces tâches des pièces" hint="Si elles tombent le même jour, celles des pièces sautent. Cocher celle-ci les marque faites aussi.">
+      {isPriority && coverable.length ? (
+        <Field label="Remplace ces tâches des autres pièces" hint={`${room === null ? GLOBAL_NAME : state.rooms.find((r) => r.id === room)?.name} est la pièce prioritaire : le même jour, les tâches choisies ici sautent. Cocher celle-ci les marque faites aussi.`}>
           {covers.length && !coversOpen ? <span className="sub">{coverable.filter((t) => covers.includes(t.id)).map((t) => beforeLabel(t.id)).join(', ')}</span> : null}
           <button type="button" className="btn small" aria-expanded={coversOpen} onClick={() => setCoversOpen(!coversOpen)}>
             {coversOpen ? 'Refermer la liste' : covers.length ? `Changer (${covers.length} choisie${covers.length > 1 ? 's' : ''})` : 'Choisir les tâches'}
@@ -600,7 +603,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
                     {list.map((t) => (
                       <label className="checkline" key={t.id}>
                         <input type="checkbox" checked={covers.includes(t.id)} onChange={() => toggleCover(t.id)} />
-                        <span>{t.name} <span className="muted">({state.rooms.find((r) => r.id === t.roomId)?.name})</span></span>
+                        <span>{t.name} <span className="muted">({t.roomId ? state.rooms.find((r) => r.id === t.roomId)?.name : GLOBAL_NAME})</span></span>
                       </label>
                     ))}
                   </div>

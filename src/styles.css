@@ -567,6 +567,7 @@ span.thanks { cursor: default; }
 .roomgroup select.input { padding-left: 8px; padding-right: 2px; font-size: 14px; }
 .roomgroup > .field:has(.roomedit) { grid-column: 1 / -1; }
 .covergroup { display: flex; flex-direction: column; padding: 6px 0; }
+.gaugerow.priorow { grid-template-columns: 1fr auto; }
 .alltasks .gauge-name.wide { grid-column: 1 / -1; }
 .advanced { gap: 14px; }
 .waitnote p { margin: 0; }

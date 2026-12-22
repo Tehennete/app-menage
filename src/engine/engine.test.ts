@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
-import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, dayScores, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight } from './engine';
-import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, takeTask, pullTask, unpullTask, checkTask, setEntryMinutes, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPerson, setupState, toggleThanks } from './actions';
+import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, dayScores, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, coversOf, priorityRoomOf, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight } from './engine';
+import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, takeTask, pullTask, unpullTask, checkTask, setEntryMinutes, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPriorityRoom, deleteRoom, setPerson, setupState, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
 const THU = '2026-12-10';
@@ -1084,5 +1084,40 @@ describe('score du jour affiché', () => {
     expect(sc.p1.done).toBe(w() / 2);
     expect(sc.p1.goal).toBe(w() / 2 + w());
     expect(sc.p2.extra).toBe(w() / 2);
+  });
+});
+
+describe('pièce prioritaire', () => {
+  const two = (tasks: Task[]): AppState => ({ ...stateWith(tasks), rooms: [{ id: 'r1', name: 'Chambre' }, { id: 'r2', name: 'Salon' }] });
+  const base = () => two([
+    task('poussiere', { name: 'Poussière', group: 'P' }),
+    task('salon', { name: 'poussiere (grande)', group: 'P', roomId: 'r2' }),
+    task('autre', { name: 'Lustre', group: 'P', roomId: 'r2' }),
+    task('tout', { name: 'Poussière', group: 'P', roomId: null, covers: ['autre'] }),
+  ]);
+  const skipped = (s: AppState) => dayPlan(s, MON).skipped.map((x) => `${x.by.id}>${x.task.id}`).sort();
+
+  it('par défaut tout l’appartement, comme avant, sans rien ajouter', () => {
+    expect(priorityRoomOf(base())).toBeNull();
+    expect(skipped(base())).toEqual(['tout>autre']);
+  });
+  it('une pièce choisie : ses tâches remplacent les mêmes ailleurs (groupe et nom), pas tout le groupe', () => {
+    const s = setPriorityRoom(base(), 'r2', 1);
+    expect(s.tasks.find((t) => t.id === 'salon')!.covers).toEqual(['poussiere', 'tout']);
+    expect(coversOf(s, s.tasks.find((t) => t.id === 'autre')!)).toEqual([]);
+    expect(skipped(s)).toEqual(['salon>poussiere', 'salon>tout']);
+    // Cocher la prioritaire marque les autres faites
+    expect(checkTask(s, 'salon', ['p1'], MON, 1).log.map((e) => e.taskId).sort()).toEqual(['poussiere', 'salon', 'tout']);
+  });
+  it('l’ancienne pièce garde ses choix, sans effet, et les retrouve', () => {
+    let s = setPriorityRoom(base(), 'r2', 1);
+    expect(coversOf(s, s.tasks.find((t) => t.id === 'tout')!)).toEqual([]);
+    s = setPriorityRoom(s, null, 2);
+    expect(coversOf(s, s.tasks.find((t) => t.id === 'tout')!)).toContain('autre');
+  });
+  it('décochée : aucune, rien ne saute ; pièce supprimée : retour à tout l’appartement', () => {
+    expect(skipped(setPriorityRoom(base(), undefined, 1))).toEqual([]);
+    const s = setPriorityRoom({ ...base(), rooms: [...base().rooms, { id: 'r3', name: 'Cave' }] }, 'r3', 1);
+    expect(priorityRoomOf(deleteRoom(s, 'r3'))).toBeNull();
   });
 });

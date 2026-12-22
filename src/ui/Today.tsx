@@ -555,7 +555,7 @@ export function Today({ state, today, idx, open }: Props) {
 
       {skippedGroups.map((g) => (
         <p className="note" key={g.by.id}>
-          « {g.by.name} » est prévue pour tout le logement : {g.same ? `pas besoin de la faire en plus aujourd'hui dans ${g.list}` : `elle remplace aujourd'hui ${g.list}`}.
+          « {g.by.name} » est prévue {g.by.roomId === null ? 'pour tout le logement' : `dans ${roomName(g.by.roomId)}, la pièce prioritaire`} : {g.same ? `pas besoin de la faire en plus aujourd'hui dans ${g.list}` : `elle remplace aujourd'hui ${g.list}`}.
         </p>
       ))}
 

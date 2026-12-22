@@ -325,6 +325,36 @@ const weightedPct = (gs: TaskGauge[]): number | null => {
 
 export const GLOBAL_NAME = "Tout l'appartement";
 
+/* ---------- La pièce prioritaire ---------- */
+
+/** La pièce prioritaire : l'id d'une pièce, null pour tout l'appartement (par défaut), undefined s'il n'y en a pas. */
+export const priorityRoomOf = (state: AppState): string | null | undefined => {
+  const p = state.rules?.priorityRoom;
+  if (p === null) return undefined;
+  return p !== undefined && state.rooms.some((r) => r.id === p) ? p : null;
+};
+
+export const isPriorityRoom = (state: AppState, roomId: string | null): boolean => priorityRoomOf(state) === roomId;
+
+const NO_COVERS: string[] = [];
+/** Ce qu'une tâche remplace vraiment : rien si sa pièce n'est pas la pièce prioritaire. */
+export const coversOf = (state: AppState, task: Task): string[] => (task.covers.length && isPriorityRoom(state, task.roomId) ? task.covers : NO_COVERS);
+
+/** Le nom sans accents, majuscules ni précision entre parenthèses : « Balais (grand) » et « balais » se valent. */
+const plainName = (n: string) => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * Les tâches des autres pièces qui sont la même que celle-ci : même groupe et même nom. Pas tout le groupe :
+ * vider les poubelles ne remplace pas le recyclage.
+ */
+export const twinsOf = (state: AppState, t: { id?: string; name: string; group: string; roomId: string | null }): string[] => {
+  const n = plainName(t.name);
+  if (!n) return [];
+  return state.tasks
+    .filter((x) => x.id !== t.id && x.roomId !== t.roomId && x.group === t.group && x.cycle.kind !== 'ondemand' && x.cycle.kind !== 'once' && plainName(x.name) === n)
+    .map((x) => x.id);
+};
+
 export function roomsState(state: AppState, today: ISODate, idx: LogIndex = indexLog(state.log)) {
   const make = (id: string | null, name: string): RoomState => ({ id, name, pct: null, level: null, tasks: [], onDemand: [] });
   const global = make(null, GLOBAL_NAME);
@@ -497,11 +527,11 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     due.set(task.id, { task, due: d, late: diffDays(today, d), urgent: !!g && g.level === 'urgent' });
   }
 
-  // 2. Si une tâche globale tombe aujourd'hui, les tâches spécifiques qu'elle englobe sautent
+  // 2. Si une tâche de la pièce prioritaire tombe aujourd'hui, celles qu'elle remplace ailleurs sautent
   const skipped: DayPlan['skipped'] = [];
   for (const { task } of [...due.values()]) {
-    if (!task.covers.length || !due.has(task.id)) continue;
-    for (const sid of task.covers) {
+    if (!due.has(task.id)) continue;
+    for (const sid of coversOf(state, task)) {
       const s = due.get(sid);
       if (!s || sid === task.id) continue;
       if (entriesOn(idx, sid, today).some((e) => !e.coveredBy)) continue; // déjà faite à part
@@ -951,7 +981,7 @@ export function weekNeed(state: AppState, today: ISODate, idx: LogIndex = indexL
     const ids = new Set(tasks.map((t) => t.id));
     for (const t of tasks) {
       if (!ids.has(t.id)) continue;
-      for (const sid of t.covers) if (sid !== t.id) ids.delete(sid);
+      for (const sid of coversOf(state, t)) if (sid !== t.id) ids.delete(sid);
     }
     perDay[diffDays(date, ws)] += sum(tasks.filter((t) => ids.has(t.id)).map(taskWeight));
   }
@@ -977,7 +1007,7 @@ export function typicalWeekNeed(state: AppState): number {
   let total = 0;
   for (const t of state.tasks) total += taskWeight(t) * perWeek(t);
   for (const g of state.tasks) {
-    for (const sid of g.covers) {
+    for (const sid of coversOf(state, g)) {
       const s = byId.get(sid);
       if (!s || sid === g.id) continue;
       total -= taskWeight(s) * perWeek(g) * Math.min(1, perWeek(s) / 7);

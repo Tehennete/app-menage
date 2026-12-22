@@ -1,6 +1,6 @@
 import type { Chrono, Animal, Accessory, AppState, Assign, Caps, Coat, Cycle, Home, HomeKind, ISODate, LogEntry, PersonId, Room, SoundId, Species, Task } from './types';
 import { addDays, monday, toISO } from './dates';
-import { afterOf, taskWeight, weight } from './engine';
+import { afterOf, taskWeight, weight, coversOf, twinsOf } from './engine';
 
 export const uid = (): string => {
   try {
@@ -69,7 +69,7 @@ export function checkTask(
     ...(triggers(taskId) ? { clock } : {}),
   };
   const added: LogEntry[] = [entry];
-  for (const sid of task.covers) {
+  for (const sid of coversOf(state, task)) {
     const s = state.tasks.find((t) => t.id === sid);
     if (!s || sid === taskId) continue;
     if (state.log.some((e) => e.taskId === sid && e.date === today)) continue;
@@ -421,6 +421,24 @@ export function setSpread(state: AppState, on: boolean): AppState {
 
 export function setKeepLate(state: AppState, on: boolean): AppState {
   return { ...state, rules: { ...state.rules, keepLate: on } };
+}
+
+/**
+ * Choisit la pièce prioritaire (null : tout l'appartement ; undefined : aucune). Ses tâches prennent d'office celles
+ * du même groupe et du même nom dans les autres pièces ; le reste se choisit dans chaque tâche.
+ */
+export function setPriorityRoom(state: AppState, roomId: string | null | undefined, now: number): AppState {
+  const { priorityRoom: _old, ...rules } = state.rules;
+  const next: AppState = { ...state, rules: roomId === undefined ? { ...rules, priorityRoom: null } : roomId === null ? rules : { ...rules, priorityRoom: roomId } };
+  if (roomId === undefined) return next;
+  return {
+    ...next,
+    tasks: next.tasks.map((t) => {
+      if (t.roomId !== roomId) return t;
+      const more = twinsOf(next, t).filter((x) => !t.covers.includes(x));
+      return more.length ? { ...t, covers: [...t.covers, ...more], updatedAt: now } : t;
+    }),
+  };
 }
 
 export function setMaxPerDay(state: AppState, max: number | null): AppState {

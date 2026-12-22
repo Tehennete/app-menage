@@ -238,8 +238,10 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   groupe » en bas ; ajout, renommage et suppression dans les réglages.
 - **Toutes les tâches** (`src/ui/AllTasks.tsx`) : sous les pièces, avant les animaux, repliées par défaut ; rangées par
   pièce, par groupe ou selon l'attribution. L'ouverture et le classement sont retenus sur l'appareil.
-- **Tâche de tout l'appartement** : pièce « Tout l'appartement » ; les tâches de pièces qu'elle remplace (`covers`) se
-  choisissent juste sous la pièce et le groupe, hors de « Plus d'options ».
+- **Pièce prioritaire** (`rules.priorityRoom`, une case dans chaque pièce, une seule à la fois) : absente = tout
+  l'appartement, null = aucune. Seules les tâches de cette pièce en remplacent d'autres (`coversOf`). La cocher ajoute à
+  leurs `covers` les tâches du même groupe et du même nom des autres pièces ; le reste se choisit dans la tâche, sous la
+  pièce et le groupe. Les choix d'une pièce qui n'est plus prioritaire sont gardés, sans effet.
 
 ## Partage des dépenses : ce qui est garanti
 

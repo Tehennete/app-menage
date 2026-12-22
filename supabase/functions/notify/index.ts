@@ -226,6 +226,16 @@ const gauge = (task, last, today) => {
 		due
 	};
 };
+/** La pièce prioritaire : l'id d'une pièce, null pour tout l'appartement (par défaut), undefined s'il n'y en a pas. */
+const priorityRoomOf = (state) => {
+	const p = state.rules?.priorityRoom;
+	if (p === null) return void 0;
+	return p !== void 0 && state.rooms.some((r) => r.id === p) ? p : null;
+};
+const isPriorityRoom = (state, roomId) => priorityRoomOf(state) === roomId;
+const NO_COVERS = [];
+/** Ce qu'une tâche remplace vraiment : rien si sa pièce n'est pas la pièce prioritaire. */
+const coversOf = (state, task) => task.covers.length && isPriorityRoom(state, task.roomId) ? task.covers : NO_COVERS;
 const isAbsent = (state, p, date) => state.absences.some((a) => a.person === p && a.from <= date && date <= a.to);
 /** Échange en cours pour une tâche un jour donné (en attente ou accepté). */
 const swapFor = (state, taskId, date) => state.swaps.filter((s) => s.taskId === taskId && s.date === date && s.status !== "declined").sort((a, b) => b.at - a.at)[0] ?? null;
@@ -282,8 +292,8 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 	}
 	const skipped = [];
 	for (const { task } of [...due.values()]) {
-		if (!task.covers.length || !due.has(task.id)) continue;
-		for (const sid of task.covers) {
+		if (!due.has(task.id)) continue;
+		for (const sid of coversOf(state, task)) {
 			const s = due.get(sid);
 			if (!s || sid === task.id) continue;
 			if (entriesOn(idx, sid, today).some((e) => !e.coveredBy)) continue;
