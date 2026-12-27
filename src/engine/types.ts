@@ -464,6 +464,7 @@ export interface LogEntry {
 /** Période où une personne n'est pas là : ses tâches passent à l'autre. */
 export interface Absence {
   id: string;
+  /** Une personne, ou `HOUSEHOLD` : tout le foyer est en vacances. */
   person: PersonId;
   from: ISODate;
   to: ISODate;

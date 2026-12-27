@@ -288,16 +288,18 @@ export interface Gauge {
  * puis jusqu'à 25 % quand la tâche devient urgente, et finit à 0.
  * Le niveau suit le planning : fait tant que ce n'est pas le jour, à faire ensuite, urgent après trop de retard.
  */
-export const gauge = (task: Task, last: ISODate | null, today: ISODate): Gauge | null => {
+export const gauge = (task: Task, last: ISODate | null, today: ISODate, state?: AppState): Gauge | null => {
   const next = nextDue(task, last);
   // Hors saison, une tâche en retard attend le début de sa prochaine saison
-  const due = next && next <= today && isPaused(task, today) ? intoSeason(task, today) : next;
+  const raw = next && next <= today && isPaused(task, today) ? intoSeason(task, today) : next;
+  // Les jours où tout le foyer était en vacances ne sont pas du retard
+  const due = raw && state ? catchUp(state, raw, today) : raw;
   const len = cycleLength(task.cycle);
   if (!due || !len) return null;
   const late = diffDays(today, due);
   const limit = urgentAfter(task.cycle);
-  const raw = late < 0 ? 50 + 50 * Math.min(1, -late / len) : 50 - 25 * (late / limit);
-  const pct = Math.max(0, Math.min(100, Math.round(raw)));
+  const level0 = late < 0 ? 50 + 50 * Math.min(1, -late / len) : 50 - 25 * (late / limit);
+  const pct = Math.max(0, Math.min(100, Math.round(level0)));
   const level: Level = late < 0 ? 'ok' : late < limit ? 'todo' : 'urgent';
   return { pct, level, due };
 };
@@ -378,14 +380,14 @@ export function roomsState(state: AppState, today: ISODate, idx: LogIndex = inde
         room.onDemand.push(task);
         continue;
       }
-      const late = diffDays(today, c.due);
+      const late = diffDays(today, catchUp(state, c.due, today));
       const tg: TaskGauge = { pct: Math.max(0, Math.round(50 - 25 * (late / 2))), level: late < 2 ? 'todo' : 'urgent', due: c.due, task, weight: taskWeight(task) };
       room.tasks.push(tg);
       all.push(tg);
       continue;
     }
     const last = lastEntry(idx, task.id, today);
-    const g = gauge(task, last ? last.date : null, today);
+    const g = gauge(task, last ? last.date : null, today, state);
     if (!g) continue;
     const tg = { ...g, task, weight: taskWeight(task) };
     room.tasks.push(tg);
@@ -405,12 +407,48 @@ export function roomsState(state: AppState, today: ISODate, idx: LogIndex = inde
 
 /* ---------- Absences et échanges ---------- */
 
+/** L'absence de tout le foyer : à la place d'une personne. */
+export const HOUSEHOLD = 'foyer';
+
+const homeAwayDays = new WeakMap<AppState, Map<ISODate, boolean>>();
+/**
+ * Le logement est-il vide ce jour-là ? Oui si le foyer est en vacances, ou si chacun est absent de son côté.
+ * Le ménage est alors en pause : rien à faire, et ces jours ne comptent pas comme du retard.
+ */
+export function homeAway(state: AppState, date: ISODate): boolean {
+  if (!state.absences?.length) return false;
+  let m = homeAwayDays.get(state);
+  if (!m) homeAwayDays.set(state, (m = new Map()));
+  let v = m.get(date);
+  if (v === undefined) {
+    const ids = activeIds(state);
+    m.set(date, (v = ids.length > 0 && ids.every((p) => isAbsent(state, p, date))));
+  }
+  return v;
+}
+
+/** Le dernier jour des vacances en cours (null si quelqu'un est là). */
+export function awayUntil(state: AppState, today: ISODate): ISODate | null {
+  if (!homeAway(state, today)) return null;
+  let d = today;
+  while (homeAway(state, addDays(d, 1))) d = addDays(d, 1);
+  return d;
+}
+
+/** Une échéance passée, sans compter les jours où le logement était vide : prévue pendant les vacances, elle est due au retour. */
+export function catchUp(state: AppState, due: ISODate, today: ISODate): ISODate {
+  if (due >= today || !state.absences?.length) return due;
+  let late = 0;
+  for (let d = due; d < today; d = addDays(d, 1)) if (!homeAway(state, d)) late++;
+  return addDays(today, -late);
+}
+
 export const isAbsent = (state: AppState, p: PersonId, date: ISODate): boolean =>
-  state.absences.some((a) => a.person === p && a.from <= date && date <= a.to);
+  state.absences.some((a) => (a.person === p || a.person === HOUSEHOLD) && a.from <= date && date <= a.to);
 
 /** Absence en cours ou à venir la plus proche, pour l'affichage. */
 export const absenceOn = (state: AppState, p: PersonId, date: ISODate) =>
-  state.absences.find((a) => a.person === p && a.from <= date && date <= a.to) ?? null;
+  state.absences.find((a) => (a.person === p || a.person === HOUSEHOLD) && a.from <= date && date <= a.to) ?? null;
 
 /** Échange en cours pour une tâche un jour donné (en attente ou accepté). */
 export const swapFor = (state: AppState, taskId: string, date: ISODate) =>
@@ -504,27 +542,32 @@ const KEEP_LOOKBACK = 14;
 
 export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLog(state.log), nested = false): DayPlan {
   // 1. Tâches dues en début de journée
-  const due = new Map<string, { task: Task; due: ISODate; late: number; urgent: boolean; at?: string | null; chain?: ChainDue | null }>();
+  const due = new Map<string, { task: Task; due: ISODate; /** Le jour prévu, vacances comprises. */ raw: ISODate; late: number; urgent: boolean; at?: string | null; chain?: ChainDue | null }>();
+  // Tout le foyer est en vacances : rien à faire (sauf une tâche prise exprès) ; ce qui est fait quand même compte en plus
+  const empty = homeAway(state, today);
   for (const task of state.tasks) {
+    if (empty && task.pulled?.date !== today) continue;
     if (task.cycle.kind === 'after') {
       // À la suite d'une autre tâche : due dès que celle-ci est faite (même aujourd'hui), après son délai
       if (isPaused(task, today)) continue;
       const c = chainDue(task, idx, today);
       if (c && c.due <= today) {
-        const late = diffDays(today, c.due);
-        due.set(task.id, { task, due: c.due, late, urgent: late >= 2, at: late === 0 ? c.time : null, chain: c });
+        const at = catchUp(state, c.due, today);
+        const late = diffDays(today, at);
+        due.set(task.id, { task, due: at, raw: c.due, late, urgent: late >= 2, at: c.due === today ? c.time : null, chain: c });
       } else if (entriesOn(idx, task.id, today).length) {
         // Déjà faite aujourd'hui : elle reste affichée, cochée
-        due.set(task.id, { task, due: today, late: 0, urgent: false, at: null, chain: null });
+        due.set(task.id, { task, due: today, raw: today, late: 0, urgent: false, at: null, chain: null });
       }
       continue;
     }
     const last = lastEntry(idx, task.id, today, true);
     const lastDate = last ? last.date : null;
-    const d = nextDue(task, lastDate);
-    if (!d || d > today || isPaused(task, today)) continue;
-    const g = gauge(task, lastDate, today);
-    due.set(task.id, { task, due: d, late: diffDays(today, d), urgent: !!g && g.level === 'urgent' });
+    const raw = nextDue(task, lastDate);
+    if (!raw || raw > today || isPaused(task, today)) continue;
+    const d = catchUp(state, raw, today);
+    const g = gauge(task, lastDate, today, state);
+    due.set(task.id, { task, due: d, raw, late: diffDays(today, d), urgent: !!g && g.level === 'urgent' });
   }
 
   // 2. Si une tâche de la pièce prioritaire tombe aujourd'hui, celles qu'elle remplace ailleurs sautent
@@ -648,7 +691,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
   const counted = new Set<string>();
   /** Les tâches en retard faites alors que la journée était pleine. */
   const anyway: PlanRow[] = [];
-  for (const { task, due: d, late, urgent, at: chainAt, chain } of order) {
+  for (const { task, due: d, raw, late, urgent, at: chainAt, chain } of order) {
     const w = w0(task);
     const at = task.time ?? chainAt ?? null;
     const pool = candidates(task);
@@ -669,7 +712,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
       assigned = pickAuto(w, pool);
     }
     // Pas faite le jour prévu : elle reste à qui l'avait (sauf si cette personne est absente ou exclue)
-    const owner = keepLate && late > 0 && task.assign.kind !== 'fixed' ? ownerOf(task, d) : undefined;
+    const owner = keepLate && raw < today && task.assign.kind !== 'fixed' ? ownerOf(task, raw) : undefined;
     const kept = !!owner && pool.includes(owner);
     if (kept) assigned = owner!;
     // Échange accepté pour aujourd'hui
@@ -692,7 +735,8 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     }
     // Journée trop chargée : la tâche passe à quelqu'un qui a de la place, sinon elle attend un autre jour
     // (décidé sans regarder ce qui est déjà coché, pour que la répartition ne bouge pas quand on coche)
-    if (spread && late > 0 && !steady(task) && !pull && !roomFor(assigned, w)) {
+    // (au retour de vacances aussi : ce qui s'est accumulé s'étale, sans être « en retard »)
+    if (spread && raw < today && !steady(task) && !pull && !roomFor(assigned, w)) {
       const free = pool.filter((p) => p !== assigned && roomFor(p, w));
       if (task.assign.kind !== 'fixed' && !kept && !(swap && swap.status === 'accepted') && free.length) assigned = pickAuto(w, free);
       else if (done) {
@@ -734,7 +778,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
   // prévues dans la semaine et déjà à plus de la moitié de leur cycle (on ne refait pas ce qui vient d'être fait)
   const upcoming: { task: Task; due: ISODate }[] = [];
   for (const task of state.tasks) {
-    if (task.cycle.kind !== 'interval' || task.cycle.every < 2 || task.time || afterOf(task).length || due.has(task.id) || isPaused(task, today)) continue;
+    if (empty || task.cycle.kind !== 'interval' || task.cycle.every < 2 || task.time || afterOf(task).length || due.has(task.id) || isPaused(task, today)) continue;
     const last = lastEntry(idx, task.id, today, true);
     const d = nextDue(task, last ? last.date : null);
     if (!d || d <= today) continue;
@@ -958,23 +1002,30 @@ export function weekNeed(state: AppState, today: ISODate, idx: LogIndex = indexL
       perDay[diffDays(e.date, ws)] += e.points;
     }
   }
+  // Ce qui tombe pendant des vacances de tout le foyer attend le retour
+  const backHome = (d: ISODate) => {
+    while (homeAway(state, d)) d = addDays(d, 1);
+    return d;
+  };
   const byDay = new Map<ISODate, Task[]>();
   for (const task of state.tasks) {
     if (task.cycle.kind === 'after') {
       // Une suite déjà déclenchée (linge à étendre, à ranger demain) compte une fois, le jour où elle est due
       const c = chainDue(task, idx, today);
-      const day = c ? (c.due < today ? today : c.due) : null;
+      const day = c ? backHome(c.due < today ? today : c.due) : null;
       if (day && day <= we) byDay.set(day, [...(byDay.get(day) ?? []), task]);
       continue;
     }
     const last = lastEntry(idx, task.id, today);
     let d = nextDue(task, last ? last.date : null);
     if (d && d < today) d = today;
+    if (d) d = backHome(d);
     for (let guard = 0; d && d <= we && guard < 14; guard++) {
       const list = byDay.get(d);
       if (list) list.push(task);
       else byDay.set(d, [task]);
       d = nextDue(task, d);
+      if (d) d = backHome(d);
     }
   }
   for (const [date, tasks] of byDay) {
@@ -1135,7 +1186,7 @@ export const careOf = (state: AppState, animalId: string, today: ISODate, idx: L
     .filter((t) => t.animals?.includes(animalId))
     .map((task) => {
       const last = lastEntry(idx, task.id, today);
-      const g = gauge(task, last?.date ?? null, today);
+      const g = gauge(task, last?.date ?? null, today, state);
       return { task, last, due: g?.due ?? nextDue(task, last?.date ?? null), level: g?.level ?? null, paused: isPaused(task, today) };
     })
     .sort((a, b) => (a.task.time ?? '99').localeCompare(b.task.time ?? '99') || (a.due ?? '9999').localeCompare(b.due ?? '9999') || a.task.name.localeCompare(b.task.name));

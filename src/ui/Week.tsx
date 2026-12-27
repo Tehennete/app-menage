@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { AppState, ISODate, PersonId } from '../engine/types';
-import { type LogIndex, isAbsent, typicalWeekNeed, weekNeed, weekOneOffs } from '../engine/engine';
+import { type LogIndex, HOUSEHOLD, isAbsent, typicalWeekNeed, weekNeed, weekOneOffs } from '../engine/engine';
 import { addAbsence, removeAbsence, setCap } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, addDays, formatShort, monday, weekday } from '../engine/dates';
 import { update } from '../store';
@@ -106,7 +106,7 @@ export function Week({ state, today, idx, open }: Props) {
         ))}
       </section>
 
-      {people.length > 1 ? <Absences state={state} today={today} /> : null}
+      <Absences state={state} today={today} />
 
       {extra.length && people.length > 1 ? (
         <p className="note">
@@ -117,45 +117,50 @@ export function Week({ state, today, idx, open }: Props) {
   );
 }
 
-/** Mode absence : les tâches de la personne absente passent à l'autre pendant ces jours-là. */
+/** Absences : les tâches d'une personne passent aux autres ; pour tout le foyer (vacances), le ménage est en pause. */
 function Absences({ state, today }: { state: AppState; today: ISODate }) {
   const people = peopleOf(state);
-  const [who, setWho] = useState<PersonId>(people[0]?.id ?? '');
+  const [who, setWho] = useState<PersonId>(people.length > 1 ? people[0].id : HOUSEHOLD);
+  const all = people.length > 1 ? 'Tout le foyer' : 'Vacances';
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(addDays(today, 2));
   const list = state.absences.filter((a) => a.to >= today);
   return (
     <section className="col">
-      <h2 className="paw-title">Absences</h2>
-      <span className="sub">Pendant une absence, les tâches passent {people.length === 2 ? "à l'autre" : 'aux autres'}, et ces jours-là ne comptent pas pour les médailles.</span>
+      <h2 className="paw-title">Absences et vacances</h2>
+      <span className="sub">
+        {people.length > 1 ? `Pendant une absence, les tâches passent ${people.length === 2 ? "à l'autre" : 'aux autres'}. Si tout le foyer part, le ménage est en pause.` : 'Pendant les vacances, le ménage est en pause.'} Ces jours-là ne comptent pas pour les médailles.
+      </span>
       {list.map((a) => {
+        const home = a.person === HOUSEHOLD;
         const p = personOf(state, a.person);
+        const name = home ? all : p.name;
         return (
           <div className="histrow" key={a.id}>
-            <Avatar person={p} size={24} />
+            {home ? <Icon name="today" size={24} /> : <Avatar person={p} size={24} />}
             <div className="col tight grow">
-              <span>{p.name}</span>
+              <span>{name}</span>
               <span className="sub">{a.from === a.to ? 'Le ' + formatShort(a.from) : `Du ${formatShort(a.from)} au ${formatShort(a.to)}`}</span>
             </div>
-            <button type="button" className="sq small" aria-label={'Supprimer l\'absence de ' + p.name} onClick={() => update((s) => removeAbsence(s, a.id))}>
+            <button type="button" className="sq small" aria-label={home ? 'Supprimer les vacances' : 'Supprimer l\'absence de ' + p.name} onClick={() => update((s) => removeAbsence(s, a.id))}>
               <Icon name="close" size={12} />
             </button>
           </div>
         );
       })}
       <div className="card col">
-        <div className="choice">
-          {people.map((p) => (
+        {people.length > 1 ? <div className="choice">
+          {[...people, { id: HOUSEHOLD, name: all }].map((p) => (
             <button key={p.id} type="button" className={'pill' + (who === p.id ? ' on' : '')} aria-pressed={who === p.id} onClick={() => setWho(p.id)}>
               {p.name}
             </button>
           ))}
-        </div>
+        </div> : null}
         <div className="grid2">
           <Field label="Du"><input className="input" type="date" aria-label="Absence : du" value={from} onChange={(e) => setFrom(e.target.value || today)} /></Field>
           <Field label="Au"><input className="input" type="date" aria-label="Absence : au" value={to} onChange={(e) => setTo(e.target.value || from)} /></Field>
         </div>
-        <button type="button" className="btn" onClick={() => update((s) => addAbsence(s, who, from, to))}>Ajouter l'absence</button>
+        <button type="button" className="btn" onClick={() => update((s) => addAbsence(s, who, from, to))}>{who === HOUSEHOLD ? 'Partir en vacances' : "Ajouter l'absence"}</button>
       </div>
     </section>
   );

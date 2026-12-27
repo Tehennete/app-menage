@@ -352,6 +352,14 @@ export function removeAbsence(state: AppState, id: string): AppState {
   return { ...state, absences: state.absences.filter((a) => a.id !== id) };
 }
 
+/** De retour plus tôt : les vacances (et chaque absence en cours) s'arrêtent la veille, le ménage reprend aujourd'hui. */
+export function endHolidays(state: AppState, today: ISODate): AppState {
+  return {
+    ...state,
+    absences: state.absences.flatMap((a) => (a.from > today || a.to < today ? [a] : a.from === today ? [] : [{ ...a, to: addDays(today, -1) }])),
+  };
+}
+
 /* ---------- Échanges ---------- */
 
 /** Propose à l'autre de prendre une tâche aujourd'hui. Remplace une proposition précédente. */

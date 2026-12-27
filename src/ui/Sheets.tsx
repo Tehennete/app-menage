@@ -10,7 +10,7 @@ import { itemSortOf, setFavCount, setItemSort } from '../engine/catalog';
 import { pricesOn, setPricesOn } from '../engine/prices';
 import { CURRENCIES, setHomeCurrency } from '../engine/finance';
 import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task } from '../engine/types';
-import { COEFS, GLOBAL_NAME, coversOf, isPriorityRoom, twinsOf, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, afterOf, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, needsAllBefore, neverOf, swapFor, taskNames, taskWeight, weight } from '../engine/engine';
+import { COEFS, GLOBAL_NAME, catchUp, coversOf, isPriorityRoom, twinsOf, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, afterOf, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, needsAllBefore, neverOf, swapFor, taskNames, taskWeight, weight } from '../engine/engine';
 import {
   HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, setEntryMinutes, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
   addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, takeTask, renameGroup, renameRoom, setMaxPerDay, setSpread, setKeepLate, uid, setPerson, startChrono, stopChrono, updateTask, pullTask, unpullTask,
@@ -114,7 +114,7 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
   const todays = state.log.filter((e) => e.taskId === id && e.date === today);
   const entry = todays.find((e) => !e.coveredBy) ?? todays[0] ?? null;
   const last = lastEntry(idx, id, today);
-  const g = gauge(task, last ? last.date : null, today);
+  const g = gauge(task, last ? last.date : null, today, state);
   const room = task.roomId ? state.rooms.find((r) => r.id === task.roomId)?.name ?? 'Pièce supprimée' : GLOBAL_NAME;
   const covered = coversOf(state, task).map((c) => state.tasks.find((t) => t.id === c)?.name).filter(Boolean);
 
@@ -142,7 +142,7 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
     const before = state.tasks.find((t) => t.id === beforeId)?.name ?? 'la tâche d’avant';
     if (!chain) dueText = `Quand « ${before} » aura été faite`;
     else {
-      const n = diffDays(chain.due, today);
+      const n = diffDays(catchUp(state, chain.due, today), today);
       const hour = chain.time ? formatTime(chain.time) : null;
       dueText = n === 0 ? `Aujourd'hui${hour ? ', à partir de ' + hour : ''}` : n < 0 ? `En retard de ${-n} j` : n === 1 ? `Demain${hour ? ' à ' + hour : ''}` : `Dans ${n} jours, le ${formatShort(chain.due)}`;
     }

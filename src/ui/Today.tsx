@@ -2,8 +2,8 @@ import { BackupReminder } from './Backup';
 import { IncomeReminderCard } from './Share';
 import { Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Chrono, ISODate, LogEntry, PersonId, Task } from '../engine/types';
-import { type LogIndex, type NextStep, type PlanRow, absenceOn, dayPlan, dayScores, followWhen, lastEntry, sinceLabel, taskCycleShort, taskNames, taskWeight, weight } from '../engine/engine';
-import { answerSwap, cancelSwap, checkTask, chronoOf, pullTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
+import { type LogIndex, type NextStep, type PlanRow, absenceOn, awayUntil, homeAway, dayPlan, dayScores, followWhen, lastEntry, sinceLabel, taskCycleShort, taskNames, taskWeight, weight } from '../engine/engine';
+import { endHolidays, answerSwap, cancelSwap, checkTask, chronoOf, pullTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
 import { Avatar, Cats, type Modal, chronoMinutes, clockOf, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar, HeadCat, WhoButtons, useLongPress } from './common';
@@ -203,7 +203,11 @@ export function Today({ state, today, idx, open }: Props) {
   const health = reminders(state, today).filter((r) => r.days <= 3);
 
   /* Absences en cours */
-  const away = people.map((p) => ({ p, a: absenceOn(state, p.id, today) })).filter((x) => x.a);
+  /* Tout le monde est parti : une seule carte, pas une note par personne */
+  const holidays = awayUntil(state, today);
+  // De retour depuis peu : ce qui s'est accumulé n'est pas « en retard »
+  const backLately = Array.from({ length: 14 }, (_, i) => addDays(today, -1 - i)).some((d) => homeAway(state, d));
+  const away = holidays ? [] : people.map((p) => ({ p, a: absenceOn(state, p.id, today) })).filter((x) => x.a);
 
   // Les mots à montrer ici ; l'instant présent est relu à chaque affichage, c'est assez pour un délai en jours
   const notes = me ? todayNotes(state, me, Date.now()) : { received: [], sent: [] };
@@ -277,7 +281,20 @@ export function Today({ state, today, idx, open }: Props) {
       <BackupReminder state={state} today={today} />
       <IncomeReminderCard state={state} today={today} open={open} mine />
 
-      <section className="card sumgrid">
+      {holidays ? (
+        <section className="card col holidays" role="status">
+          <div className="cat-scene">
+            <Cats state={state} ids={people.slice(0, 4).map((p) => p.id)} size={36} />
+            <div className="col tight grow">
+              <span className="px">{people.length === 1 ? 'Vous êtes en vacances' : 'Tout le foyer est en vacances'}</span>
+              <span className="sub">Jusqu'au {formatShort(holidays)}. Le ménage est en pause : ces jours-là ne comptent pas comme du retard, et les rappels de tâches se taisent.</span>
+            </div>
+          </div>
+          <button type="button" className="btn" onClick={() => update((s) => endHolidays(s, today))}>Reprendre le ménage aujourd'hui</button>
+        </section>
+      ) : null}
+
+      {holidays && nothing ? null : <section className="card sumgrid">
         {people.map((p) => {
           const { done, goal, extra, bonus } = scores[p.id] ?? { done: 0, goal: 0, extra: 0, bonus: 0 };
           return (
@@ -297,7 +314,7 @@ export function Today({ state, today, idx, open }: Props) {
             </div>
           );
         })}
-      </section>
+      </section>}
 
       {/* Les petits mots qui attendent d'être lus : ceux qu'on m'a laissés, puis les miens. Lus, ils s'enlèvent. */}
       {notes.received.length || notes.sent.length ? (
@@ -403,7 +420,7 @@ export function Today({ state, today, idx, open }: Props) {
 
       <section className="col" ref={listRef}>
         <div className="spread">
-          <h2 className="paw-title">Tâches du jour</h2>
+          {holidays && nothing ? null : <h2 className="paw-title">Tâches du jour</h2>}
           {filtered ? <button type="button" className="linkbtn" onClick={() => { setWho('all'); setRoom('all'); setGroup('all'); }}>Tout afficher</button> : null}
         </div>
         {plan.rows.length > 4 || filtered ? (
@@ -439,7 +456,7 @@ export function Today({ state, today, idx, open }: Props) {
             </p>
           );
         })}
-        {nothing ? (
+        {nothing && !holidays ? (
           <div className="card cat-scene">
             <Cat fur="gris" mood="sleep" size={56} />
             <span className="zz">z z z</span>
@@ -546,7 +563,7 @@ export function Today({ state, today, idx, open }: Props) {
       ) : null}
       {plan.spread.length ? (
         <WaitingNote
-          lead={`${plan.spread.length === 1 ? '1 tâche en retard attend' : `${plan.spread.length} tâches en retard attendent`} un jour moins chargé, la journée de chacun étant déjà pleine.`}
+          lead={`${plan.spread.length} tâche${plan.spread.length > 1 ? 's' : ''}${backLately ? '' : ' en retard'} ${plan.spread.length > 1 ? 'attendent' : 'attend'} un jour moins chargé, la journée de chacun étant déjà pleine.`}
           tasks={plan.spread}
           roomName={roomName}
           onPull={pull}

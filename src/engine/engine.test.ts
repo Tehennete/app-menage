@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
-import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, dayScores, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, coversOf, priorityRoomOf, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight } from './engine';
-import { addAbsence, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, takeTask, pullTask, unpullTask, checkTask, setEntryMinutes, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPriorityRoom, deleteRoom, setPerson, setupState, toggleThanks } from './actions';
+import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, dayScores, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, HOUSEHOLD, awayUntil, catchUp, homeAway, coversOf, priorityRoomOf, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight } from './engine';
+import { addAbsence, endHolidays, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, takeTask, pullTask, unpullTask, checkTask, setEntryMinutes, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPriorityRoom, deleteRoom, setPerson, setupState, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
 const THU = '2026-12-10';
@@ -1119,5 +1119,59 @@ describe('pièce prioritaire', () => {
     expect(skipped(setPriorityRoom(base(), undefined, 1))).toEqual([]);
     const s = setPriorityRoom({ ...base(), rooms: [...base().rooms, { id: 'r3', name: 'Cave' }] }, 'r3', 1);
     expect(priorityRoomOf(deleteRoom(s, 'r3'))).toBeNull();
+  });
+});
+
+describe('vacances de tout le foyer', () => {
+  const daily = task('chaque', { cycle: { kind: 'interval', every: 1 } });
+  const done = (s: AppState, id: string, d: string) => checkTask(s, id, ['p1'], d, Date.parse(d + 'T10:00:00'));
+  const base = () => done(stateWith([daily, task('hebdo')]), 'chaque', MON);
+  const D = (n: number) => addDays(MON, n);
+
+  it('les deux absents ou « tout le foyer » : le ménage est en pause', () => {
+    const both = addAbsence(addAbsence(base(), 'p1', D(1), D(5)), 'p2', D(2), D(4));
+    expect(homeAway(both, D(1))).toBe(false);
+    expect(dayPlan(both, D(1)).rows.length).toBeGreaterThan(0);
+    expect(dayPlan(both, D(3)).rows).toEqual([]);
+    expect(awayUntil(both, D(2))).toBe(D(4));
+    const all = addAbsence(base(), HOUSEHOLD, D(1), D(5));
+    expect(dayPlan(all, D(1)).rows).toEqual([]);
+    expect(dayPlan(all, D(1)).spread).toEqual([]);
+    expect(awayUntil(all, MON)).toBeNull();
+  });
+  it('au retour : à faire, mais pas en retard ; le retard d’avant le départ reste', () => {
+    const s = addAbsence(base(), HOUSEHOLD, D(1), D(5));
+    const plan = dayPlan(s, D(6));
+    const row = plan.rows.find((r) => r.task.id === 'chaque')!;
+    expect([row.late, row.urgent]).toEqual([0, false]);
+    // « hebdo » était prévue le lundi, pas faite : un jour de retard, pas six
+    expect(catchUp(s, MON, D(6))).toBe(D(5));
+    const room = roomsState(s, D(6)).rooms[0].tasks.find((g) => g.task.id === 'chaque')!;
+    expect(room.level).toBe('todo');
+  });
+  it('au retour, ce qui s’est accumulé s’étale au lieu de tomber le même jour', () => {
+    const many = Array.from({ length: 12 }, (_, i) => task('g' + i, { minutes: 40, startOn: D(2), cycle: { kind: 'interval', every: 30 } }));
+    const s = addAbsence(stateWith(many), HOUSEHOLD, D(1), D(5));
+    const plan = dayPlan(s, D(6));
+    expect(plan.spread.length).toBeGreaterThan(0);
+    expect(plan.rows.length + plan.spread.length).toBe(12);
+  });
+  it('une tâche faite pendant les vacances compte en plus', () => {
+    const s = done(addAbsence(base(), HOUSEHOLD, D(1), D(5)), 'hebdo', D(3));
+    const plan = dayPlan(s, D(3));
+    expect(plan.extras.map((e) => e.taskId)).toEqual(['hebdo']);
+    expect(dayScores(s, plan, D(3)).p1).toMatchObject({ goal: 0 });
+  });
+  it('rentrés plus tôt : les tâches reprennent le jour même', () => {
+    let s = addAbsence(addAbsence(base(), HOUSEHOLD, D(1), D(5)), 'p1', D(3), D(9));
+    s = endHolidays(s, D(3));
+    expect(s.absences.map((a) => [a.from, a.to])).toEqual([[D(1), D(2)]]);
+    expect(dayPlan(s, D(3)).rows.length).toBeGreaterThan(0);
+  });
+  it('le besoin de la semaine attend le retour, sans répéter les jours vides', () => {
+    const s = addAbsence(base(), HOUSEHOLD, D(1), D(5));
+    const n = weekNeed(s, D(1));
+    expect(n.perDay.slice(1, 6)).toEqual([0, 0, 0, 0, 0]);
+    expect(n.perDay[6]).toBe(22);
   });
 });

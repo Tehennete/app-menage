@@ -212,16 +212,17 @@ const urgentAfter = (c) => Math.max(2, Math.ceil((cycleLength(c) ?? 4) / 2));
 * puis jusqu'à 25 % quand la tâche devient urgente, et finit à 0.
 * Le niveau suit le planning : fait tant que ce n'est pas le jour, à faire ensuite, urgent après trop de retard.
 */
-const gauge = (task, last, today) => {
+const gauge = (task, last, today, state) => {
 	const next = nextDue(task, last);
-	const due = next && next <= today && isPaused(task, today) ? intoSeason(task, today) : next;
+	const raw = next && next <= today && isPaused(task, today) ? intoSeason(task, today) : next;
+	const due = raw && state ? catchUp(state, raw, today) : raw;
 	const len = cycleLength(task.cycle);
 	if (!due || !len) return null;
 	const late = diffDays(today, due);
 	const limit = urgentAfter(task.cycle);
-	const raw = late < 0 ? 50 + 50 * Math.min(1, -late / len) : 50 - 25 * (late / limit);
+	const level0 = late < 0 ? 50 + 50 * Math.min(1, -late / len) : 50 - 25 * (late / limit);
 	return {
-		pct: Math.max(0, Math.min(100, Math.round(raw))),
+		pct: Math.max(0, Math.min(100, Math.round(level0))),
 		level: late < 0 ? "ok" : late < limit ? "todo" : "urgent",
 		due
 	};
@@ -236,7 +237,30 @@ const isPriorityRoom = (state, roomId) => priorityRoomOf(state) === roomId;
 const NO_COVERS = [];
 /** Ce qu'une tâche remplace vraiment : rien si sa pièce n'est pas la pièce prioritaire. */
 const coversOf = (state, task) => task.covers.length && isPriorityRoom(state, task.roomId) ? task.covers : NO_COVERS;
-const isAbsent = (state, p, date) => state.absences.some((a) => a.person === p && a.from <= date && date <= a.to);
+const homeAwayDays = /* @__PURE__ */ new WeakMap();
+/**
+* Le logement est-il vide ce jour-là ? Oui si le foyer est en vacances, ou si chacun est absent de son côté.
+* Le ménage est alors en pause : rien à faire, et ces jours ne comptent pas comme du retard.
+*/
+function homeAway(state, date) {
+	if (!state.absences?.length) return false;
+	let m = homeAwayDays.get(state);
+	if (!m) homeAwayDays.set(state, m = /* @__PURE__ */ new Map());
+	let v = m.get(date);
+	if (v === void 0) {
+		const ids = activeIds(state);
+		m.set(date, v = ids.length > 0 && ids.every((p) => isAbsent(state, p, date)));
+	}
+	return v;
+}
+/** Une échéance passée, sans compter les jours où le logement était vide : prévue pendant les vacances, elle est due au retour. */
+function catchUp(state, due, today) {
+	if (due >= today || !state.absences?.length) return due;
+	let late = 0;
+	for (let d = due; d < today; d = addDays(d, 1)) if (!homeAway(state, d)) late++;
+	return addDays(today, -late);
+}
+const isAbsent = (state, p, date) => state.absences.some((a) => (a.person === p || a.person === "foyer") && a.from <= date && date <= a.to);
 /** Échange en cours pour une tâche un jour donné (en attente ou accepté). */
 const swapFor = (state, taskId, date) => state.swaps.filter((s) => s.taskId === taskId && s.date === date && s.status !== "declined").sort((a, b) => b.at - a.at)[0] ?? null;
 /** Capacités en vigueur une semaine donnée : celles figées cette semaine-là, sinon les plus récentes avant. */
@@ -254,23 +278,28 @@ function capsFor(state, date) {
 const pastPlans = /* @__PURE__ */ new WeakMap();
 function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 	const due = /* @__PURE__ */ new Map();
+	const empty = homeAway(state, today);
 	for (const task of state.tasks) {
+		if (empty && task.pulled?.date !== today) continue;
 		if (task.cycle.kind === "after") {
 			if (isPaused(task, today)) continue;
 			const c = chainDue(task, idx, today);
 			if (c && c.due <= today) {
-				const late = diffDays(today, c.due);
+				const at = catchUp(state, c.due, today);
+				const late = diffDays(today, at);
 				due.set(task.id, {
 					task,
-					due: c.due,
+					due: at,
+					raw: c.due,
 					late,
 					urgent: late >= 2,
-					at: late === 0 ? c.time : null,
+					at: c.due === today ? c.time : null,
 					chain: c
 				});
 			} else if (entriesOn(idx, task.id, today).length) due.set(task.id, {
 				task,
 				due: today,
+				raw: today,
 				late: 0,
 				urgent: false,
 				at: null,
@@ -280,12 +309,14 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 		}
 		const last = lastEntry(idx, task.id, today, true);
 		const lastDate = last ? last.date : null;
-		const d = nextDue(task, lastDate);
-		if (!d || d > today || isPaused(task, today)) continue;
-		const g = gauge(task, lastDate, today);
+		const raw = nextDue(task, lastDate);
+		if (!raw || raw > today || isPaused(task, today)) continue;
+		const d = catchUp(state, raw, today);
+		const g = gauge(task, lastDate, today, state);
 		due.set(task.id, {
 			task,
 			due: d,
+			raw,
 			late: diffDays(today, d),
 			urgent: !!g && g.level === "urgent"
 		});
@@ -388,7 +419,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 	const counted = /* @__PURE__ */ new Set();
 	/** Les tâches en retard faites alors que la journée était pleine. */
 	const anyway = [];
-	for (const { task, due: d, late, urgent, at: chainAt, chain } of order) {
+	for (const { task, due: d, raw, late, urgent, at: chainAt, chain } of order) {
 		const w = w0(task);
 		const at = task.time ?? chainAt ?? null;
 		const pool = candidates(task);
@@ -401,7 +432,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 			const start = prev && prev.by.length === 1 ? ids.indexOf(prev.by[0]) : -1;
 			assigned = (start < 0 ? null : [...ids.slice(start + 1), ...ids.slice(0, start + 1)].find((p) => pool.includes(p))) ?? pickAuto(w, pool);
 		} else assigned = pickAuto(w, pool);
-		const owner = keepLate && late > 0 && task.assign.kind !== "fixed" ? ownerOf(task, d) : void 0;
+		const owner = keepLate && raw < today && task.assign.kind !== "fixed" ? ownerOf(task, raw) : void 0;
 		const kept = !!owner && pool.includes(owner);
 		if (kept) assigned = owner;
 		const swap = swapFor(state, task.id, today);
@@ -418,7 +449,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 				continue;
 			}
 		}
-		if (spread && late > 0 && !steady(task) && !pull && !roomFor(assigned, w)) {
+		if (spread && raw < today && !steady(task) && !pull && !roomFor(assigned, w)) {
 			const free = pool.filter((p) => p !== assigned && roomFor(p, w));
 			if (task.assign.kind !== "fixed" && !kept && !(swap && swap.status === "accepted") && free.length) assigned = pickAuto(w, free);
 			else if (done) {
@@ -484,7 +515,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 	const roomOf = (p) => capToday(p) - (used[p] ?? 0);
 	const upcoming = [];
 	for (const task of state.tasks) {
-		if (task.cycle.kind !== "interval" || task.cycle.every < 2 || task.time || afterOf(task).length || due.has(task.id) || isPaused(task, today)) continue;
+		if (empty || task.cycle.kind !== "interval" || task.cycle.every < 2 || task.time || afterOf(task).length || due.has(task.id) || isPaused(task, today)) continue;
 		const last = lastEntry(idx, task.id, today, true);
 		const d = nextDue(task, last ? last.date : null);
 		if (!d || d <= today) continue;

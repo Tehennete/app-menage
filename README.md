@@ -158,6 +158,9 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   puis le choix de la personne à plusieurs. L'autre accepte ou refuse. Sur la tâche de quelqu'un d'autre, la fiche
   propose « Récupérer la tâche » : elle passe aussitôt chez soi, sans rien demander (`takeTask`, un échange noté
   accepté), l'autre en est prévenu et on peut la lui rendre.
+- **Vacances** : une absence dont la personne est `HOUSEHOLD` (« Tout le foyer »), ou tout le monde absent le même jour
+  (`homeAway`). Aucune tâche ce jour-là, donc aucun rappel de tâche ; `catchUp` retire ces jours du retard. Au retour, ce
+  qui s'est accumulé s'étale selon la charge de chacun, comme du retard, mais sans être marqué comme tel.
 - **Absence** : onglet Semaine. Les tâches passent à l'autre, et ces jours-là ne comptent
   pas pour les médailles.
 - **Sons** : un son par personne (Réglages), synthétisé en direct par `src/ui/sounds.ts`.

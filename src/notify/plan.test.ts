@@ -26,6 +26,15 @@ describe('rappels', () => {
     expect(notesFor(s, 'p1', prefs, MON, '12:00', new Set())).toEqual([]); // trop tard
   });
 
+  it('tout le foyer en vacances : ni résumé, ni heure fixe ; la veille du retour, le soir annonce demain', () => {
+    const s = { ...seedState(MON), absences: [{ id: 'v', person: 'foyer', from: MON, to: '2026-12-08' }] };
+    const prefs = { ...DEFAULT_PREFS, evening: true };
+    for (const c of ['08:35', '19:10', '21:00']) expect(notesFor(s, 'p1', prefs, MON, c, new Set())).toEqual([]);
+    const evening = notesFor(s, 'p1', prefs, '2026-12-08', prefs.eveningAt, new Set());
+    expect(evening.map((n) => n.tag)).toEqual(['soir']);
+    expect(evening[0].body).toContain('Demain');
+  });
+
   it("les tâches à heure fixe sonnent à l'heure pour la personne prévue, sauf si c'est fait", () => {
     let s = seedState(MON);
     const row = dayPlan(s, MON).rows.find((r) => r.task.id === 't-chats-soir')!;

@@ -4,7 +4,7 @@
  */
 import type { AppState, ISODate, LogEntry, PersonId, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
-import { GLOBAL_NAME, activeIds, capOf, capsFor, isAbsent, nextDue, share } from './engine';
+import { GLOBAL_NAME, activeIds, capOf, catchUp, capsFor, isAbsent, nextDue, share } from './engine';
 
 export type StatUnit = 'week' | 'month';
 
@@ -119,7 +119,7 @@ export function lateTasks(state: AppState, from: ISODate, to: ISODate, max = 5):
       const e = list[i];
       if (!counted(e) || e.date < from || e.date > to) continue;
       const due = nextDue(task, list[i - 1].date);
-      if (due) lates.push(Math.max(0, diffDays(e.date, due)));
+      if (due) lates.push(Math.max(0, diffDays(e.date, catchUp(state, due, e.date))));
     }
     if (lates.length >= 2) {
       const avgLate = lates.reduce((a, b) => a + b, 0) / lates.length;
