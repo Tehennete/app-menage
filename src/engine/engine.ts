@@ -1,6 +1,6 @@
 import type { AppState, Caps, Cycle, ISODate, Level, LogEntry, PersonId, Task } from './types';
 import { DAY_NAMES, addDays, diffDays, formatShort, monday, monthEnd, monthStart, weekday, yearEnd, yearStart } from './dates';
-import { awayModeOf } from './awayMode';
+import { awayModeOf, floorRank, plain } from './awayMode';
 
 /* ---------- Poids d'une tâche ---------- */
 
@@ -337,9 +337,49 @@ export const priorityRoomOf = (state: AppState): string | null | undefined => {
 
 export const isPriorityRoom = (state: AppState, roomId: string | null): boolean => priorityRoomOf(state) === roomId;
 
-const NO_COVERS: string[] = [];
-/** Ce qu'une tâche remplace vraiment : rien si sa pièce n'est pas la pièce prioritaire. */
-export const coversOf = (state: AppState, task: Task): string[] => (task.covers.length && isPriorityRoom(state, task.roomId) ? task.covers : NO_COVERS);
+type CoverDraft = Pick<Task, 'name' | 'roomId'> & { id?: string; cycle: { kind: Cycle['kind'] } };
+
+/** Une pièce dehors : passer l'aspirateur partout ne balaie pas la terrasse. */
+const OUTSIDE = / (terrasses?|balcons?|jardin|cour|garage|cave|loggia|patio|exterieur|dehors) /;
+const isOutside = (state: AppState, roomId: string | null): boolean => {
+  const r = roomId ? state.rooms.find((x) => x.id === roomId) : null;
+  return !!r && OUTSIDE.test(plain(`${r.name} ${r.kind ?? ''}`));
+};
+
+/**
+ * Ce qu'une tâche remplace d'office, pour les sols : l'aspirateur remplace le balai de la même pièce, et celui de la
+ * pièce prioritaire remplace balais et aspirateurs des autres pièces ; le balai, seulement les autres balais.
+ */
+export function autoCovers(state: AppState, t: CoverDraft): string[] {
+  const rank = floorRank(t.name);
+  if (!rank || t.cycle.kind === 'once' || t.cycle.kind === 'ondemand') return [];
+  const far = isPriorityRoom(state, t.roomId) && !isOutside(state, t.roomId);
+  return state.tasks
+    .filter((x) => {
+      const r = x.id === t.id || x.cycle.kind === 'once' || x.cycle.kind === 'ondemand' ? 0 : floorRank(x.name);
+      if (!r) return false;
+      return x.roomId === t.roomId ? r < rank : far && r <= rank && !isOutside(state, x.roomId);
+    })
+    .map((x) => x.id);
+}
+
+const coverLists = new WeakMap<AppState, Map<string, string[]>>();
+/**
+ * Ce qu'une tâche remplace vraiment : ses choix (dans les autres pièces, seulement depuis la pièce prioritaire), et
+ * ce qu'elle remplace d'office, sauf ce qu'on a décoché.
+ */
+export function coversOf(state: AppState, task: Task): string[] {
+  let m = coverLists.get(state);
+  if (!m) coverLists.set(state, (m = new Map()));
+  let out = m.get(task.id);
+  if (out) return out;
+  const wide = isPriorityRoom(state, task.roomId);
+  const mine = wide ? task.covers : task.covers.filter((c) => state.tasks.find((x) => x.id === c)?.roomId === task.roomId);
+  const auto = autoCovers(state, task).filter((c) => !task.uncovers?.includes(c) && !mine.includes(c));
+  out = auto.length ? [...mine, ...auto] : mine;
+  m.set(task.id, out);
+  return out;
+}
 
 /** Le nom sans accents, majuscules ni précision entre parenthèses : « Balais (grand) » et « balais » se valent. */
 const plainName = (n: string) => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -653,13 +693,19 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
 
   // 2. Si une tâche de la pièce prioritaire tombe aujourd'hui, celles qu'elle remplace ailleurs sautent
   const skipped: DayPlan['skipped'] = [];
-  for (const { task } of [...due.values()]) {
+  // (d'abord celles que rien ne remplace : l'aspirateur prend les balais avant que le grand balai ne le fasse)
+  const covering = [...due.values()].map((x) => x.task).filter((t) => coversOf(state, t).length);
+  const covered = new Set(covering.flatMap((t) => coversOf(state, t).filter((c) => c !== t.id)));
+  /** Elles en remplacent d'autres aujourd'hui : les repousser laisserait tout en plan. */
+  const instead = new Set<string>();
+  for (const task of [...covering.filter((t) => !covered.has(t.id)), ...covering.filter((t) => covered.has(t.id))]) {
     if (!due.has(task.id)) continue;
     for (const sid of coversOf(state, task)) {
       const s = due.get(sid);
       if (!s || sid === task.id) continue;
       if (entriesOn(idx, sid, today).some((e) => !e.coveredBy)) continue; // déjà faite à part
       due.delete(sid);
+      instead.add(task.id);
       skipped.push({ task: s.task, by: task });
     }
   }
@@ -817,7 +863,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     // Journée trop chargée : la tâche passe à quelqu'un qui a de la place, sinon elle attend un autre jour
     // (décidé sans regarder ce qui est déjà coché, pour que la répartition ne bouge pas quand on coche)
     // (au retour de vacances aussi : ce qui s'est accumulé s'étale, sans être « en retard »)
-    if (spread && raw < today && !steady(task) && !pull && !roomFor(assigned, w)) {
+    if (spread && raw < today && !steady(task) && !instead.has(task.id) && !pull && !roomFor(assigned, w)) {
       const free = pool.filter((p) => p !== assigned && roomFor(p, w));
       if (task.assign.kind !== 'fixed' && !kept && !(swap && swap.status === 'accepted') && free.length) assigned = pickAuto(w, free);
       else if (done) {

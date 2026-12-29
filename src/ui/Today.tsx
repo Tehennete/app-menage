@@ -2,7 +2,7 @@ import { BackupReminder } from './Backup';
 import { IncomeReminderCard } from './Share';
 import { Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Chrono, ISODate, LogEntry, PersonId, Task } from '../engine/types';
-import { type LogIndex, type NextStep, type PlanRow, absenceOn, awayUntil, homeAway, dayPlan, dayScores, followWhen, lastEntry, sinceLabel, taskCycleShort, taskNames, taskWeight, weight } from '../engine/engine';
+import { type LogIndex, type NextStep, type PlanRow, absenceOn, awayUntil, homeAway, isPriorityRoom, dayPlan, dayScores, followWhen, lastEntry, sinceLabel, taskCycleShort, taskNames, taskWeight, weight } from '../engine/engine';
 import { beforeLeaving } from '../engine/holidays';
 import { endHolidays, answerSwap, cancelSwap, checkTask, chronoOf, pullTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
@@ -587,7 +587,7 @@ export function Today({ state, today, idx, open }: Props) {
 
       {skippedGroups.map((g) => (
         <p className="note" key={g.by.id}>
-          « {g.by.name} » est prévue {g.by.roomId === null ? 'pour tout le logement' : `dans ${roomName(g.by.roomId)}, la pièce prioritaire`} : {g.same ? `pas besoin de la faire en plus aujourd'hui dans ${g.list}` : `elle remplace aujourd'hui ${g.list}`}.
+          « {g.by.name} » est prévue {g.by.roomId === null ? 'pour tout le logement' : `dans ${roomName(g.by.roomId)}${isPriorityRoom(state, g.by.roomId) ? ', la pièce prioritaire' : ''}`} : {g.same ? `pas besoin de la faire en plus aujourd'hui dans ${g.list}` : `elle remplace aujourd'hui ${g.list}`}.
         </p>
       ))}
 

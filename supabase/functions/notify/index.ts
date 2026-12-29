@@ -21,6 +21,7 @@ const diffDays = (a, b) => Math.round((parseISO(a).getTime() - parseISO(b).getTi
 const weekday = (s) => (parseISO(s).getDay() + 6) % 7;
 const monday = (s) => addDays(s, -weekday(s));
 // src/engine/awayMode.ts
+/** En minuscules, sans accents ni ponctuation, entouré d'espaces : pour chercher des mots entiers. */
 const plain = (s) => ` ${s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
 const PETS = / (chats?|chatons?|chiens?|chiots?|animal|animaux|litieres?|croquettes?|gamelles?|nourrir|lapins?|aquariums?|poissons?|oiseaux?|cage) /;
 const PLANTS = / (plantes?|fleurs?|arros\w*|jardin|potager|jardinieres?|semis) /;
@@ -40,6 +41,15 @@ function guessAway(t) {
 	return "pause";
 }
 const awayModeOf = (t) => t.away ?? guessAway(t);
+/** Autour du sol, mais pas le sol : l'entretien de l'appareil, un coin précis, le balai des toilettes. */
+const NOT_FLOOR = / (vider|filtres?|sacs?|changer|charger|laver|nettoyer|reparer|ranger|acheter|sous|derriere|brosses?|toilettes|wc|canapes?|matelas|escaliers?|voiture) /;
+/** Ce que fait une tâche au sol : 2 l'aspirateur, 1 le balai, 0 autre chose (la serpillière reste à part). */
+function floorRank(name) {
+	const t = plain(name);
+	if (NOT_FLOOR.test(t)) return 0;
+	if (/ (balais?|balayer) /.test(t)) return 1;
+	return / (aspirateurs?|aspirer) /.test(t) ? 2 : 0;
+}
 // src/engine/engine.ts
 /** Coefficient de pénibilité, de 1 (plutôt agréable) à 5 (vraiment pénible). */
 const COEFS = [
@@ -253,9 +263,42 @@ const priorityRoomOf = (state) => {
 	return p !== void 0 && state.rooms.some((r) => r.id === p) ? p : null;
 };
 const isPriorityRoom = (state, roomId) => priorityRoomOf(state) === roomId;
-const NO_COVERS = [];
-/** Ce qu'une tâche remplace vraiment : rien si sa pièce n'est pas la pièce prioritaire. */
-const coversOf = (state, task) => task.covers.length && isPriorityRoom(state, task.roomId) ? task.covers : NO_COVERS;
+/** Une pièce dehors : passer l'aspirateur partout ne balaie pas la terrasse. */
+const OUTSIDE = / (terrasses?|balcons?|jardin|cour|garage|cave|loggia|patio|exterieur|dehors) /;
+const isOutside = (state, roomId) => {
+	const r = roomId ? state.rooms.find((x) => x.id === roomId) : null;
+	return !!r && OUTSIDE.test(plain(`${r.name} ${r.kind ?? ""}`));
+};
+/**
+* Ce qu'une tâche remplace d'office, pour les sols : l'aspirateur remplace le balai de la même pièce, et celui de la
+* pièce prioritaire remplace balais et aspirateurs des autres pièces ; le balai, seulement les autres balais.
+*/
+function autoCovers(state, t) {
+	const rank = floorRank(t.name);
+	if (!rank || t.cycle.kind === "once" || t.cycle.kind === "ondemand") return [];
+	const far = isPriorityRoom(state, t.roomId) && !isOutside(state, t.roomId);
+	return state.tasks.filter((x) => {
+		const r = x.id === t.id || x.cycle.kind === "once" || x.cycle.kind === "ondemand" ? 0 : floorRank(x.name);
+		if (!r) return false;
+		return x.roomId === t.roomId ? r < rank : far && r <= rank && !isOutside(state, x.roomId);
+	}).map((x) => x.id);
+}
+const coverLists = /* @__PURE__ */ new WeakMap();
+/**
+* Ce qu'une tâche remplace vraiment : ses choix (dans les autres pièces, seulement depuis la pièce prioritaire), et
+* ce qu'elle remplace d'office, sauf ce qu'on a décoché.
+*/
+function coversOf(state, task) {
+	let m = coverLists.get(state);
+	if (!m) coverLists.set(state, m = /* @__PURE__ */ new Map());
+	let out = m.get(task.id);
+	if (out) return out;
+	const mine = isPriorityRoom(state, task.roomId) ? task.covers : task.covers.filter((c) => state.tasks.find((x) => x.id === c)?.roomId === task.roomId);
+	const auto = autoCovers(state, task).filter((c) => !task.uncovers?.includes(c) && !mine.includes(c));
+	out = auto.length ? [...mine, ...auto] : mine;
+	m.set(task.id, out);
+	return out;
+}
 const homeAwayDays = /* @__PURE__ */ new WeakMap();
 /**
 * Le logement est-il vide ce jour-là ? Oui si le foyer est en vacances, ou si chacun est absent de son côté.
@@ -412,13 +455,18 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 		});
 	}
 	const skipped = [];
-	for (const { task } of [...due.values()]) {
+	const covering = [...due.values()].map((x) => x.task).filter((t) => coversOf(state, t).length);
+	const covered = new Set(covering.flatMap((t) => coversOf(state, t).filter((c) => c !== t.id)));
+	/** Elles en remplacent d'autres aujourd'hui : les repousser laisserait tout en plan. */
+	const instead = /* @__PURE__ */ new Set();
+	for (const task of [...covering.filter((t) => !covered.has(t.id)), ...covering.filter((t) => covered.has(t.id))]) {
 		if (!due.has(task.id)) continue;
 		for (const sid of coversOf(state, task)) {
 			const s = due.get(sid);
 			if (!s || sid === task.id) continue;
 			if (entriesOn(idx, sid, today).some((e) => !e.coveredBy)) continue;
 			due.delete(sid);
+			instead.add(task.id);
 			skipped.push({
 				task: s.task,
 				by: task
@@ -539,7 +587,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 				continue;
 			}
 		}
-		if (spread && raw < today && !steady(task) && !pull && !roomFor(assigned, w)) {
+		if (spread && raw < today && !steady(task) && !instead.has(task.id) && !pull && !roomFor(assigned, w)) {
 			const free = pool.filter((p) => p !== assigned && roomFor(p, w));
 			if (task.assign.kind !== "fixed" && !kept && !(swap && swap.status === "accepted") && free.length) assigned = pickAuto(w, free);
 			else if (done) {

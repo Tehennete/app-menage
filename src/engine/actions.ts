@@ -186,6 +186,7 @@ export interface TaskInput {
   months?: number[] | null;
   animals?: string[] | null;
   away?: AwayMode | null;
+  uncovers?: string[] | null;
 }
 
 export function addTask(state: AppState, input: TaskInput, now: number): AppState {

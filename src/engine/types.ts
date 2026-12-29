@@ -414,6 +414,8 @@ export interface Task {
   assign: Assign;
   /** Tâches d'autres pièces que celle-ci remplace ; ne sert que si elle est dans la pièce prioritaire (`coversOf`). */
   covers: string[];
+  /** Tâches qu'elle remplacerait d'office (`autoCovers` : l'aspirateur pour les balais) mais qu'on a décochées. */
+  uncovers?: string[] | null;
   /** Dernières durées chronométrées, en minutes. */
   measures: number[];
   /** Condition : jamais pour ces personnes (une seule dans les anciennes données). */

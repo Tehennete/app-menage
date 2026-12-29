@@ -11,7 +11,7 @@ import { pricesOn, setPricesOn } from '../engine/prices';
 import { CURRENCIES, setHomeCurrency } from '../engine/finance';
 import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task, AwayMode } from '../engine/types';
 import { AWAY_LABELS, guessAway } from '../engine/awayMode';
-import { COEFS, GLOBAL_NAME, catchUp, coversOf, isPriorityRoom, twinsOf, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, afterOf, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, needsAllBefore, neverOf, swapFor, taskNames, taskWeight, weight } from '../engine/engine';
+import { COEFS, GLOBAL_NAME, autoCovers, catchUp, coversOf, isPriorityRoom, twinsOf, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, afterOf, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, needsAllBefore, neverOf, swapFor, taskNames, taskWeight, weight } from '../engine/engine';
 import {
   HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, setEntryMinutes, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
   addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, takeTask, renameGroup, renameRoom, setMaxPerDay, setSpread, setKeepLate, uid, setPerson, startChrono, stopChrono, updateTask, pullTask, unpullTask,
@@ -461,10 +461,16 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const [startOn, setStartOn] = useState<ISODate>(existing?.startOn ?? today);
   const [time, setTime] = useState<string | null>(existing?.time ?? null);
   const [assign, setAssign] = useState<Assign>(existing?.assign ?? { kind: 'auto' });
-  const [pickedCovers, setCovers] = useState<string[] | null>(existing?.covers ?? null);
+  const [pickedCovers, setCovers] = useState<string[] | null>(null);
   const isPriority = isPriorityRoom(state, room);
   // Nouvelle tâche de la pièce prioritaire : elle prend d'office les mêmes tâches des autres pièces
-  const covers = pickedCovers ?? (isPriority ? twinsOf(state, { name, group: group.trim(), roomId: room }) : []);
+  // Et pour les sols, d'office : l'aspirateur remplace le balai (sauf ce qu'on a décoché)
+  const autos = autoCovers(state, { id: id ?? undefined, name, roomId: room, cycle: { kind } });
+  const reach = (tid: string) => isPriority || state.tasks.find((t) => t.id === tid)?.roomId === room;
+  const covers = pickedCovers ?? [...new Set([
+    ...(existing ? existing.covers.filter(reach) : isPriority ? twinsOf(state, { name, group: group.trim(), roomId: room }) : []),
+    ...autos.filter((a) => !existing?.uncovers?.includes(a)),
+  ])];
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [never, setNever] = useState<PersonId[]>(existing ? neverOf(existing) : []);
   const people = peopleOf(state);
@@ -474,7 +480,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const [away, setAway] = useState<AwayMode | null>(existing?.away ?? null);
 
   const groups = allGroups(state);
-  const coverable = state.tasks.filter((t) => t.roomId !== room && t.id !== id && t.cycle.kind !== 'ondemand' && t.cycle.kind !== 'once');
+  const coverable = state.tasks.filter((t) => (isPriority || t.roomId === room) && t.id !== id && t.cycle.kind !== 'ondemand' && t.cycle.kind !== 'once');
   const [coversOpen, setCoversOpen] = useState(false);
   // Rangées par groupe : le balai de tout l'appartement remplace d'un geste celles du groupe « Sols »
   const coverGroups = [...groups, ''].map((g) => [g, coverable.filter((t) => (t.group || '') === g)] as const).filter(([, l]) => l.length);
@@ -518,7 +524,9 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       // Elle ne réclame que les fois à venir (pas celles d'avant sa création).
       time: chained ? null : time,
       assign: !chained && assign.kind === 'same' ? { kind: 'auto' } : assign,
-      covers: isPriority ? covers : existing?.covers ?? [],
+      // Les choix d'une pièce qui n'est plus prioritaire sont gardés, sans effet
+      covers: [...covers.filter((x) => reach(x) && !autos.includes(x)), ...(existing?.covers ?? []).filter((x) => !reach(x))],
+      uncovers: autos.some((a) => !covers.includes(a)) ? autos.filter((a) => !covers.includes(a)) : null,
       startOn: chained ? (existing?.cycle.kind === 'after' ? existing.startOn : today) : startOn,
       never: never.length ? never : null,
       // Une seule condition s'écrit comme avant (les appareils pas encore à jour la comprennent), plusieurs en liste
@@ -581,8 +589,8 @@ export function TaskEditor({ state, today, id, roomId, close }: {
           />
         </Field>
       </div>
-      {isPriority && coverable.length ? (
-        <Field label="Remplace ces tâches des autres pièces" hint={`${room === null ? GLOBAL_NAME : state.rooms.find((r) => r.id === room)?.name} est la pièce prioritaire : le même jour, les tâches choisies ici sautent. Cocher celle-ci les marque faites aussi.`}>
+      {(isPriority || autos.length || covers.length) && coverable.length ? (
+        <Field label="Remplace ces tâches" hint="Le même jour, les tâches choisies ici sautent. Cocher celle-ci les marque faites aussi.">
           {covers.length && !coversOpen ? <span className="sub">{coverable.filter((t) => covers.includes(t.id)).map((t) => beforeLabel(t.id)).join(', ')}</span> : null}
           <button type="button" className="btn small" aria-expanded={coversOpen} onClick={() => setCoversOpen(!coversOpen)}>
             {coversOpen ? 'Refermer la liste' : covers.length ? `Changer (${covers.length} choisie${covers.length > 1 ? 's' : ''})` : 'Choisir les tâches'}

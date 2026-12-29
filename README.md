@@ -248,6 +248,9 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   l'appartement, null = aucune. Seules les tâches de cette pièce en remplacent d'autres (`coversOf`). La cocher ajoute à
   leurs `covers` les tâches du même groupe et du même nom des autres pièces ; le reste se choisit dans la tâche, sous la
   pièce et le groupe. Les choix d'une pièce qui n'est plus prioritaire sont gardés, sans effet.
+  Pour les sols, c'est d'office (`autoCovers`) : l'aspirateur remplace le balai de la même pièce, et celui de la pièce
+  prioritaire tous les balais, sauf dehors ; ce qu'on décoche va dans `uncovers`. Une tâche qui en remplace d'autres
+  un jour donné n'est pas repoussée à un jour moins chargé.
 
 ## Partage des dépenses : ce qui est garanti
 

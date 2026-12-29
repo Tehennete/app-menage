@@ -4,7 +4,8 @@
  */
 import type { AwayMode, Task } from './types';
 
-const plain = (s: string) => ` ${s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
+/** En minuscules, sans accents ni ponctuation, entouré d'espaces : pour chercher des mots entiers. */
+export const plain = (s: string) => ` ${s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
 const PETS = / (chats?|chatons?|chiens?|chiots?|animal|animaux|litieres?|croquettes?|gamelles?|nourrir|lapins?|aquariums?|poissons?|oiseaux?|cage) /;
 const PLANTS = / (plantes?|fleurs?|arros\w*|jardin|potager|jardinieres?|semis) /;
 const FLOORS = / (balais?|balayer|aspirateur|aspirer|serpillieres?|serpilleres?|sols?) /;
@@ -27,6 +28,16 @@ export function guessAway(t: Task): AwayMode {
 }
 
 export const awayModeOf = (t: Task): AwayMode => t.away ?? guessAway(t);
+
+/** Autour du sol, mais pas le sol : l'entretien de l'appareil, un coin précis, le balai des toilettes. */
+const NOT_FLOOR = / (vider|filtres?|sacs?|changer|charger|laver|nettoyer|reparer|ranger|acheter|sous|derriere|brosses?|toilettes|wc|canapes?|matelas|escaliers?|voiture) /;
+/** Ce que fait une tâche au sol : 2 l'aspirateur, 1 le balai, 0 autre chose (la serpillière reste à part). */
+export function floorRank(name: string): 0 | 1 | 2 {
+  const t = plain(name);
+  if (NOT_FLOOR.test(t)) return 0;
+  if (/ (balais?|balayer) /.test(t)) return 1;
+  return / (aspirateurs?|aspirer) /.test(t) ? 2 : 0;
+}
 
 export const isTrash = (t: Task): boolean => TRASH.test(plain(`${t.name} ${t.group}`));
 

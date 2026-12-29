@@ -362,7 +362,7 @@ describe('conditions avancées', () => {
 
   it('plusieurs conditions : l’une suffit (le sol après le balai OU l’aspirateur), ou il les faut toutes', () => {
     const week = { kind: 'interval', every: 7 } as Cycle;
-    const s = stateWith([task('balai', { name: 'Balai', cycle: week }), task('aspi', { name: 'Aspirateur', cycle: week }), task('sol', { name: 'Serpillière', cycle: week, after: ['balai', 'aspi'] })]);
+    const s = stateWith([task('balai', { name: 'Balai', cycle: week }), task('aspi', { uncovers: ['balai'], name: 'Aspirateur', cycle: week }), task('sol', { name: 'Serpillière', cycle: week, after: ['balai', 'aspi'] })]);
     const rowsOf = (st: AppState, day = MON) => dayPlan(st, day).rows.map((r) => r.task.id).sort();
     const waits = (st: AppState, day = MON) => dayPlan(st, day).waiting.map((w) => [w.task.id, w.after.map((t) => t.id), w.all]);
     // Rien de fait : la serpillière attend le balai ou l'aspirateur
@@ -1173,5 +1173,49 @@ describe('vacances de tout le foyer', () => {
     const n = weekNeed(s, D(1));
     expect(n.perDay.slice(1, 6)).toEqual([0, 0, 0, 0, 0]);
     expect(n.perDay[6]).toBe(22);
+  });
+});
+
+describe('les sols : l’aspirateur passe avant le balai', () => {
+  const rooms = [{ id: 'r1', name: 'Salon' }, { id: 'r2', name: 'Salle de bains' }, { id: 'r3', name: 'Terrasse' }];
+  const floors = (over: Partial<Record<string, Partial<Task>>> = {}): AppState => ({
+    ...stateWith([
+      task('balai-salon', { name: 'Balais', group: 'Sols', ...over['balai-salon'] }),
+      task('balai-sdb', { name: 'Passer le balais (salle de bain)', roomId: 'r2', group: 'Sols' }),
+      task('balai-dehors', { name: 'Balais', roomId: 'r3', group: 'Sols' }),
+      task('canape', { name: 'Nettoyer sous le canapé', group: 'Sols' }),
+      task('grand', { name: 'Balais (grand)', roomId: null, group: 'Sols', ...over.grand }),
+      task('serpi', { name: 'Serpillère', roomId: null, group: 'Sols' }),
+      task('aspi', { name: 'Aspirateur', roomId: null, group: 'Sols', ...over.aspi }),
+    ]),
+    rooms,
+  });
+  const skipped = (s: AppState, d = MON) => dayPlan(s, d).skipped.map((x) => `${x.by.id}>${x.task.id}`).sort();
+
+  it('l’aspirateur global remplace le balai global et ceux des pièces, sans réglage ; pas dehors, ni la serpillière', () => {
+    expect(skipped(floors())).toEqual(['aspi>balai-salon', 'aspi>balai-sdb', 'aspi>grand']);
+  });
+  it('cocher l’aspirateur coche les balais, même en retard et même s’il n’était pas prévu', () => {
+    const s = floors({ aspi: { startOn: addDays(MON, 20) } });
+    const d = addDays(MON, 3);
+    expect(skipped(s, d)).toEqual(['grand>balai-salon', 'grand>balai-sdb']);
+    const after = checkTask(s, 'aspi', ['p1'], d, 1);
+    expect(after.log.map((e) => e.taskId).sort()).toEqual(['aspi', 'balai-salon', 'balai-sdb', 'grand']);
+    expect(after.log.filter((e) => e.coveredBy).every((e) => e.points === 0)).toBe(true);
+    // Le grand balai ne coche pas l'aspirateur
+    expect(checkTask(s, 'grand', ['p1'], d, 1).log.map((e) => e.taskId)).not.toContain('aspi');
+  });
+  it('dans une même pièce aussi, sans qu’elle soit prioritaire', () => {
+    const s = floors({ aspi: { roomId: 'r1' }, grand: { startOn: addDays(MON, 20) } });
+    expect(skipped(s)).toEqual(['aspi>balai-salon']);
+  });
+  it('ce qu’on a décoché reste à faire', () => {
+    expect(skipped(floors({ aspi: { uncovers: ['balai-salon', 'grand'] }, grand: { uncovers: ['balai-salon'] } }))).toEqual(['grand>balai-sdb']);
+  });
+  it('en retard un jour chargé, il ne s’efface pas alors que les balais sautent', () => {
+    const s = floors({ aspi: { minutes: 90, hardness: 5 } });
+    const plan = dayPlan(s, addDays(MON, 2));
+    expect(plan.skipped.length).toBe(3);
+    expect(plan.rows.some((r) => r.task.id === 'aspi')).toBe(true);
   });
 });
