@@ -3,6 +3,7 @@ import { IncomeReminderCard } from './Share';
 import { Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Chrono, ISODate, LogEntry, PersonId, Task } from '../engine/types';
 import { type LogIndex, type NextStep, type PlanRow, absenceOn, awayUntil, homeAway, dayPlan, dayScores, followWhen, lastEntry, sinceLabel, taskCycleShort, taskNames, taskWeight, weight } from '../engine/engine';
+import { beforeLeaving } from '../engine/holidays';
 import { endHolidays, answerSwap, cancelSwap, checkTask, chronoOf, pullTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow } from '../store';
@@ -205,6 +206,9 @@ export function Today({ state, today, idx, open }: Props) {
   /* Absences en cours */
   /* Tout le monde est parti : une seule carte, pas une note par personne */
   const holidays = awayUntil(state, today);
+  /* La veille du départ : les poubelles, les plantes */
+  const tomorrowOff = !holidays && homeAway(state, addDays(today, 1));
+  const eve = tomorrowOff ? beforeLeaving(state, today, idx).filter((t) => !plan.rows.some((r) => r.task.id === t.id)) : [];
   // De retour depuis peu : ce qui s'est accumulé n'est pas « en retard »
   const backLately = Array.from({ length: 14 }, (_, i) => addDays(today, -1 - i)).some((d) => homeAway(state, d));
   const away = holidays ? [] : people.map((p) => ({ p, a: absenceOn(state, p.id, today) })).filter((x) => x.a);
@@ -290,7 +294,18 @@ export function Today({ state, today, idx, open }: Props) {
               <span className="sub">Jusqu'au {formatShort(holidays)}. Le ménage est en pause : ces jours-là ne comptent pas comme du retard, et les rappels de tâches se taisent.</span>
             </div>
           </div>
+          <button type="button" className="btn" onClick={() => open({ kind: 'vacances', date: today })}>Animaux, visites et liste à envoyer</button>
           <button type="button" className="btn" onClick={() => update((s) => endHolidays(s, today))}>Reprendre le ménage aujourd'hui</button>
+        </section>
+      ) : null}
+
+      {tomorrowOff ? (
+        <section className="card col">
+          <div className="spread">
+            <span className="px">{people.length === 1 ? 'Vous partez demain' : 'Tout le monde part demain'}</span>
+            <button type="button" className="btn small" onClick={() => open({ kind: 'vacances', date: addDays(today, 1) })}>Préparer</button>
+          </div>
+          {eve.length ? <WaitingNote lead={`Avant de partir : ${eve.length === 1 ? 'une tâche' : `${eve.length} tâches`} à ne pas oublier.`} tasks={eve} roomName={roomName} onPull={pull} /> : null}
         </section>
       ) : null}
 

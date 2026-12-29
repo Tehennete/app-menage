@@ -9,6 +9,7 @@ import { type Modal, leaveBlocked, useWide } from './ui/common';
 import { Cat, Icon, type IconName } from './ui/sprites';
 import { NavIcon } from './ui/navAnim';
 import { Today } from './ui/Today';
+import { HolidaySheet } from './ui/Holidays';
 import { Rooms } from './ui/Rooms';
 import { warmRooms } from './ui/Apartment';
 import { decoMix, useSeason } from './ui/season';
@@ -373,6 +374,7 @@ export function App() {
       {modal?.kind === 'when' ? <WhenSheet state={state} today={today} id={modal.id} close={close} /> : null}
       {modal?.kind === 'time' ? <TimeSheet state={state} today={today} idx={idx} id={modal.id} close={close} /> : null}
       {modal?.kind === 'edit' ? <TaskEditor key={modal.id ?? 'new'} state={state} today={today} id={modal.id} roomId={modal.roomId} close={close} /> : null}
+      {modal?.kind === 'vacances' ? <HolidaySheet state={state} today={today} idx={idx} date={modal.date} close={close} /> : null}
       {modal?.kind === 'oneoff' ? <OneOffSheet state={state} today={today} close={close} /> : null}
 <Suspense fallback={null}>
             {modal?.kind === 'expense' ? <ExpenseSheet key={modal.id ?? 'new-' + modal.type + (modal.fromCart ? '-panier' : '')} state={state} today={today} id={modal.id} type={modal.type} fromCart={modal.fromCart} open={setModal} close={close} /> : null}

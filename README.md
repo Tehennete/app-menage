@@ -159,8 +159,11 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   propose « Récupérer la tâche » : elle passe aussitôt chez soi, sans rien demander (`takeTask`, un échange noté
   accepté), l'autre en est prévenu et on peut la lui rendre.
 - **Vacances** : une absence dont la personne est `HOUSEHOLD` (« Tout le foyer »), ou tout le monde absent le même jour
-  (`homeAway`). Aucune tâche ce jour-là, donc aucun rappel de tâche ; `catchUp` retire ces jours du retard. Au retour, ce
-  qui s'est accumulé s'étale selon la charge de chacun, comme du retard, mais sans être marqué comme tel.
+  (`homeAway`). Aucune tâche ce jour-là, donc aucun rappel de tâche ; `dueWith` calcule l'échéance selon le mode
+  de la tâche (`task.away`, sinon deviné par `guessAway` dans `awayMode.ts`) : `pause` (cycle de 4 jours ou moins : repart
+  à zéro au retour ; plus long : compteur figé), `grow` (due au retour), `do` (faite par qui passe ; `grow` si personne),
+  `pets-…` (seulement si des animaux restent, `absence.stay`). `src/engine/holidays.ts` : réglages du départ, liste pour
+  qui passe (`visitTasks`, `visitText`), rappel de la veille (`beforeLeaving`) ; écran `src/ui/Holidays.tsx`.
 - **Absence** : onglet Semaine. Les tâches passent à l'autre, et ces jours-là ne comptent
   pas pour les médailles.
 - **Sons** : un son par personne (Réglages), synthétisé en direct par `src/ui/sounds.ts`.

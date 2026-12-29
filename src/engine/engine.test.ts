@@ -1150,7 +1150,7 @@ describe('vacances de tout le foyer', () => {
     expect(room.level).toBe('todo');
   });
   it('au retour, ce qui s’est accumulé s’étale au lieu de tomber le même jour', () => {
-    const many = Array.from({ length: 12 }, (_, i) => task('g' + i, { minutes: 40, startOn: D(2), cycle: { kind: 'interval', every: 30 } }));
+    const many = Array.from({ length: 12 }, (_, i) => task('g' + i, { away: 'grow', minutes: 40, startOn: D(2), cycle: { kind: 'interval', every: 30 } }));
     const s = addAbsence(stateWith(many), HOUSEHOLD, D(1), D(5));
     const plan = dayPlan(s, D(6));
     expect(plan.spread.length).toBeGreaterThan(0);

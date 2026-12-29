@@ -393,6 +393,12 @@ export type Assign =
   /** Pour une tâche « à la suite » : la personne qui a fait la tâche d'avant. */
   | { kind: 'same' };
 
+/**
+ * Quand tout le foyer est en vacances : `pause` (elle ne se salit que si on est là), `grow` (elle s'accumule, à faire
+ * au retour), `do` (à faire quand même, par qui passe). `pets-…` : seulement si des animaux restent, sinon en pause.
+ */
+export type AwayMode = 'pause' | 'grow' | 'do' | 'pets-grow' | 'pets-do';
+
 export interface Task {
   id: string;
   name: string;
@@ -426,6 +432,8 @@ export interface Task {
   months?: number[] | null;
   /** Animaux concernés par la tâche (repas, litière...). */
   animals?: string[] | null;
+  /** Pendant les vacances de tout le foyer. Absent : deviné d'après le nom et le groupe (`guessAway`). */
+  away?: AwayMode | null;
   /** Date de la première échéance (pour une tâche jamais faite). */
   startOn: ISODate;
   updatedAt: number;
@@ -468,6 +476,12 @@ export interface Absence {
   person: PersonId;
   from: ISODate;
   to: ISODate;
+  /** Tout le foyer : les animaux qui restent (`*` : des animaux sans fiche). Aucun : ils sont partis aussi. */
+  stay?: string[];
+  /** Tout le foyer : quelqu'un passe, ou dort sur place. */
+  visit?: 'passe' | 'dort' | null;
+  /** Tout le foyer : les consignes pour qui passe. */
+  note?: string;
 }
 
 /** Proposition de confier une tâche du jour à l'autre. */

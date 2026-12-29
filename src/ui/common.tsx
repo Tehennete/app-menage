@@ -26,6 +26,8 @@ export type Modal =
   | { kind: 'time'; id: string }
   | { kind: 'edit'; id: string | null; roomId?: string | null }
   | { kind: 'oneoff' }
+  /** Les vacances de tout le foyer qui couvrent cette date : qui reste, qui passe, la liste à envoyer */
+  | { kind: 'vacances'; date: string }
   | { kind: 'settings'; tab?: SettingsTab }
   | { kind: 'newHome' }
   | { kind: 'animal'; id: string | null }

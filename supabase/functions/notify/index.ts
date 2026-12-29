@@ -20,6 +20,26 @@ const diffDays = (a, b) => Math.round((parseISO(a).getTime() - parseISO(b).getTi
 /** Jour de la semaine, 0 = lundi ... 6 = dimanche. */
 const weekday = (s) => (parseISO(s).getDay() + 6) % 7;
 const monday = (s) => addDays(s, -weekday(s));
+// src/engine/awayMode.ts
+const plain = (s) => ` ${s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+const PETS = / (chats?|chatons?|chiens?|chiots?|animal|animaux|litieres?|croquettes?|gamelles?|nourrir|lapins?|aquariums?|poissons?|oiseaux?|cage) /;
+const PLANTS = / (plantes?|fleurs?|arros\w*|jardin|potager|jardinieres?|semis) /;
+const FLOORS = / (balais?|balayer|aspirateur|aspirer|serpillieres?|serpilleres?|sols?) /;
+const DUST = / (poussieres?|vitres?|fenetres?|miroirs?) /;
+/** Au-delà, ce n'est plus de l'entretien courant qu'on demande à quelqu'un qui passe (laver l'arbre à chat). */
+const ROUTINE_DAYS = 14;
+const everyDays = (t) => t.cycle.kind === "interval" ? t.cycle.every : t.cycle.kind === "weekdays" ? 7 : 99;
+function guessAway(t) {
+	const text = plain(`${t.name} ${t.group}`);
+	const routine = everyDays(t) <= ROUTINE_DAYS;
+	if (t.cycle.kind === "once") return "grow";
+	if (t.animals?.length || PETS.test(text)) return routine ? "pets-do" : "pets-grow";
+	if (PLANTS.test(text)) return routine ? "do" : "grow";
+	if (FLOORS.test(text)) return "pets-grow";
+	if (DUST.test(text)) return "grow";
+	return "pause";
+}
+const awayModeOf = (t) => t.away ?? guessAway(t);
 // src/engine/engine.ts
 /** Coefficient de pénibilité, de 1 (plutôt agréable) à 5 (vraiment pénible). */
 const COEFS = [
@@ -213,16 +233,15 @@ const urgentAfter = (c) => Math.max(2, Math.ceil((cycleLength(c) ?? 4) / 2));
 * Le niveau suit le planning : fait tant que ce n'est pas le jour, à faire ensuite, urgent après trop de retard.
 */
 const gauge = (task, last, today, state) => {
-	const next = nextDue(task, last);
-	const raw = next && next <= today && isPaused(task, today) ? intoSeason(task, today) : next;
-	const due = raw && state ? catchUp(state, raw, today) : raw;
+	const next = state ? dueWith(state, task, last, today) : nextDue(task, last);
+	const due = next && next <= today && isPaused(task, today) ? intoSeason(task, today) : next;
 	const len = cycleLength(task.cycle);
 	if (!due || !len) return null;
 	const late = diffDays(today, due);
 	const limit = urgentAfter(task.cycle);
-	const level0 = late < 0 ? 50 + 50 * Math.min(1, -late / len) : 50 - 25 * (late / limit);
+	const raw = late < 0 ? 50 + 50 * Math.min(1, -late / len) : 50 - 25 * (late / limit);
 	return {
-		pct: Math.max(0, Math.min(100, Math.round(level0))),
+		pct: Math.max(0, Math.min(100, Math.round(raw))),
 		level: late < 0 ? "ok" : late < limit ? "todo" : "urgent",
 		due
 	};
@@ -252,6 +271,75 @@ function homeAway(state, date) {
 		m.set(date, v = ids.length > 0 && ids.every((p) => isAbsent(state, p, date)));
 	}
 	return v;
+}
+/** Le dernier jour des vacances en cours (null si quelqu'un est là). */
+function awayUntil(state, today) {
+	if (!homeAway(state, today)) return null;
+	let d = today;
+	while (homeAway(state, addDays(d, 1))) d = addDays(d, 1);
+	return d;
+}
+const holidayLists = /* @__PURE__ */ new WeakMap();
+/** Toutes les périodes où le logement est vide, dans l'ordre. */
+function holidaysOf(state) {
+	if (!state.absences?.length) return [];
+	let out = holidayLists.get(state);
+	if (out) return out;
+	out = [];
+	let covered = "";
+	for (const start of [...new Set(state.absences.map((a) => a.from))].sort()) {
+		if (start <= covered || !homeAway(state, start)) continue;
+		const to = awayUntil(state, start);
+		const all = state.absences.filter((a) => a.person === "foyer" && a.from <= to && a.to >= start);
+		out.push({
+			from: start,
+			to,
+			stay: [...new Set(all.flatMap((a) => a.stay ?? []))],
+			visit: all.find((a) => a.visit)?.visit ?? null,
+			note: all.find((a) => a.note)?.note ?? ""
+		});
+		covered = to;
+	}
+	holidayLists.set(state, out);
+	return out;
+}
+/** Ce que devient une tâche pendant ces vacances-là, selon les animaux qui restent et qui passe. */
+function holidayMode(task, h) {
+	let m = awayModeOf(task);
+	if (m === "pets-do" || m === "pets-grow") m = h.stay.includes("*") || (task.animals?.length ? task.animals.some((a) => h.stay.includes(a)) : h.stay.length > 0) ? m === "pets-do" ? "do" : "grow" : "pause";
+	if (m === "do" && !h.visit) return "grow";
+	if (m === "pause" && h.visit === "dort") return "grow";
+	return m;
+}
+/** Jusque-là, une tâche en pause repart à zéro au retour (l'évier est vide) ; au-delà, son compteur se fige. */
+const SHORT_CYCLE = 4;
+/**
+* L'échéance d'une tâche, vacances comprises. En pause : les courtes repartent à zéro au retour, les longues reprennent
+* leur compteur où il en était. Elle s'accumule : due au retour. Faite par qui passe : elle a suivi son rythme.
+* Rien de tout cela n'est du retard ; seul reste celui d'avant le départ, pour les tâches longues.
+*/
+function dueWith(state, task, last, today) {
+	let d = nextDue(task, last);
+	if (!d || !state.absences?.length) return d;
+	for (const h of holidaysOf(state)) {
+		if (h.from > today) break;
+		if (last ? h.to <= last : h.to < task.startOn) continue;
+		const mode = task.cycle.kind === "once" ? "grow" : holidayMode(task, h);
+		const short = task.cycle.kind !== "once" && (cycleLength(task.cycle) ?? 99) <= SHORT_CYCLE;
+		const len = diffDays(h.to, last && last >= h.from ? addDays(last, 1) : h.from) + 1;
+		if (mode === "do") {
+			let v = d < h.from ? h.from : d;
+			let seen = null;
+			while (v && v <= h.to && v !== seen) {
+				seen = v;
+				v = nextDue(task, v);
+			}
+			if (seen) d = nextDue(task, seen) ?? d;
+		} else if (mode === "pause" && short) d = nextDue(task, h.to) ?? d;
+		else if (mode === "pause" && (task.cycle.kind === "interval" || d < h.from)) d = addDays(d, len);
+		else if (d <= h.to) d = d < h.from && !short ? addDays(d, len) : addDays(h.to, 1);
+	}
+	return d;
 }
 /** Une échéance passée, sans compter les jours où le logement était vide : prévue pendant les vacances, elle est due au retour. */
 function catchUp(state, due, today) {
@@ -310,8 +398,10 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 		const last = lastEntry(idx, task.id, today, true);
 		const lastDate = last ? last.date : null;
 		const raw = nextDue(task, lastDate);
-		if (!raw || raw > today || isPaused(task, today)) continue;
-		const d = catchUp(state, raw, today);
+		const pulled = task.pulled?.date === today;
+		const real = dueWith(state, task, lastDate, today);
+		if (!raw || !real || real > today && !pulled || isPaused(task, today)) continue;
+		const d = real > today ? today : real;
 		const g = gauge(task, lastDate, today, state);
 		due.set(task.id, {
 			task,
@@ -517,7 +607,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 	for (const task of state.tasks) {
 		if (empty || task.cycle.kind !== "interval" || task.cycle.every < 2 || task.time || afterOf(task).length || due.has(task.id) || isPaused(task, today)) continue;
 		const last = lastEntry(idx, task.id, today, true);
-		const d = nextDue(task, last ? last.date : null);
+		const d = dueWith(state, task, last ? last.date : null, today);
 		if (!d || d <= today) continue;
 		const ahead = diffDays(d, today);
 		if (ahead > 7 || ahead > task.cycle.every / 2) continue;

@@ -9,7 +9,8 @@ import { useRef, useState } from 'react';
 import { itemSortOf, setFavCount, setItemSort } from '../engine/catalog';
 import { pricesOn, setPricesOn } from '../engine/prices';
 import { CURRENCIES, setHomeCurrency } from '../engine/finance';
-import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task } from '../engine/types';
+import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task, AwayMode } from '../engine/types';
+import { AWAY_LABELS, guessAway } from '../engine/awayMode';
 import { COEFS, GLOBAL_NAME, catchUp, coversOf, isPriorityRoom, twinsOf, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, afterOf, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, needsAllBefore, neverOf, swapFor, taskNames, taskWeight, weight } from '../engine/engine';
 import {
   HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, setEntryMinutes, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
@@ -470,6 +471,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const [after, setAfter] = useState<string[]>(existing ? afterOf(existing, state.tasks) : []);
   const [afterAll, setAfterAll] = useState<boolean>(!!existing?.afterAll);
   const [animals, setAnimals] = useState<string[]>(existing?.animals ?? []);
+  const [away, setAway] = useState<AwayMode | null>(existing?.away ?? null);
 
   const groups = allGroups(state);
   const coverable = state.tasks.filter((t) => t.roomId !== room && t.id !== id && t.cycle.kind !== 'ondemand' && t.cycle.kind !== 'once');
@@ -486,13 +488,14 @@ export function TaskEditor({ state, today, id, roomId, close }: {
     kind !== 'once' && kind !== 'ondemand' && months.length && months.length < 12 ? 'saison' : '',
     animals.length ? 'animaux' : '',
     never.length ? 'jamais pour' : '',
+    away ? 'vacances' : '',
     kind !== 'after' && after.length ? (after.length > 1 ? 'conditions' : 'condition') : '',
   ].filter(Boolean);
   const advCount = advSet.length;
   const [advOpen, setAdvOpen] = useState(false);
 
   // Modifications non enregistrées : on propose d'enregistrer avant de quitter (retour, croix, fond)
-  const snapshot = JSON.stringify({ name, room, group, minutes, hardness, kind, days, everyN, everyUnit, months, date, startOn, time, assign, covers, never, after, afterAll, animals, chainTask, delay });
+  const snapshot = JSON.stringify({ name, room, group, minutes, hardness, kind, days, everyN, everyUnit, months, date, startOn, time, assign, covers, never, after, afterAll, animals, away, chainTask, delay });
   const initial = useRef(snapshot);
   const leave = useLeave(snapshot !== initial.current, () => persist(), { what: 'Vous avez modifié la tâche sans l’enregistrer.' });
 
@@ -522,6 +525,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       after: chained || !after.length ? null : after.length === 1 ? after[0] : after,
       afterAll: !chained && after.length > 1 && afterAll ? true : null,
       months: months.length && months.length < 12 ? months : null,
+      away,
       animals: animals.filter((a) => state.animals.some((x) => x.id === a)).length ? animals.filter((a) => state.animals.some((x) => x.id === a)) : null,
     };
     const now = Date.now();
@@ -720,7 +724,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
         <span className="advtoggle-text">
           <span>{advOpen ? "Masquer les options" : "Plus d'options"}</span>
           <span className="advtoggle-sub">
-            {advCount ? `Déjà réglé : ${advSet.join(', ')}` : `Heure fixe, saison, conditions, personnes exclues${state.animals.length ? ', animaux' : ''}`}
+            {advCount ? `Déjà réglé : ${advSet.join(', ')}` : `Heure fixe, saison, vacances, conditions, personnes exclues${state.animals.length ? ', animaux' : ''}`}
           </span>
         </span>
         <span aria-hidden="true">{advOpen ? '▾' : '▸'}</span>
@@ -774,6 +778,15 @@ export function TaskEditor({ state, today, id, roomId, close }: {
         </div>
       </Field>
       )}
+
+      {kind === 'interval' || kind === 'weekdays' ? (
+        <Field label="Quand tout le foyer est en vacances">
+          <select className="input" aria-label="Quand tout le foyer est en vacances" value={away ?? ''} onChange={(e) => setAway((e.target.value || null) as AwayMode | null)}>
+            <option value="">Automatique : {AWAY_LABELS[guessAway({ ...(existing ?? ({} as Task)), name, group, animals, cycle: kind === 'interval' ? { kind, every } : { kind, days } })].toLowerCase()}</option>
+            {(Object.keys(AWAY_LABELS) as AwayMode[]).map((m) => <option key={m} value={m}>{AWAY_LABELS[m]}</option>)}
+          </select>
+        </Field>
+      ) : null}
 
       {people.length > 1 ? (
         <Field label="Jamais pour" hint="Même en automatique, à tour de rôle ou pendant une absence, elle ira à quelqu'un d'autre.">

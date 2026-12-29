@@ -106,7 +106,7 @@ export function Week({ state, today, idx, open }: Props) {
         ))}
       </section>
 
-      <Absences state={state} today={today} />
+      <Absences state={state} today={today} open={open} />
 
       {extra.length && people.length > 1 ? (
         <p className="note">
@@ -118,7 +118,7 @@ export function Week({ state, today, idx, open }: Props) {
 }
 
 /** Absences : les tâches d'une personne passent aux autres ; pour tout le foyer (vacances), le ménage est en pause. */
-function Absences({ state, today }: { state: AppState; today: ISODate }) {
+function Absences({ state, today, open }: { state: AppState; today: ISODate; open: (m: Modal) => void }) {
   const people = peopleOf(state);
   const [who, setWho] = useState<PersonId>(people.length > 1 ? people[0].id : HOUSEHOLD);
   const all = people.length > 1 ? 'Tout le foyer' : 'Vacances';
@@ -142,6 +142,7 @@ function Absences({ state, today }: { state: AppState; today: ISODate }) {
               <span>{name}</span>
               <span className="sub">{a.from === a.to ? 'Le ' + formatShort(a.from) : `Du ${formatShort(a.from)} au ${formatShort(a.to)}`}</span>
             </div>
+            {home ? <button type="button" className="btn small" onClick={() => open({ kind: 'vacances', date: a.from })}>Préparer</button> : null}
             <button type="button" className="sq small" aria-label={home ? 'Supprimer les vacances' : 'Supprimer l\'absence de ' + p.name} onClick={() => update((s) => removeAbsence(s, a.id))}>
               <Icon name="close" size={12} />
             </button>
@@ -160,7 +161,11 @@ function Absences({ state, today }: { state: AppState; today: ISODate }) {
           <Field label="Du"><input className="input" type="date" aria-label="Absence : du" value={from} onChange={(e) => setFrom(e.target.value || today)} /></Field>
           <Field label="Au"><input className="input" type="date" aria-label="Absence : au" value={to} onChange={(e) => setTo(e.target.value || from)} /></Field>
         </div>
-        <button type="button" className="btn" onClick={() => update((s) => addAbsence(s, who, from, to))}>{who === HOUSEHOLD ? 'Partir en vacances' : "Ajouter l'absence"}</button>
+        <button type="button" className="btn" onClick={() => {
+          update((s) => addAbsence(s, who, from, to));
+          // Animaux, visites : une seule fenêtre, facultative, juste après
+          if (who === HOUSEHOLD) open({ kind: 'vacances', date: from <= to ? from : to });
+        }}>{who === HOUSEHOLD ? 'Partir en vacances' : "Ajouter l'absence"}</button>
       </div>
     </section>
   );

@@ -1,4 +1,4 @@
-import type { Chrono, Animal, Accessory, AppState, Assign, Caps, Coat, Cycle, Home, HomeKind, ISODate, LogEntry, PersonId, Room, SoundId, Species, Task } from './types';
+import type { AwayMode, Chrono, Animal, Accessory, AppState, Assign, Caps, Coat, Cycle, Home, HomeKind, ISODate, LogEntry, PersonId, Room, SoundId, Species, Task } from './types';
 import { addDays, monday, toISO } from './dates';
 import { afterOf, taskWeight, weight, coversOf, twinsOf } from './engine';
 
@@ -185,6 +185,7 @@ export interface TaskInput {
   afterAll?: boolean | null;
   months?: number[] | null;
   animals?: string[] | null;
+  away?: AwayMode | null;
 }
 
 export function addTask(state: AppState, input: TaskInput, now: number): AppState {
