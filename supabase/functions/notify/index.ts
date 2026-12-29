@@ -411,9 +411,10 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 	const due = /* @__PURE__ */ new Map();
 	const empty = homeAway(state, today);
 	for (const task of state.tasks) {
-		if (empty && task.pulled?.date !== today) continue;
+		const pulled = task.pulled?.date === today;
+		if (empty && !pulled) continue;
 		if (task.cycle.kind === "after") {
-			if (isPaused(task, today)) continue;
+			if (isPaused(task, today) && !pulled) continue;
 			const c = chainDue(task, idx, today);
 			if (c && c.due <= today) {
 				const at = catchUp(state, c.due, today);
@@ -427,7 +428,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 					at: c.due === today ? c.time : null,
 					chain: c
 				});
-			} else if (entriesOn(idx, task.id, today).length) due.set(task.id, {
+			} else if (pulled || entriesOn(idx, task.id, today).length) due.set(task.id, {
 				task,
 				due: today,
 				raw: today,
@@ -441,10 +442,18 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 		const last = lastEntry(idx, task.id, today, true);
 		const lastDate = last ? last.date : null;
 		const raw = nextDue(task, lastDate);
-		const pulled = task.pulled?.date === today;
 		const real = dueWith(state, task, lastDate, today);
-		if (!raw || !real || real > today && !pulled || isPaused(task, today)) continue;
-		const d = real > today ? today : real;
+		if (!raw || !real || real > today || isPaused(task, today)) {
+			if (pulled) due.set(task.id, {
+				task,
+				due: today,
+				raw: today,
+				late: 0,
+				urgent: false
+			});
+			continue;
+		}
+		const d = real;
 		const g = gauge(task, lastDate, today, state);
 		due.set(task.id, {
 			task,
@@ -463,7 +472,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 		if (!due.has(task.id)) continue;
 		for (const sid of coversOf(state, task)) {
 			const s = due.get(sid);
-			if (!s || sid === task.id) continue;
+			if (!s || sid === task.id || s.task.pulled?.date === today) continue;
 			if (entriesOn(idx, sid, today).some((e) => !e.coveredBy)) continue;
 			due.delete(sid);
 			instead.add(task.id);
@@ -477,7 +486,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 	for (const { task } of [...due.values()]) {
 		const befores = afterOf(task).map((id) => state.tasks.find((t) => t.id === id)).filter((t) => !!t);
 		if (!befores.length) continue;
-		if (entriesOn(idx, task.id, today).length) continue;
+		if (entriesOn(idx, task.id, today).length || task.pulled?.date === today) continue;
 		const lastT = lastEntry(idx, task.id, today, true);
 		const doneSince = (b) => (idx.get(b.id) ?? []).some((e) => e.date <= today && (!lastT || e.date > lastT.date));
 		const all = !!task.afterAll && befores.length > 1;

@@ -11,7 +11,7 @@ import { pricesOn, setPricesOn } from '../engine/prices';
 import { CURRENCIES, setHomeCurrency } from '../engine/finance';
 import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task, AwayMode } from '../engine/types';
 import { AWAY_LABELS, guessAway } from '../engine/awayMode';
-import { COEFS, GLOBAL_NAME, autoCovers, catchUp, coversOf, isPriorityRoom, twinsOf, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, afterOf, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, needsAllBefore, neverOf, swapFor, taskNames, taskWeight, weight } from '../engine/engine';
+import { COEFS, GLOBAL_NAME, addableTasks, autoCovers, catchUp, coversOf, isPriorityRoom, twinsOf, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, afterOf, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, needsAllBefore, neverOf, swapFor, taskNames, taskWeight, weight } from '../engine/engine';
 import {
   HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, setEntryMinutes, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
   addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, takeTask, renameGroup, renameRoom, setMaxPerDay, setSpread, setKeepLate, uid, setPerson, startChrono, stopChrono, updateTask, pullTask, unpullTask,
@@ -129,8 +129,8 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
   const me = useMe();
   const plan = entry ? null : dayPlan(state, today, idx);
   const row = plan?.rows.find((r) => r.task.id === id) ?? null;
-  // En attente d'un jour moins chargé : on peut la prendre pour aujourd'hui (et la remettre à plus tard)
-  const waits = !!plan && (plan.spread.some((t) => t.id === id) || plan.postponed.some((t) => t.id === id));
+  // Pas dans la journée : on peut l'y ajouter (et la remettre à plus tard)
+  const waits = !!plan && !row && addableTasks(state, plan, today, idx).some((x) => x.task.id === id);
   const swap = row ? swapFor(state, id, today) : null;
   // À la suite d'une autre tâche : quand elle est (ou sera) à faire ; et les tâches qui suivent celle-ci
   const chain = chainDue(task, idx, today);

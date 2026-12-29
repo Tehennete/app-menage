@@ -26,6 +26,8 @@ export type Modal =
   | { kind: 'time'; id: string }
   | { kind: 'edit'; id: string | null; roomId?: string | null }
   | { kind: 'oneoff' }
+  /** Ajouter à aujourd'hui des tâches du foyer qui n'y sont pas */
+  | { kind: 'add' }
   /** Les vacances de tout le foyer qui couvrent cette date : qui reste, qui passe, la liste à envoyer */
   | { kind: 'vacances'; date: string }
   | { kind: 'settings'; tab?: SettingsTab }

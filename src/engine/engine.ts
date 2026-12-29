@@ -664,17 +664,19 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
   // Tout le foyer est en vacances : rien à faire (sauf une tâche prise exprès) ; ce qui est fait quand même compte en plus
   const empty = homeAway(state, today);
   for (const task of state.tasks) {
-    if (empty && task.pulled?.date !== today) continue;
+    // Ajoutée à la main : elle y est, même pas encore due, hors saison ou sans planning
+    const pulled = task.pulled?.date === today;
+    if (empty && !pulled) continue;
     if (task.cycle.kind === 'after') {
       // À la suite d'une autre tâche : due dès que celle-ci est faite (même aujourd'hui), après son délai
-      if (isPaused(task, today)) continue;
+      if (isPaused(task, today) && !pulled) continue;
       const c = chainDue(task, idx, today);
       if (c && c.due <= today) {
         const at = catchUp(state, c.due, today);
         const late = diffDays(today, at);
         due.set(task.id, { task, due: at, raw: c.due, late, urgent: late >= 2, at: c.due === today ? c.time : null, chain: c });
-      } else if (entriesOn(idx, task.id, today).length) {
-        // Déjà faite aujourd'hui : elle reste affichée, cochée
+      } else if (pulled || entriesOn(idx, task.id, today).length) {
+        // Ajoutée à la main, ou déjà faite aujourd'hui : elle reste affichée, cochée
         due.set(task.id, { task, due: today, raw: today, late: 0, urgent: false, at: null, chain: null });
       }
       continue;
@@ -682,11 +684,12 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     const last = lastEntry(idx, task.id, today, true);
     const lastDate = last ? last.date : null;
     const raw = nextDue(task, lastDate);
-    const pulled = task.pulled?.date === today;
     const real = dueWith(state, task, lastDate, today);
-    // Pas encore due, sauf si quelqu'un l'a prise pour aujourd'hui (la veille d'un départ, par exemple)
-    if (!raw || !real || (real > today && !pulled) || isPaused(task, today)) continue;
-    const d = real > today ? today : real;
+    if (!raw || !real || real > today || isPaused(task, today)) {
+      if (pulled) due.set(task.id, { task, due: today, raw: today, late: 0, urgent: false });
+      continue;
+    }
+    const d = real;
     const g = gauge(task, lastDate, today, state);
     due.set(task.id, { task, due: d, raw, late: diffDays(today, d), urgent: !!g && g.level === 'urgent' });
   }
@@ -702,7 +705,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     if (!due.has(task.id)) continue;
     for (const sid of coversOf(state, task)) {
       const s = due.get(sid);
-      if (!s || sid === task.id) continue;
+      if (!s || sid === task.id || s.task.pulled?.date === today) continue; // ajoutée exprès
       if (entriesOn(idx, sid, today).some((e) => !e.coveredBy)) continue; // déjà faite à part
       due.delete(sid);
       instead.add(task.id);
@@ -716,7 +719,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
   for (const { task } of [...due.values()]) {
     const befores = afterOf(task).map((id) => state.tasks.find((t) => t.id === id)).filter((t): t is Task => !!t);
     if (!befores.length) continue;
-    if (entriesOn(idx, task.id, today).length) continue; // déjà faite aujourd'hui
+    if (entriesOn(idx, task.id, today).length || task.pulled?.date === today) continue; // déjà faite aujourd'hui, ou ajoutée exprès
     const lastT = lastEntry(idx, task.id, today, true);
     const doneSince = (b: Task) => (idx.get(b.id) ?? []).some((e) => e.date <= today && (!lastT || e.date > lastT.date));
     const all = !!task.afterAll && befores.length > 1;
@@ -1089,6 +1092,21 @@ export function dayScores(state: AppState, plan: DayPlan, today: ISODate): Recor
     s.extra = Math.max(0, Math.round((total - s.done) * 10) / 10);
   }
   return out;
+}
+
+/** Les tâches qu'on peut ajouter à la main à aujourd'hui (celles déjà ajoutées comprises), les plus proches d'abord. */
+export function addableTasks(state: AppState, plan: DayPlan, today: ISODate, idx: LogIndex = indexLog(state.log)): { task: Task; due: ISODate | null; row: PlanRow | null }[] {
+  const rows = new Map(plan.rows.map((r) => [r.task.id, r]));
+  const out: { task: Task; due: ISODate | null; row: PlanRow | null }[] = [];
+  for (const task of state.tasks) {
+    const row = rows.get(task.id) ?? null;
+    if ((row && !row.pulled) || row?.done || entriesOn(idx, task.id, today).length) continue;
+    const last = lastEntry(idx, task.id, today)?.date ?? null;
+    const due = task.cycle.kind === 'after' ? chainDue(task, idx, today)?.due ?? null : isPaused(task, today) ? null : dueWith(state, task, last, today);
+    if (!due && task.cycle.kind === 'once') continue; // une ponctuelle déjà faite
+    out.push({ task, due, row });
+  }
+  return out.sort((a, b) => (a.due ?? '9').localeCompare(b.due ?? '9') || a.task.name.localeCompare(b.task.name));
 }
 
 /**

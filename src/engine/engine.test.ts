@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
-import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, dayScores, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, HOUSEHOLD, awayUntil, catchUp, homeAway, coversOf, priorityRoomOf, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight } from './engine';
+import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, dayScores, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, HOUSEHOLD, awayUntil, catchUp, homeAway, coversOf, priorityRoomOf, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight, addableTasks, taskWeight } from './engine';
 import { addAbsence, endHolidays, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, takeTask, pullTask, unpullTask, checkTask, setEntryMinutes, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPriorityRoom, deleteRoom, setPerson, setupState, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
@@ -939,12 +939,12 @@ describe('prendre pour aujourd’hui une tâche qui attend', () => {
     expect(dayPlan(s, addDays(MON, 1)).rows.some((r) => r.task.id === 'four' && r.pulled)).toBe(false);
     // Remise à plus tard
     expect(dayPlan(unpullTask(s, 'four', 2), MON).spread.map((t) => t.id).sort()).toEqual(['four', 'frigo']);
-    // Cochée : comptée dans la journée, et la marque s'efface
+    // Cochée : comptée dans la journée ; la marque reste ce jour-là, pour la retrouver si on décoche
     s = checkTask(s, 'four', ['p1'], MON, 3);
     plan = dayPlan(s, MON);
     expect(plan.rows.find((r) => r.task.id === 'four')!.done).not.toBeNull();
     expect(plan.done.p1).toBe(weight(9, 3));
-    expect(s.tasks.find((t) => t.id === 'four')!.pulled).toBeNull();
+    expect(s.tasks.find((t) => t.id === 'four')!.pulled?.date).toBe(MON);
     // Faite : toujours en plus, l'objectif n'a pas bougé
     expect(dayScores(s, plan, MON).p1).toEqual({ done: 0, goal: before.planned.p1, extra: weight(9, 3), bonus: 0 });
   });
@@ -1217,5 +1217,55 @@ describe('les sols : l’aspirateur passe avant le balai', () => {
     const plan = dayPlan(s, addDays(MON, 2));
     expect(plan.skipped.length).toBe(3);
     expect(plan.rows.some((r) => r.task.id === 'aspi')).toBe(true);
+  });
+});
+
+describe('ajouter à la main une tâche à la journée', () => {
+  const far = { startOn: addDays(MON, 20) };
+  const base = () => stateWith([
+    task('due', {}),
+    task('loin', far),
+    task('demande', { cycle: { kind: 'ondemand' } }),
+    task('hiver', { months: [6] }),
+    task('suite', { cycle: { kind: 'after', task: 'loin', delay: 60 } }),
+    task('apres', { after: ['loin'] }),
+    task('faite', { cycle: { kind: 'once', date: addDays(MON, -3) } }),
+  ]);
+  const add = (s: AppState, id: string, by: string | null = 'p1') => pullTask(s, id, MON, by, 1);
+  const row = (s: AppState, id: string, d = MON) => dayPlan(s, d).rows.find((r) => r.task.id === id);
+
+  it('n’importe laquelle : pas encore due, à la demande, hors saison, à la suite ou sous condition', () => {
+    for (const id of ['loin', 'demande', 'hiver', 'suite', 'apres']) {
+      expect(row(base(), id)).toBeUndefined();
+      expect(row(add(base(), id, 'p2'), id)).toMatchObject({ assigned: 'p2', pulled: true, late: 0, done: null });
+      // Seulement ce jour-là
+      expect(row(add(base(), id), id, addDays(MON, 1))?.pulled).toBeUndefined();
+    }
+  });
+  it('la liste proposée : ni celles du jour, ni une ponctuelle déjà faite ; les ajoutées y restent', () => {
+    let s = checkTask(base(), 'faite', ['p1'], addDays(MON, -1), 1);
+    const list = (st: AppState) => addableTasks(st, dayPlan(st, MON), MON).map((x) => [x.task.id, !!x.row]);
+    expect(list(s).map((x) => x[0]).sort()).toEqual(['apres', 'demande', 'hiver', 'loin', 'suite']);
+    s = add(s, 'loin');
+    expect(list(s)).toContainEqual(['loin', true]);
+    s = checkTask(s, 'loin', ['p1'], MON, 2);
+    expect(list(s).map((x) => x[0])).not.toContain('loin');
+  });
+  it('elle compte en plus de l’objectif, avant comme après l’avoir cochée ; décochée, elle reste', () => {
+    const two = stateWith([task('due', {}), task('loin', far)]);
+    let s = add(two, 'loin');
+    const w = taskWeight(s.tasks[1]);
+    const goal = dayScores(two, dayPlan(two, MON), MON).p1.goal;
+    expect(dayScores(s, dayPlan(s, MON), MON).p1).toMatchObject({ goal, bonus: w, extra: 0 });
+    s = checkTask(s, 'loin', ['p1'], MON, 2);
+    expect(row(s, 'loin')!.done).toBeTruthy();
+    expect(dayScores(s, dayPlan(s, MON), MON).p1).toMatchObject({ goal, bonus: 0, extra: w });
+    s = removeEntry(s, s.log[0].id);
+    expect(row(s, 'loin')).toMatchObject({ pulled: true, done: null });
+  });
+  it('un balai ajouté exprès ne saute pas à cause de l’aspirateur', () => {
+    const s = stateWith([task('balai', { name: 'Balai' }), task('aspi', { name: 'Aspirateur' })]);
+    expect(row(s, 'balai')).toBeUndefined();
+    expect(row(add(s, 'balai'), 'balai')).toMatchObject({ pulled: true });
   });
 });

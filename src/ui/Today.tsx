@@ -593,7 +593,10 @@ export function Today({ state, today, idx, open }: Props) {
 
       <div className="paw-trail" aria-hidden="true" />
 
-      <button type="button" className="btn primary cat-btn" onClick={() => open({ kind: 'oneoff' })}>
+      <button type="button" className="btn primary cat-btn" onClick={() => open({ kind: 'add' })}>
+        + Ajouter à aujourd'hui
+      </button>
+      <button type="button" className="btn" onClick={() => open({ kind: 'oneoff' })}>
         + Tâche ponctuelle
       </button>
     </div>

@@ -242,6 +242,9 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   en gardant personnes, avatars et historique.
 - **Pièces et groupes** : choisis dans des menus, avec « + Nouvelle pièce » ou « + Nouveau
   groupe » en bas ; ajout, renommage et suppression dans les réglages.
+- **Ajouter à aujourd'hui** (`src/ui/AddSheet.tsx`, `addableTasks`) : n'importe quelle tâche peut rejoindre la journée à la
+  main (`task.pulled`), même pas encore due, à la demande, hors saison ou remplacée par une autre. Elle compte en plus de
+  l'objectif, et n'est valable que ce jour-là.
 - **Toutes les tâches** (`src/ui/AllTasks.tsx`) : sous les pièces, avant les animaux, repliées par défaut ; rangées par
   pièce, par groupe ou selon l'attribution. L'ouverture et le classement sont retenus sur l'appareil.
 - **Pièce prioritaire** (`rules.priorityRoom`, une case dans chaque pièce, une seule à la fois) : absente = tout

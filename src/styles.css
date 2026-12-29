@@ -1123,3 +1123,10 @@ body { background: transparent; }
 /* La liste pour la personne qui passe pendant les vacances */
 .visittext { margin: 0; white-space: pre-wrap; font-family: var(--body); font-size: 13px; line-height: 1.5; color: var(--muted); user-select: text; }
 .visitlist textarea { resize: vertical; font-family: var(--body); }
+
+/* Ajouter des tâches à la journée */
+.addrow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; text-align: left; color: inherit; font: inherit; background: var(--card); border: 2px solid var(--line); cursor: pointer; }
+.addrow.on { border-color: var(--accent); }
+.addrow .addmark { font-family: var(--pixel); font-size: 18px; width: 18px; text-align: center; color: var(--accent); }
+.addrow > .grow { min-width: 0; }
+.addlist { max-height: 46vh; overflow-y: auto; }
