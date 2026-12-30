@@ -6,7 +6,7 @@ import { type LogIndex, type NextStep, type PlanRow, absenceOn, awayUntil, homeA
 import { beforeLeaving } from '../engine/holidays';
 import { endHolidays, answerSwap, cancelSwap, checkTask, chronoOf, pullTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
-import { update, useNow } from '../store';
+import { update, useNow, useStoreInfo } from '../store';
 import { Avatar, Cats, type Modal, chronoMinutes, clockOf, formatClock, formatTime, namesOf, peopleOf, personOf, pts, AnimalAvatar, HeadCat, WhoButtons, useLongPress } from './common';
 import { Cat, Icon, TagIcon, furColor } from './sprites';
 import { useMe } from '../sync/manager';
@@ -25,6 +25,15 @@ interface Props {
 }
 
 const SEEN_KEY = 'menage.thanks-seen.v1';
+const WHO_KEY = 'menage.filtre.qui';
+const loadWho = (): Record<string, 'all' | PersonId> => {
+  try {
+    const v = JSON.parse(localStorage.getItem(WHO_KEY) ?? '{}') as unknown;
+    return v && typeof v === 'object' ? (v as Record<string, PersonId>) : {};
+  } catch {
+    return {};
+  }
+};
 const loadSeen = (): string[] => {
   try {
     return JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[];
@@ -117,7 +126,19 @@ export function Today({ state, today, idx, open }: Props) {
   }, [plan.skipped, state.rooms]);
 
   /* Filtres */
-  const [who, setWho] = useState<'all' | PersonId>('all');
+  // La personne choisie est retenue sur cet appareil, foyer par foyer ; pièce et groupe repartent à zéro
+  const { scope } = useStoreInfo();
+  const [picks, setPicks] = useState(loadWho);
+  const who = state.people.some((p) => !p.left && p.id === picks[scope]) ? picks[scope] : 'all';
+  const setWho = (v: 'all' | PersonId) => {
+    const next = { ...picks, [scope]: v };
+    setPicks(next);
+    try {
+      localStorage.setItem(WHO_KEY, JSON.stringify(next));
+    } catch {
+      /* rien */
+    }
+  };
   const [room, setRoom] = useState('all');
   const [group, setGroup] = useState('all');
   const groups = useMemo(() => [...new Set(state.tasks.map((t) => t.group).filter(Boolean))].sort(), [state.tasks]);
