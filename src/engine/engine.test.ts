@@ -1,7 +1,8 @@
+import { fromEntities, toEntities } from '../sync/entities';
 import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
-import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, dayScores, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, HOUSEHOLD, awayUntil, catchUp, homeAway, coversOf, priorityRoomOf, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight, addableTasks, taskWeight } from './engine';
+import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, dayScores, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, HOUSEHOLD, awayUntil, catchUp, homeAway, coversOf, priorityRoomOf, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight, addableTasks, taskWeight, rememberDay } from './engine';
 import { addAbsence, endHolidays, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, takeTask, pullTask, unpullTask, checkTask, setEntryMinutes, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPriorityRoom, deleteRoom, setPerson, setupState, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
@@ -1267,5 +1268,54 @@ describe('ajouter à la main une tâche à la journée', () => {
     const s = stateWith([task('balai', { name: 'Balai' }), task('aspi', { name: 'Aspirateur' })]);
     expect(row(s, 'balai')).toBeUndefined();
     expect(row(add(s, 'balai'), 'balai')).toMatchObject({ pulled: true });
+  });
+});
+
+describe('qui avait quoi, noté chaque jour', () => {
+  const TUE = addDays(MON, 1);
+  const WED = addDays(MON, 2);
+  const many = (): AppState => {
+    const s = stateWith(Array.from({ length: 6 }, (_, i) => task('t' + i, { minutes: 5 + i })));
+    return { ...s, rules: { ...s.rules, spread: false } };
+  };
+  const who = (s: AppState, d: string) => Object.fromEntries(dayPlan(s, d).rows.filter((r) => !r.done).map((r) => [r.task.id, r.assigned]));
+
+  it('rien n’est coché : chacun garde les mêmes tâches, même si tout le reste change', () => {
+    let s = rememberDay(many(), MON);
+    const monday = who(s, MON);
+    expect(Object.keys(monday)).toHaveLength(6);
+    // Le lendemain : de nouvelles tâches, d'autres durées, d'autres capacités
+    s = { ...s, tasks: [...s.tasks.map((t, i) => ({ ...t, minutes: 60 - i * 7 })), task('neuve', { minutes: 90, startOn: MON })], caps: { p1: [5, 5, 5, 5, 5, 5, 5], p2: [90, 90, 90, 90, 90, 90, 90] }, weekCaps: {}, rules: { ...s.rules, spread: false } };
+    const tuesday = who(s, TUE);
+    for (const id of Object.keys(monday)) expect(tuesday[id]).toBe(monday[id]);
+    s = rememberDay(s, TUE);
+    expect(who(s, WED).neuve).toBe(tuesday.neuve);
+  });
+  it('récupérée par l’autre et pas faite : elle reste à l’autre', () => {
+    let s = rememberDay(many(), MON);
+    const from = who(s, MON).t0;
+    const to = from === 'p1' ? 'p2' : 'p1';
+    s = rememberDay(takeTask(s, 't0', MON, from, to, 1), MON);
+    expect(who(s, TUE).t0).toBe(to);
+    expect(who({ ...s, owners: [] }, TUE).t0).toBe(to);
+  });
+  it('pendant une absence l’autre la prend, puis elle revient', () => {
+    let s = rememberDay(many(), MON);
+    const from = who(s, MON).t0;
+    s = rememberDay(addAbsence(s, from, TUE, TUE), TUE);
+    expect(who(s, TUE).t0).not.toBe(from);
+    expect(who(s, WED).t0).toBe(from);
+  });
+  it('faite : la prochaine fois, elle est de nouveau répartie', () => {
+    let s = rememberDay(stateWith([task('a', { cycle: { kind: 'interval', every: 2 }, assign: { kind: 'alternate' } })]), MON);
+    const first = who(s, MON).a;
+    s = checkTask(s, 'a', [first], MON, 1);
+    expect(who(s, WED).a).not.toBe(first);
+  });
+  it('sans changement, le même état ; les vieux jours s’effacent', () => {
+    const s = rememberDay(many(), MON);
+    expect(rememberDay(s, MON)).toBe(s);
+    expect(rememberDay(s, addDays(MON, 60)).owners!.map((o) => o.date)).toEqual([addDays(MON, 60)]);
+    expect(fromEntities(toEntities(s), s).owners).toEqual(s.owners);
   });
 });

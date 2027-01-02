@@ -1,4 +1,4 @@
-import type { Absence, Animal, HealthEntry, Income, TaxYear, RecurringExpense, CatItem, Photo, CatSection, Expense, FinanceSettings, Tag, Note, ShopItem, ShopPrefs, Wish, AppState, Caps, Chrono, Home, LogEntry, Person, Room, Rules, Swap, Task } from '../engine/types';
+import type { DayOwners, Absence, Animal, HealthEntry, Income, TaxYear, RecurringExpense, CatItem, Photo, CatSection, Expense, FinanceSettings, Tag, Note, ShopItem, ShopPrefs, Wish, AppState, Caps, Chrono, Home, LogEntry, Person, Room, Rules, Swap, Task } from '../engine/types';
 
 /**
  * Pour la synchronisation, l'état de l'app est découpé en petites entités indépendantes
@@ -27,6 +27,7 @@ export function toEntities(s: AppState): EntityMap {
   for (const c of s.chronos ?? []) m.set('chrono:' + c.id, c);
   for (const a of s.absences ?? []) m.set('absence:' + a.id, a);
   for (const w of s.swaps ?? []) m.set('swap:' + w.id, w);
+  for (const o of s.owners ?? []) m.set('owners:' + o.date, o);
   m.set('groups', s.groups ?? []);
   m.set('rules', s.rules ?? { maxPerDay: null });
   for (const a of s.animals ?? []) m.set('animal:' + a.id, a);
@@ -57,6 +58,7 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
   const weekCaps: Record<string, Caps> = {};
   const absences: Absence[] = [];
   const swaps: Swap[] = [];
+  const owners: DayOwners[] = [];
   const animals: Animal[] = [];
   const shop: ShopItem[] = [];
   const catSections: CatSection[] = [];
@@ -73,6 +75,7 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
   for (const [key, data] of m) {
     if (key.startsWith('absence:')) absences.push(data as Absence);
     else if (key.startsWith('swap:')) swaps.push(data as Swap);
+    else if (key.startsWith('owners:')) owners.push(data as DayOwners);
     else if (key.startsWith('animal:')) animals.push(data as Animal);
     else if (key.startsWith('shop:')) shop.push(data as ShopItem);
     else if (key.startsWith('catsec:')) catSections.push(data as CatSection);
@@ -111,6 +114,7 @@ export function fromEntities(m: EntityMap, base: AppState): AppState {
     chronos: chronosOf(m),
     absences: absences.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.id < b.id ? -1 : 1)),
     swaps: swaps.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
+    owners: owners.sort((a, b) => (a.date < b.date ? -1 : 1)),
     groups: (m.get('groups') as string[] | undefined) ?? base.groups ?? [],
     rules: (m.get('rules') as Rules | undefined) ?? base.rules ?? { maxPerDay: null },
     animals: animals.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1)),

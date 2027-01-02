@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { seedState } from './actions';
 import { balances, saveExpense } from './finance';
 import {
@@ -6,6 +6,15 @@ import {
   periodShare, proportional, reminderDay, reminderLabel, ruleApplies, ruleOf, saveRecurring, setIncome, setRule, setTax, sharesIn, targetGap, windowOf,
 } from './share';
 import type { AppState, Expense, IncomeReminder } from './types';
+
+// Une règle vaut à partir du mois où on la change : les exemples se passent en décembre 2026
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-15T12:00:00'));
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 const base = (): AppState => {
   const s = seedState('2026-12-13');

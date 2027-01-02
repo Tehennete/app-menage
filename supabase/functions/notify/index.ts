@@ -543,7 +543,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 		if (!mine) return void 0;
 		return ([...idx.get(task.cycle.task) ?? []].reverse().find((e) => e.date <= today && !laterThan(e, mine))?.by ?? mine.by).find((p) => pool.includes(p)) ?? mine.by.find((p) => pool.includes(p));
 	};
-	const keepLate = !nested && !!state.rules?.keepLate;
+	const keepLate = state.rules?.keepLate !== false;
 	const planOn = (day) => {
 		let m = pastPlans.get(state);
 		if (!m) pastPlans.set(state, m = /* @__PURE__ */ new Map());
@@ -552,6 +552,11 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 		return p;
 	};
 	const ownerOf = (task, d) => {
+		const noted = (state.owners ?? []).filter((o) => o.date >= d && o.date < today && o.by[task.id]);
+		if (noted.length) return noted.reduce((a, b) => b.date > a.date ? b : a).by[task.id];
+		if (nested) return void 0;
+		const taken = state.swaps.filter((s) => s.taskId === task.id && s.status === "accepted" && s.date >= d && s.date < today).sort((a, b) => a.date < b.date ? 1 : -1)[0];
+		if (taken) return taken.to;
 		const floor = addDays(today, -14);
 		for (let day = d > floor ? d : floor; day < today; day = addDays(day, 1)) {
 			const row = planOn(day).rows.find((r) => r.task.id === task.id && !r.done);
@@ -581,6 +586,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 		} else assigned = pickAuto(w, pool);
 		const owner = keepLate && raw < today && task.assign.kind !== "fixed" ? ownerOf(task, raw) : void 0;
 		const kept = !!owner && pool.includes(owner);
+		const heldBy = owner && !kept && away[owner] ? owner : void 0;
 		if (kept) assigned = owner;
 		const swap = swapFor(state, task.id, today);
 		if (swap && swap.status === "accepted" && !away[swap.to]) assigned = swap.to;
@@ -652,6 +658,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 			assigned,
 			done,
 			at,
+			...heldBy ? { heldBy } : {},
 			...chain ? { chainBy: chain.trigger.by } : {}
 		});
 	}
@@ -927,6 +934,7 @@ function fromEntities(m, base) {
 	const weekCaps = {};
 	const absences = [];
 	const swaps = [];
+	const owners = [];
 	const animals = [];
 	const shop = [];
 	const catSections = [];
@@ -942,6 +950,7 @@ function fromEntities(m, base) {
 	const photos = [];
 	for (const [key, data] of m) if (key.startsWith("absence:")) absences.push(data);
 	else if (key.startsWith("swap:")) swaps.push(data);
+	else if (key.startsWith("owners:")) owners.push(data);
 	else if (key.startsWith("animal:")) animals.push(data);
 	else if (key.startsWith("shop:")) shop.push(data);
 	else if (key.startsWith("catsec:")) catSections.push(data);
@@ -979,6 +988,7 @@ function fromEntities(m, base) {
 		chronos: chronosOf(m),
 		absences: absences.sort((a, b) => a.from < b.from ? -1 : a.from > b.from ? 1 : a.id < b.id ? -1 : 1),
 		swaps: swaps.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
+		owners: owners.sort((a, b) => a.date < b.date ? -1 : 1),
 		groups: m.get("groups") ?? base.groups ?? [],
 		rules: m.get("rules") ?? base.rules ?? { maxPerDay: null },
 		animals: animals.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1)),

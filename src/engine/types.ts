@@ -497,6 +497,12 @@ export interface Swap {
   at: number;
 }
 
+/** Qui avait quoi un jour donné : une tâche pas faite reste à cette personne les jours suivants. */
+export interface DayOwners {
+  date: ISODate;
+  by: Record<string, PersonId>;
+}
+
 export type Caps = Record<PersonId, number[]>;
 
 export interface Chrono {
@@ -523,6 +529,8 @@ export interface AppState {
   chronos: Chrono[];
   absences: Absence[];
   swaps: Swap[];
+  /** À qui revenaient les tâches des derniers jours, tel qu'affiché ce jour-là. */
+  owners?: DayOwners[];
   /** Groupes créés (en plus de ceux déjà utilisés par les tâches). */
   groups: string[];
   rules: Rules;
@@ -558,7 +566,7 @@ export interface Rules {
   spread?: boolean;
   /**
    * Une tâche pas faite le jour prévu reste à la personne qui l'avait ce jour-là, les jours suivants,
-   * au lieu d'être redistribuée selon la charge. Absent = non.
+   * au lieu d'être redistribuée selon la charge. Absent = oui.
    */
   keepLate?: boolean;
   /**

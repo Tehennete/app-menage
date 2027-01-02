@@ -43,6 +43,7 @@ export const normalize = (s: AppState): AppState => migrateRule(migrateSorts({
   home: s.home ?? { name: 'Notre foyer', kind: s.people.length === 1 ? 'seul' : s.people.length === 2 ? 'couple' : 'coloc' },
   absences: s.absences ?? [],
   swaps: s.swaps ?? [],
+  owners: s.owners ?? [],
   groups: s.groups ?? [],
   rules: s.rules ?? { maxPerDay: null },
   animals: s.animals ?? [],

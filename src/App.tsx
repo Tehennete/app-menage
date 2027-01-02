@@ -1,5 +1,5 @@
 import { type CSSProperties, Suspense, lazy, useCallback, useEffect, useMemo, useState, useRef } from 'react';
-import { indexLog, roomsState } from './engine/engine';
+import { indexLog, rememberDay, roomsState } from './engine/engine';
 import { materializeRecurring } from './engine/share';
 import { ensureWeek, pruneSwaps } from './engine/actions';
 import { LOCAL, setDeviceMe, setScope, update, useAppState, useStoreInfo, useToday } from './store';
@@ -257,6 +257,24 @@ export function App() {
   useEffect(() => {
     if (ready) update((s) => pruneSwaps(ensureWeek(s, today), today));
   }, [today, ready, scope]);
+
+  // Qui a quoi aujourd'hui, noté une fois l'écran stable : demain, ce qui n'est pas fait reste à la même personne.
+  // (au plus trois fois la même réponse par ouverture : deux versions de l'app ne peuvent pas se répondre sans fin)
+  const notedDays = useRef(new Map<string, number>());
+  useEffect(() => {
+    if (!ready) return;
+    const t = setTimeout(() => {
+      update((s) => {
+        const next = rememberDay(s, today);
+        if (next === s) return s;
+        const key = JSON.stringify(next.owners?.find((o) => o.date === today) ?? today);
+        const n = notedDays.current.get(key) ?? 0;
+        notedDays.current.set(key, n + 1);
+        return n < 3 ? next : s;
+      });
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [state, ready, today]);
 
   if (!ready) {
     if (scope !== LOCAL) return <Loading />;

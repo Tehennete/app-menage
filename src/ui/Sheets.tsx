@@ -1140,11 +1140,11 @@ function RulesPanel({ state }: { state: AppState }) {
         Quand des tâches en retard s'accumulent, chacun ne reçoit que ce qui tient dans ses points du jour. Le reste attend les jours suivants, en commençant par les tâches qui reviennent souvent. Celles prévues pour aujourd'hui restent toujours.
       </span>
       <label className="checkline">
-        <input type="checkbox" checked={!!state.rules?.keepLate} onChange={(e) => update((s) => setKeepLate(s, e.target.checked))} />
+        <input type="checkbox" checked={state.rules?.keepLate !== false} onChange={(e) => update((s) => setKeepLate(s, e.target.checked))} />
         <span>Une tâche pas faite reste à la même personne</span>
       </label>
       <span className="hint">
-        Si une tâche prévue pour quelqu'un n'est pas faite dans la journée, elle reste dans sa liste les jours suivants au lieu d'être redistribuée. Elle ne change de main que pendant une absence ou après un échange accepté.
+        Si une tâche prévue pour quelqu'un n'est pas faite dans la journée, elle reste dans sa liste les jours suivants au lieu d'être redistribuée. Elle ne change de main que pendant une absence, ou si quelqu'un d'autre la récupère.
       </span>
     </div>
   );

@@ -608,6 +608,8 @@ export interface PlanRow {
   early?: boolean;
   /** Ajoutée à la main : elle attendait un jour moins chargé, quelqu'un l'a prise pour aujourd'hui. */
   pulled?: boolean;
+  /** En retard et prise par quelqu'un d'autre pendant l'absence de cette personne : elle lui reviendra. */
+  heldBy?: PersonId;
   /** Faite en plus de la journée prévue (une tâche en retard faite alors que la journée était pleine). */
   extra?: boolean;
 }
@@ -657,6 +659,8 @@ export interface DayPlan {
 const pastPlans = new WeakMap<AppState, Map<ISODate, DayPlan>>();
 /** Jusqu'où on remonte pour retrouver à qui revenait une tâche en retard. */
 const KEEP_LOOKBACK = 14;
+/** Combien de jours on garde « qui avait quoi ». */
+export const OWNERS_DAYS = 45;
 
 export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLog(state.log), nested = false): DayPlan {
   // 1. Tâches dues en début de journée
@@ -795,9 +799,10 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     const trigger = [...(idx.get(task.cycle.task) ?? [])].reverse().find((e) => e.date <= today && !laterThan(e, mine));
     return (trigger?.by ?? mine.by).find((p) => pool.includes(p)) ?? mine.by.find((p) => pool.includes(p));
   };
-  // Réglage « une tâche pas faite reste à la même personne » : on retrouve le premier jour où elle était
-  // dans la journée de quelqu'un (le plan de ce jour-là, tel qu'il était), et elle lui reste
-  const keepLate = !nested && !!state.rules?.keepLate;
+  // Une tâche pas faite reste à la même personne (sauf réglage contraire) : celle qui l'avait la dernière fois
+  // qu'elle était dans une journée, noté ce jour-là (`rememberDay`). À défaut, si l'app n'a pas été ouverte, on
+  // retrouve le premier jour où elle était dans la journée de quelqu'un en recalculant le plan de ce jour-là
+  const keepLate = state.rules?.keepLate !== false;
   const planOn = (day: ISODate): DayPlan => {
     let m = pastPlans.get(state);
     if (!m) pastPlans.set(state, (m = new Map()));
@@ -806,6 +811,12 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     return p;
   };
   const ownerOf = (task: Task, d: ISODate): PersonId | undefined => {
+    const noted = (state.owners ?? []).filter((o) => o.date >= d && o.date < today && o.by[task.id]);
+    if (noted.length) return noted.reduce((a, b) => (b.date > a.date ? b : a)).by[task.id];
+    if (nested) return undefined;
+    // Un échange accepté entre-temps : elle est à qui l'a prise
+    const taken = state.swaps.filter((s) => s.taskId === task.id && s.status === 'accepted' && s.date >= d && s.date < today).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    if (taken) return taken.to;
     const floor = addDays(today, -KEEP_LOOKBACK);
     for (let day = d > floor ? d : floor; day < today; day = addDays(day, 1)) {
       const row = planOn(day).rows.find((r) => r.task.id === task.id && !r.done);
@@ -844,6 +855,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     // Pas faite le jour prévu : elle reste à qui l'avait (sauf si cette personne est absente ou exclue)
     const owner = keepLate && raw < today && task.assign.kind !== 'fixed' ? ownerOf(task, raw) : undefined;
     const kept = !!owner && pool.includes(owner);
+    const heldBy = owner && !kept && away[owner] ? owner : undefined;
     if (kept) assigned = owner!;
     // Échange accepté pour aujourd'hui
     const swap = swapFor(state, task.id, today);
@@ -893,7 +905,7 @@ export function dayPlan(state: AppState, today: ISODate, idx: LogIndex = indexLo
     }
     if (!timed(task)) count[assigned]++;
     planned[assigned] += w;
-    rows.push({ task, points: w, planned: w, due: d, late, urgent, assigned, done, at, ...(chain ? { chainBy: chain.trigger.by } : {}) });
+    rows.push({ task, points: w, planned: w, due: d, late, urgent, assigned, done, at, ...(heldBy ? { heldBy } : {}), ...(chain ? { chainBy: chain.trigger.by } : {}) });
   }
   for (const p of Object.keys(pulledPts)) planned[p] = (planned[p] ?? 0) + pulledPts[p];
 
@@ -1092,6 +1104,25 @@ export function dayScores(state: AppState, plan: DayPlan, today: ISODate): Recor
     s.extra = Math.max(0, Math.round((total - s.done) * 10) / 10);
   }
   return out;
+}
+
+/**
+ * Note à qui revient chaque tâche de la journée, telle qu'affichée, pour que celles qui ne sont pas faites restent à la
+ * même personne demain, même si des tâches ou des réglages changent entre-temps. Rend le même état si rien ne change.
+ */
+export function rememberDay(state: AppState, today: ISODate, idx: LogIndex = indexLog(state.log)): AppState {
+  const all = state.owners ?? [];
+  const old = all.find((o) => o.date === today);
+  const by: Record<string, PersonId> = { ...old?.by };
+  for (const r of dayPlan(state, today, idx).rows) {
+    if (!r.done && r.task.assign.kind !== 'fixed') by[r.task.id] = r.heldBy ?? r.assigned;
+  }
+  const floor = addDays(today, -OWNERS_DAYS);
+  const ids = Object.keys(by);
+  const same = !!old ? ids.length === Object.keys(old.by).length && ids.every((k) => old.by[k] === by[k]) : !ids.length;
+  if (same && all.every((o) => o.date >= floor)) return state;
+  const rest = all.filter((o) => o.date !== today && o.date >= floor);
+  return { ...state, owners: ids.length ? [...rest, { date: today, by }].sort((a, b) => (a.date < b.date ? -1 : 1)) : rest };
 }
 
 /** Les tâches qu'on peut ajouter à la main à aujourd'hui (celles déjà ajoutées comprises), les plus proches d'abord. */
