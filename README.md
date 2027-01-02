@@ -205,6 +205,14 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   quoi (`state.owners`, `rememberDay`, 45 jours) ; si elle n'a pas été ouverte ce jour-là, `dayPlan` recalcule les
   journées passées, deux semaines au plus. Elle change de main pendant une absence (et revient ensuite) ou après un
   échange, et si la journée de cette personne est pleine elle attend plutôt que de passer à l'autre.
+- **Retard** (`src/engine/late.ts`, `src/ui/Late.tsx`) : il se mesure en parts de cycle (`pressure`), pour l'ordre comme pour
+  les mots. Jusqu'au quart du cycle, « À faire depuis n j » (`isGrace`) ; ensuite « En retard », puis « Urgent » à la moitié.
+  - *Pas besoin cette fois* (`skipTask`) : une entrée du journal `skip`, sans personne ni points, qui fait repartir le cycle.
+    `lastEntry` la voit (échéances), `lastDone` non (affichage, alternance, suites).
+  - *Repartir à neuf* (`startFresh`) : proposé à partir de 6 tâches en retard ; `task.later` donne le nouveau jour, tant
+    que la tâche n'a pas été faite depuis.
+  - *Rythme* (`paceIdea`) : sur les 4 derniers intervalles au plus, hors vacances ; une question par jour au maximum, et
+    pas deux fois la même avant 60 jours (`task.paceAsked`).
 - **Maximum par jour** (Réglages > Règles de répartition) : au-delà, la tâche passe à l'autre
   s'il a de la place, sinon elle est reportée. Les tâches à heure fixe ne comptent pas.
 - **Cinq onglets** : Ménage (Aujourd'hui, Pièces, Semaine), Courses, Finances, Nous et Bilan.

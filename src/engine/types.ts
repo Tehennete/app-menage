@@ -436,6 +436,10 @@ export interface Task {
   animals?: string[] | null;
   /** Pendant les vacances de tout le foyer. Absent : deviné d'après le nom et le groupe (`guessAway`). */
   away?: AwayMode | null;
+  /** « Repartir à neuf » : replanifiée au jour `date`, tant qu'elle n'a pas été faite depuis `from`. */
+  later?: { date: ISODate; from: ISODate } | null;
+  /** Jour où on a proposé un autre rythme, ou changé son cycle : on n'en reparle pas avant un moment. */
+  paceAsked?: ISODate | null;
   /** Date de la première échéance (pour une tâche jamais faite). */
   startOn: ISODate;
   updatedAt: number;
@@ -467,6 +471,8 @@ export interface LogEntry {
   thankedAt?: number | null;
   /** Qui a dit merci. */
   thanks?: PersonId[];
+  /** « Pas besoin cette fois » : elle repart pour un tour, sans points ni personne. */
+  skip?: boolean;
   /** Repris d'une ancienne app : sert pour la date de dernière fois, sans points ni personne. */
   imported?: boolean;
 }

@@ -173,6 +173,8 @@ const lastEntry = (idx, taskId, upTo, exclusive = false) => {
 	}
 	return null;
 };
+/** La dernière fois où elle a vraiment été faite (« pas besoin cette fois » n'en est pas une). */
+const lastDone = (idx, taskId, upTo, exclusive = false) => [...idx.get(taskId) ?? []].reverse().find((e) => !e.skip && (exclusive ? e.date < upTo : e.date <= upTo)) ?? null;
 const entriesOn = (idx, taskId, date) => (idx.get(taskId) ?? []).filter((e) => e.date === date);
 /** Prochaine échéance d'une tâche, connaissant la dernière date où elle a été faite. */
 const monthOf$1 = (d) => Number(d.slice(5, 7)) - 1;
@@ -213,7 +215,7 @@ function chainDue(task, idx, upTo) {
 	if (c.kind !== "after") return null;
 	const mine = (idx.get(task.id) ?? []).filter((e) => e.date <= upTo);
 	const last = mine.length ? mine[mine.length - 1] : null;
-	const trigger = (idx.get(c.task) ?? []).find((e) => e.date <= upTo && e.date >= task.startOn && (!last || laterThan(e, last)));
+	const trigger = (idx.get(c.task) ?? []).find((e) => !e.skip && e.date <= upTo && e.date >= task.startOn && (!last || laterThan(e, last)));
 	if (!trigger) return null;
 	const delay = Math.max(0, Math.round(c.delay));
 	if (delay % 1440 === 0 && delay > 0) return {
@@ -237,6 +239,8 @@ function chainDue(task, idx, upTo) {
 }
 /** Nombre de jours de retard à partir duquel une tâche devient urgente : la moitié du cycle, deux jours au moins. */
 const urgentAfter = (c) => Math.max(2, Math.ceil((cycleLength(c) ?? 4) / 2));
+/** Ce que pèse un retard : en parts de cycle, pas en jours. */
+const pressure = (c, late) => late > 0 ? late / (cycleLength(c) ?? 4) : 0;
 /**
 * Jauge d'une tâche. Elle descend de 100 % (juste faite) à 50 % le jour prévu,
 * puis jusqu'à 25 % quand la tâche devient urgente, et finit à 0.
@@ -362,6 +366,11 @@ const SHORT_CYCLE = 4;
 * Rien de tout cela n'est du retard ; seul reste celui d'avant le départ, pour les tâches longues.
 */
 function dueWith(state, task, last, today) {
+	const d = dueAfterHolidays(state, task, last, today);
+	const later = task.later;
+	return d && later && later.from <= today && d < later.date && (!last || last < later.from) ? later.date : d;
+}
+function dueAfterHolidays(state, task, last, today) {
 	let d = nextDue(task, last);
 	if (!d || !state.absences?.length) return d;
 	for (const h of holidaysOf(state)) {
@@ -488,7 +497,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 		if (!befores.length) continue;
 		if (entriesOn(idx, task.id, today).length || task.pulled?.date === today) continue;
 		const lastT = lastEntry(idx, task.id, today, true);
-		const doneSince = (b) => (idx.get(b.id) ?? []).some((e) => e.date <= today && (!lastT || e.date > lastT.date));
+		const doneSince = (b) => (idx.get(b.id) ?? []).some((e) => !e.skip && e.date <= today && (!lastT || e.date > lastT.date));
 		const all = !!task.afterAll && befores.length > 1;
 		const missing = befores.filter((b) => !doneSince(b));
 		if (!(all ? missing.length === 0 : missing.length < befores.length)) {
@@ -530,7 +539,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 	const timed = (t) => !!t.time || t.cycle.kind === "after";
 	const steady = (t) => timed(t) || (cycleLength(t.cycle) ?? 99) <= 1;
 	const spread = state.rules?.spread !== false;
-	const order = [...due.values()].sort((a, b) => Number(a.task.cycle.kind === "after") - Number(b.task.cycle.kind === "after") || Number(steady(b.task)) - Number(steady(a.task)) || (spread ? (cycleLength(a.task.cycle) ?? 99) - (cycleLength(b.task.cycle) ?? 99) : 0) || rank(a.task) - rank(b.task) || b.late - a.late || w0(b.task) - w0(a.task) || (a.task.id < b.task.id ? -1 : 1));
+	const order = [...due.values()].sort((a, b) => Number(a.task.cycle.kind === "after") - Number(b.task.cycle.kind === "after") || Number(steady(b.task)) - Number(steady(a.task)) || pressure(b.task.cycle, b.late) - pressure(a.task.cycle, a.late) || (spread ? (cycleLength(a.task.cycle) ?? 99) - (cycleLength(b.task.cycle) ?? 99) : 0) || rank(a.task) - rank(b.task) || b.late - a.late || w0(b.task) - w0(a.task) || (a.task.id < b.task.id ? -1 : 1));
 	const max = state.rules?.maxPerDay ?? null;
 	/**
 	* Tant qu'il reste de la place dans la journée de quelqu'un, une tâche en retard peut encore lui aller,
@@ -580,7 +589,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 		if (task.assign.kind === "fixed" && pool.includes(task.assign.person)) assigned = task.assign.person;
 		else if (task.assign.kind === "same" && (before ?? sameAsBefore(task, pool))) assigned = before ?? sameAsBefore(task, pool);
 		else if (task.assign.kind === "alternate") {
-			const prev = lastEntry(idx, task.id, today, true);
+			const prev = lastDone(idx, task.id, today, true);
 			const start = prev && prev.by.length === 1 ? ids.indexOf(prev.by[0]) : -1;
 			assigned = (start < 0 ? null : [...ids.slice(start + 1), ...ids.slice(0, start + 1)].find((p) => pool.includes(p))) ?? pickAuto(w, pool);
 		} else assigned = pickAuto(w, pool);
@@ -784,12 +793,14 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 		if (counted.has(r.task.id) && r.assigned in planned) planned[r.assigned] += r.done.points - r.points;
 		r.points = r.done.points;
 	}
+	const passed = state.log.filter((e) => e.skip && !e.coveredBy && e.date === today);
+	for (let i = rows.length - 1; i >= 0; i--) if (rows[i].done?.skip) rows.splice(i, 1);
 	rows.sort((a, b) => {
 		if (a.at || b.at) {
 			if (a.at && b.at) return a.at < b.at ? -1 : a.at > b.at ? 1 : 0;
 			return a.at ? -1 : 1;
 		}
-		return b.late - a.late || b.planned - a.planned;
+		return pressure(b.task.cycle, b.late) - pressure(a.task.cycle, a.late) || b.late - a.late || b.planned - a.planned;
 	});
 	const chained = chainOrder(rows);
 	const inRows = new Set(rows.map((r) => r.task.id));
@@ -798,7 +809,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 	for (const e of state.log) {
 		if (e.date !== today) continue;
 		for (const p of e.by) done[p] = (done[p] ?? 0) + share(e, p);
-		if (!e.coveredBy && (!e.taskId || !inRows.has(e.taskId))) extras.push(e);
+		if (!e.skip && !e.coveredBy && (!e.taskId || !inRows.has(e.taskId))) extras.push(e);
 	}
 	extras.sort((a, b) => a.at - b.at);
 	const next = [];
@@ -831,6 +842,7 @@ function dayPlan(state, today, idx = indexLog(state.log), nested = false) {
 		postponed,
 		spread: spreadOut,
 		skipped,
+		passed,
 		extras,
 		planned,
 		done,

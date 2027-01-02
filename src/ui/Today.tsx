@@ -2,8 +2,9 @@ import { BackupReminder } from './Backup';
 import { IncomeReminderCard } from './Share';
 import { Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Chrono, ISODate, LogEntry, PersonId, Task } from '../engine/types';
-import { type LogIndex, type NextStep, type PlanRow, absenceOn, awayUntil, homeAway, isPriorityRoom, dayPlan, dayScores, followWhen, lastEntry, sinceLabel, taskCycleShort, taskNames, taskWeight, weight } from '../engine/engine';
+import { type LogIndex, type NextStep, type PlanRow, absenceOn, awayUntil, isGrace, lastDone, homeAway, isPriorityRoom, dayPlan, dayScores, followWhen, sinceLabel, taskCycleShort, taskNames, taskWeight, weight } from '../engine/engine';
 import { beforeLeaving } from '../engine/holidays';
+import { LateHelp } from './Late';
 import { endHolidays, answerSwap, cancelSwap, checkTask, chronoOf, pullTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
 import { addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { update, useNow, useStoreInfo } from '../store';
@@ -210,6 +211,8 @@ export function Today({ state, today, idx, open }: Props) {
 
   const chip = (row: PlanRow): { text: string; color: string } => {
     if (row.done) return { text: row.done.coveredBy ? 'Fait avec le global' : 'Fait', color: 'var(--ok)' };
+    // Un petit retard à l'échelle de son rythme : rien ne presse
+    if (isGrace(row.task.cycle, row.late)) return { text: `À faire depuis ${row.late} j`, color: 'var(--todo)' };
     if (row.late > 0) return { text: (row.urgent ? 'Urgent' : 'En retard') + ` (${row.late} j)`, color: 'var(--urgent)' };
     if (row.task.time) return { text: formatTime(row.task.time), color: 'var(--muted)' };
     // À la suite d'une autre tâche : pas avant son heure, puis à faire
@@ -287,7 +290,7 @@ export function Today({ state, today, idx, open }: Props) {
     return { text: `Rappel à ${formatTime(row.at)}${forOther}`, on: true };
   };
 
-  const nothing = plan.rows.length === 0 && plan.extras.length === 0;
+  const nothing = plan.rows.length === 0 && plan.extras.length === 0 && plan.passed.length === 0;
   const [whenHint, setWhenHint] = useState(() => !readFlag(WHEN_HINT_KEY));
 
   return (
@@ -547,7 +550,7 @@ export function Today({ state, today, idx, open }: Props) {
                 {row.pulled && !row.done ? <span className="row-bonus with-icon"><Icon name="paw" size={12} /> Ajoutée à la main</span> : null}
                 {!row.done ? (
                   <span className="row-cycle">
-                    {taskCycleShort(row.task, state.tasks)}, {sinceLabel(lastEntry(idx, row.task.id, today, true)?.date ?? null, today)}
+                    {taskCycleShort(row.task, state.tasks)}, {sinceLabel(lastDone(idx, row.task.id, today, true)?.date ?? null, today)}
                   </span>
                 ) : null}
                 {reminder ? <span className={'row-reminder with-icon' + (reminder.on ? '' : ' off')}><Icon name="bell" size={11} /> {reminder.text}</span> : null}
@@ -584,6 +587,17 @@ export function Today({ state, today, idx, open }: Props) {
         ))}
       </section>
 
+      {plan.passed.length ? (
+        <p className="note">
+          Pas besoin aujourd'hui :{' '}
+          {plan.passed.map((e, i) => (
+            <Fragment key={e.id}>
+              {i ? ', ' : ''}{e.name} (<button type="button" className="linkbtn" aria-label={`Annuler : ${e.name}`} onClick={() => update((s) => removeEntry(s, e.id))}>annuler</button>)
+            </Fragment>
+          ))}.
+        </p>
+      ) : null}
+      {!holidays ? <LateHelp state={state} plan={plan} today={today} idx={idx} open={open} /> : null}
       {plan.waiting.length ? (
         <p className="note">
           En attente : {plan.waiting.map((w) => `${w.task.name} (après ${taskNames(w.after, w.all)})`).join(', ')}.

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { AppState, Assign, ISODate, Task } from '../engine/types';
-import { GLOBAL_NAME, type LogIndex, type RoomState, type TaskGauge, isPaused, lastEntry, sinceLabel, taskCycleShort } from '../engine/engine';
+import { GLOBAL_NAME, type LogIndex, type RoomState, type TaskGauge, isPaused, lastDone, sinceLabel, taskCycleShort } from '../engine/engine';
 import { allGroups } from '../engine/actions';
 import { Bar, LEVEL_COLOR, LEVEL_LABEL, type Modal } from './common';
 import { peopleOf } from '../ui/common';
@@ -115,7 +115,7 @@ export function AllTasks({ state, today, idx, rooms, open: openModal }: {
                   sort === 'piece' ? '' : roomName(t),
                   taskCycleShort(t, state.tasks),
                   sort === 'qui' ? '' : whoLabel(state, t.assign),
-                  g ? sinceLabel(lastEntry(idx, t.id, today)?.date ?? null, today) : '',
+                  g ? sinceLabel(lastDone(idx, t.id, today)?.date ?? null, today) : '',
                 ].filter(Boolean).join(' · ');
                 return (
                   <button type="button" key={t.id} className="gaugerow" onClick={() => openModal({ kind: 'task', id: t.id })}>

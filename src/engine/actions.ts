@@ -42,6 +42,9 @@ export function checkTask(
 ): AppState {
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task || by.length === 0) return state;
+  // Dite « pas besoin » plus tôt dans la journée, puis faite quand même
+  const kept = state.log.filter((e) => !(e.skip && e.date === today && (e.taskId === taskId || state.log.some((x) => x.id === e.coveredBy && x.taskId === taskId))));
+  if (kept.length !== state.log.length) state = { ...state, log: kept };
   // Avec un chrono, les points suivent le temps réellement passé (plus vite : moins de points, et de la place en plus)
   const est = taskWeight(task);
   const timed = minutes !== null && minutes > 0;
@@ -88,6 +91,21 @@ export function checkTask(
   // Ajoutée à la main un autre jour : c'est du passé (aujourd'hui, elle reste dans la liste, et y revient si on la décoche)
   if (task.pulled && task.pulled.date !== today) tasks = tasks.map((t) => (t.id === taskId ? { ...t, pulled: null, updatedAt: now } : t));
   return { ...state, tasks, log: [...state.log, ...added], chronos: state.chronos.filter((c) => c.taskId !== taskId) };
+}
+
+/**
+ * « Pas besoin cette fois » : la tâche repart pour un tour, sans points ni personne. `also` : celles qu'elle devait
+ * remplacer aujourd'hui (pas besoin d'aspirateur : pas besoin de balai non plus).
+ */
+export function skipTask(state: AppState, taskId: string, also: string[], today: ISODate, now: number): AppState {
+  const entry = (t: Task, coveredBy: string | null): LogEntry => ({
+    id: uid(), taskId: t.id, name: t.name, roomId: t.roomId, date: today, at: now, by: [], points: 0, minutes: null, oneOff: false, coveredBy, skip: true,
+  });
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task || state.log.some((e) => e.taskId === taskId && e.date === today)) return state;
+  const main = entry(task, null);
+  const more = state.tasks.filter((t) => also.includes(t.id) && t.id !== taskId && !state.log.some((e) => e.taskId === t.id && e.date === today));
+  return { ...state, log: [...state.log, main, ...more.map((t) => entry(t, main.id))], chronos: state.chronos.filter((c) => c.taskId !== taskId) };
 }
 
 /** Prendre pour aujourd'hui une tâche qui attendait un jour moins chargé (ou la remettre à plus tard). */
@@ -203,7 +221,9 @@ export function updateTask(state: AppState, id: string, input: TaskInput, now: n
   return {
     ...state,
     tasks: state.tasks.map((t) =>
-      t.id === id ? { ...t, ...input, name: input.name.trim() || t.name, covers: input.covers.filter((c) => c !== id), updatedAt: now } : t,
+      t.id === id ? { ...t, ...input, name: input.name.trim() || t.name, covers: input.covers.filter((c) => c !== id), updatedAt: now,
+        // Son rythme vient d'être choisi : inutile d'en proposer un autre tout de suite
+        ...(JSON.stringify(t.cycle) !== JSON.stringify(input.cycle) ? { paceAsked: toISO(new Date(now)), later: null } : {}) } : t,
     ),
   };
 }

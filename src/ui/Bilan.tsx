@@ -30,7 +30,7 @@ export function Bilan({ state, today }: { state: AppState; today: ISODate }) {
   const done = (id: string) => cur[id]?.done ?? 0;
   const totalDone = people.reduce((a, p) => a + done(p.id), 0);
   const pct = (id: string) => (totalDone ? Math.round((done(id) / totalDone) * 100) : 0);
-  const history = useMemo(() => state.log.filter((e) => !e.coveredBy).sort((a, b) => b.at - a.at), [state.log]);
+  const history = useMemo(() => state.log.filter((e) => !e.coveredBy && !e.skip).sort((a, b) => b.at - a.at), [state.log]);
   const won = people.some((p) => (m.tally[p.id] ?? 0) > 0);
   const me = useMe();
   const [view, setView] = useState<'medals' | 'stats'>('medals');

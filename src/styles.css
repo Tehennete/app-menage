@@ -1130,3 +1130,5 @@ body { background: transparent; }
 .addrow .addmark { font-family: var(--pixel); font-size: 18px; width: 18px; text-align: center; color: var(--accent); }
 .addrow > .grow { min-width: 0; }
 .addlist { max-height: 46vh; overflow-y: auto; }
+.freshday { display: block; }
+.latechoice, .waitnote > .btn { margin-top: 10px; }

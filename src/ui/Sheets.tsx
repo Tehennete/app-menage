@@ -11,10 +11,10 @@ import { pricesOn, setPricesOn } from '../engine/prices';
 import { CURRENCIES, setHomeCurrency } from '../engine/finance';
 import type { AppState, Assign, Cycle, HomeKind, ISODate, Person, PersonId, Task, AwayMode } from '../engine/types';
 import { AWAY_LABELS, guessAway } from '../engine/awayMode';
-import { COEFS, GLOBAL_NAME, addableTasks, autoCovers, catchUp, coversOf, isPriorityRoom, twinsOf, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, afterOf, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, needsAllBefore, neverOf, swapFor, taskNames, taskWeight, weight } from '../engine/engine';
+import { COEFS, GLOBAL_NAME, lastDone, isGrace, addableTasks, autoCovers, catchUp, coversOf, isPriorityRoom, twinsOf, HARDNESS_NAMES, type LogIndex, STARTUP_MINUTES, afterOf, chainDue, cycleLabel, cycleShort, dayPlan, followWhen, followsTask, everyWords, gauge, isAbsent, lastEntry, monthsLabel, needsAllBefore, neverOf, swapFor, taskNames, taskWeight, weight } from '../engine/engine';
 import {
   HOME_KINDS, type TaskInput, addOneOffDone, startOneOffChrono, chronoOf, isImportFile, mergeImport, addPerson, addRoom, addTask, checkTask, setEntryMinutes, deleteRoom, deleteTask, removeEntry, removePerson, setHome, setupState,
-  addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, takeTask, renameGroup, renameRoom, setMaxPerDay, setSpread, setKeepLate, uid, setPerson, startChrono, stopChrono, updateTask, pullTask, unpullTask,
+  skipTask, addGroup, allGroups, cancelSwap, deleteGroup, proposeSwap, takeTask, renameGroup, renameRoom, setMaxPerDay, setSpread, setKeepLate, uid, setPerson, startChrono, stopChrono, updateTask, pullTask, unpullTask,
 } from '../engine/actions';
 import { DAY_LETTERS, DAY_NAMES, addDays, diffDays, formatLong, formatRelative, formatShort } from '../engine/dates';
 import { isStorageOk, parseBackup, replaceState, setDeviceMe, update, useNow, useStoreInfo } from '../store';
@@ -114,8 +114,9 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
   if (!task) return null;
   const todays = state.log.filter((e) => e.taskId === id && e.date === today);
   const entry = todays.find((e) => !e.coveredBy) ?? todays[0] ?? null;
-  const last = lastEntry(idx, id, today);
-  const g = gauge(task, last ? last.date : null, today, state);
+  const since = lastEntry(idx, id, today);
+  const last = since?.skip ? lastDone(idx, id, today) : since;
+  const g = gauge(task, since ? since.date : null, today, state);
   const room = task.roomId ? state.rooms.find((r) => r.id === task.roomId)?.name ?? 'Pièce supprimée' : GLOBAL_NAME;
   const covered = coversOf(state, task).map((c) => state.tasks.find((t) => t.id === c)?.name).filter(Boolean);
 
@@ -130,6 +131,7 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
   const plan = entry ? null : dayPlan(state, today, idx);
   const row = plan?.rows.find((r) => r.task.id === id) ?? null;
   // Pas dans la journée : on peut l'y ajouter (et la remettre à plus tard)
+  const canSkip = !!plan && (!!row || [...plan.spread, ...plan.postponed].some((t) => t.id === id));
   const waits = !!plan && !row && addableTasks(state, plan, today, idx).some((x) => x.task.id === id);
   const swap = row ? swapFor(state, id, today) : null;
   // À la suite d'une autre tâche : quand elle est (ou sera) à faire ; et les tâches qui suivent celle-ci
@@ -150,7 +152,7 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
   }
   if (g) {
     const n = diffDays(g.due, today);
-    dueText = n === 0 ? "Aujourd'hui" : n < 0 ? `En retard de ${-n} j` : n === 1 ? 'Demain' : `Dans ${n} jours, le ${formatShort(g.due)}`;
+    dueText = n === 0 ? "Aujourd'hui" : n < 0 ? (isGrace(task.cycle, -n) ? `Prévue il y a ${-n} j, rien ne presse` : `En retard de ${-n} j`) : n === 1 ? 'Demain' : `Dans ${n} jours, le ${formatShort(g.due)}`;
   }
 
   return (
@@ -215,7 +217,12 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
         )}
       </div>
 
-      {entry ? (
+      {entry?.skip ? (
+        <div className="col">
+          <span className="sub">Pas besoin cette fois : elle repart pour un tour.</span>
+          <button type="button" className="btn" onClick={() => update((s) => removeEntry(s, entry.id))}>Annuler, elle est à faire</button>
+        </div>
+      ) : entry ? (
         <div className="col">
           <span className="sub">
             Faite aujourd'hui par {entry.by.map((p) => personOf(state, p).name).join(' et ')}.
@@ -228,6 +235,19 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
           <WhoButtons state={state} onPick={check} />
         </Field>
       )}
+      {canSkip ? (
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            const also = plan!.skipped.filter((x) => x.by.id === id).map((x) => x.task.id);
+            update((s) => skipTask(s, id, also, today, Date.now()));
+            close();
+          }}
+        >
+          Pas besoin cette fois
+        </button>
+      ) : null}
       <button type="button" className="btn with-icon center" onClick={() => open({ kind: 'when', id })}>
         <Icon name="week" size={16} /> Faite un autre jour…
       </button>
@@ -278,7 +298,7 @@ const WHEN_MAX_DAYS = 60;
 /** « Quand l'avez-vous faite ? » : noter une tâche faite hier, avant-hier ou un autre jour. */
 export function WhenSheet({ state, today, id, close }: { state: AppState; today: ISODate; id: string; close: () => void }) {
   const task = state.tasks.find((t) => t.id === id);
-  const doneOn = (d: ISODate) => state.log.some((e) => e.taskId === id && e.date === d && !e.coveredBy);
+  const doneOn = (d: ISODate) => state.log.some((e) => e.taskId === id && e.date === d && !e.coveredBy && !e.skip);
   const quick: { date: ISODate; label: string }[] = [
     { date: addDays(today, -1), label: 'Hier' },
     { date: addDays(today, -2), label: 'Avant-hier' },
@@ -331,7 +351,7 @@ export function TimeSheet({ state, today, idx, id, close }: { state: AppState; t
   const chrono = chronoOf(state, id);
   const now = useNow(!!chrono);
   // Déjà cochée aujourd'hui : on corrige le temps de cette fois-là
-  const entry = [...state.log].reverse().find((e) => e.taskId === id && e.date === today && !e.coveredBy) ?? null;
+  const entry = [...state.log].reverse().find((e) => e.taskId === id && e.date === today && !e.coveredBy && !e.skip) ?? null;
   const [minutes, setMinutes] = useState<number>(entry?.minutes ?? task?.minutes ?? 10);
   if (!task) return null;
   // Comme en cochant : avec un compte c'est moi, sinon la personne prévue
@@ -1137,7 +1157,7 @@ function RulesPanel({ state }: { state: AppState }) {
         <span>Étaler le retard</span>
       </label>
       <span className="hint">
-        Quand des tâches en retard s'accumulent, chacun ne reçoit que ce qui tient dans ses points du jour. Le reste attend les jours suivants, en commençant par les tâches qui reviennent souvent. Celles prévues pour aujourd'hui restent toujours.
+        Quand des tâches en retard s'accumulent, chacun ne reçoit que ce qui tient dans ses points du jour. Le reste attend les jours suivants, en commençant par celles qui ont le plus de retard pour leur rythme. Celles prévues pour aujourd'hui restent toujours.
       </span>
       <label className="checkline">
         <input type="checkbox" checked={state.rules?.keepLate !== false} onChange={(e) => update((s) => setKeepLate(s, e.target.checked))} />

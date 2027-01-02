@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { AppState, ISODate } from '../engine/types';
-import { GLOBAL_NAME, type LogIndex, type RoomState, coversOf, priorityRoomOf, cycleLabel, isPaused, lastEntry, roomsState, sinceLabel, taskCycleShort } from '../engine/engine';
+import { GLOBAL_NAME, type LogIndex, type RoomState, coversOf, priorityRoomOf, cycleLabel, isPaused, lastDone, roomsState, sinceLabel, taskCycleShort } from '../engine/engine';
 import { addRoom, deleteRoom, renameRoom, setPriorityRoom, setRoomKind, uid } from '../engine/actions';
 import { update } from '../store';
 import { Bar, LEVEL_COLOR, LEVEL_LABEL, type Modal, HeadCat } from './common';
@@ -188,7 +188,7 @@ function RoomPage({ state, today, idx, open, rs, room, back }: {
           <button type="button" key={g.task.id} className="gaugerow" onClick={() => open({ kind: 'task', id: g.task.id })}>
             <span className="gauge-name">
               {g.task.name}
-              <span className="gauge-sub">{taskCycleShort(g.task, state.tasks)} · {sinceLabel(lastEntry(idx, g.task.id, today)?.date ?? null, today)}</span>
+              <span className="gauge-sub">{taskCycleShort(g.task, state.tasks)} · {sinceLabel(lastDone(idx, g.task.id, today)?.date ?? null, today)}</span>
             </span>
             <Bar pct={g.pct} color={LEVEL_COLOR[g.level]} height={8} />
             <span className="gauge-label" style={{ color: isPaused(g.task, today) ? 'var(--muted)' : LEVEL_COLOR[g.level] }}>{isPaused(g.task, today) ? 'En pause' : LEVEL_LABEL[g.level]}</span>

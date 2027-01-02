@@ -24,7 +24,7 @@ const nextMonth = (d: ISODate): ISODate => {
 };
 
 /** Ce qui compte : les vraies tâches faites ici (pas les dates reprises d'une ancienne app, pas les tâches couvertes). */
-const counted = (e: LogEntry) => !e.imported && !e.coveredBy;
+const counted = (e: LogEntry) => !e.imported && !e.coveredBy && !e.skip;
 
 /** Les dernières semaines (ou derniers mois), de la plus ancienne à la plus récente. */
 export function pointsSeries(state: AppState, today: ISODate, unit: StatUnit, count: number): Bucket[] {

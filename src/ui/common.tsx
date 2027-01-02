@@ -28,6 +28,8 @@ export type Modal =
   | { kind: 'oneoff' }
   /** Ajouter à aujourd'hui des tâches du foyer qui n'y sont pas */
   | { kind: 'add' }
+  /** Repartir à neuf : garder l'essentiel du retard, replanifier le reste */
+  | { kind: 'fresh' }
   /** Les vacances de tout le foyer qui couvrent cette date : qui reste, qui passe, la liste à envoyer */
   | { kind: 'vacances'; date: string }
   | { kind: 'settings'; tab?: SettingsTab }
