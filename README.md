@@ -260,7 +260,8 @@ Dans l'app : Réglages, onglet Notifications, « Activer les notifications », p
   leurs `covers` les tâches du même groupe et du même nom des autres pièces ; le reste se choisit dans la tâche, sous la
   pièce et le groupe. Les choix d'une pièce qui n'est plus prioritaire sont gardés, sans effet.
   Pour les sols, c'est d'office (`autoCovers`) : l'aspirateur remplace le balai de la même pièce, et celui de la pièce
-  prioritaire tous les balais, sauf dehors ; ce qu'on décoche va dans `uncovers`. Une tâche qui en remplace d'autres
+  prioritaire tous les balais, sauf dehors ; ce qu'on décoche va dans `uncovers`. Faite, elle remet à zéro celles qu'elle remplace
+  (`resetCovers`, oui par défaut ; sinon elles sautent seulement ce jour-là). Une tâche qui en remplace d'autres
   un jour donné n'est pas repoussée à un jour moins chargé.
 
 ## Partage des dépenses : ce qui est garanti

@@ -1,5 +1,13 @@
 [
   {
+    "id": "2027-01-02-3",
+    "date": "2027-01-02",
+    "items": [
+      "Quand l'aspirateur est fait, l'app dit quand reviennent les balais qu'il a remplacés.",
+      "Nouveau réglage dans la tâche, sous « Remplace ces tâches » : les remettre à zéro, ou les faire sauter seulement ce jour-là."
+    ]
+  },
+  {
     "id": "2027-01-02-2",
     "date": "2027-01-02",
     "items": [

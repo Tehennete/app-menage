@@ -1132,3 +1132,4 @@ body { background: transparent; }
 .addlist { max-height: 46vh; overflow-y: auto; }
 .freshday { display: block; }
 .latechoice, .waitnote > .btn { margin-top: 10px; }
+.checkline > input { flex: none; }

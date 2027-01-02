@@ -72,7 +72,8 @@ export function checkTask(
     ...(triggers(taskId) ? { clock } : {}),
   };
   const added: LogEntry[] = [entry];
-  for (const sid of coversOf(state, task)) {
+  // (réglable : sinon celles qu'elle remplace sautent ce jour-là, sans que leur compteur reparte)
+  for (const sid of task.resetCovers === false ? [] : coversOf(state, task)) {
     const s = state.tasks.find((t) => t.id === sid);
     if (!s || sid === taskId) continue;
     if (state.log.some((e) => e.taskId === sid && e.date === today)) continue;
@@ -104,7 +105,7 @@ export function skipTask(state: AppState, taskId: string, also: string[], today:
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task || state.log.some((e) => e.taskId === taskId && e.date === today)) return state;
   const main = entry(task, null);
-  const more = state.tasks.filter((t) => also.includes(t.id) && t.id !== taskId && !state.log.some((e) => e.taskId === t.id && e.date === today));
+  const more = state.tasks.filter((t) => task.resetCovers !== false && also.includes(t.id) && t.id !== taskId && !state.log.some((e) => e.taskId === t.id && e.date === today));
   return { ...state, log: [...state.log, main, ...more.map((t) => entry(t, main.id))], chronos: state.chronos.filter((c) => c.taskId !== taskId) };
 }
 
@@ -205,6 +206,7 @@ export interface TaskInput {
   animals?: string[] | null;
   away?: AwayMode | null;
   uncovers?: string[] | null;
+  resetCovers?: boolean | null;
 }
 
 export function addTask(state: AppState, input: TaskInput, now: number): AppState {

@@ -193,7 +193,7 @@ export function TaskSheet({ state, today, idx, id, open, close }: {
         ) : null}
         <div><span className="muted">Prochaine fois : </span>{dueText}</div>
         <div><span className="muted">Attribution : </span>{assignLabel(state, task.assign)}</div>
-        {covered.length ? <div><span className="muted">Remplace : </span>{covered.join(', ')} (sautées le même jour)</div> : null}
+        {covered.length ? <div><span className="muted">Remplace : </span>{covered.join(', ')} ({task.resetCovers === false ? 'sautées le même jour' : 'remises à zéro quand elle est faite'})</div> : null}
         {neverOf(task).length ? <div><span className="muted">Jamais pour : </span>{namesOf(state, neverOf(task))}</div> : null}
         {befores.length ? <div><span className="muted">Seulement après : </span>{taskNames(befores, needsAllBefore(task, state.tasks))}{befores.length > 1 ? (needsAllBefore(task, state.tasks) ? ' (toutes)' : " (l'une suffit)") : ''}</div> : null}
         {task.measures.length ? <div><span className="muted">Dernières mesures : </span>{task.measures.join(', ')} min</div> : null}
@@ -502,6 +502,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const groups = allGroups(state);
   const coverable = state.tasks.filter((t) => (isPriority || t.roomId === room) && t.id !== id && t.cycle.kind !== 'ondemand' && t.cycle.kind !== 'once');
   const [coversOpen, setCoversOpen] = useState(false);
+  const [resetCovers, setResetCovers] = useState(existing?.resetCovers !== false);
   // Rangées par groupe : le balai de tout l'appartement remplace d'un geste celles du groupe « Sols »
   const coverGroups = [...groups, ''].map((g) => [g, coverable.filter((t) => (t.group || '') === g)] as const).filter(([, l]) => l.length);
   const assignValue = assign.kind === 'fixed' ? assign.person : assign.kind;
@@ -521,7 +522,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
   const [advOpen, setAdvOpen] = useState(false);
 
   // Modifications non enregistrées : on propose d'enregistrer avant de quitter (retour, croix, fond)
-  const snapshot = JSON.stringify({ name, room, group, minutes, hardness, kind, days, everyN, everyUnit, months, date, startOn, time, assign, covers, never, after, afterAll, animals, away, chainTask, delay });
+  const snapshot = JSON.stringify({ name, room, group, minutes, hardness, kind, days, everyN, everyUnit, months, date, startOn, time, assign, covers, never, after, afterAll, animals, away, resetCovers, chainTask, delay });
   const initial = useRef(snapshot);
   const leave = useLeave(snapshot !== initial.current, () => persist(), { what: 'Vous avez modifié la tâche sans l’enregistrer.' });
 
@@ -546,6 +547,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
       assign: !chained && assign.kind === 'same' ? { kind: 'auto' } : assign,
       // Les choix d'une pièce qui n'est plus prioritaire sont gardés, sans effet
       covers: [...covers.filter((x) => reach(x) && !autos.includes(x)), ...(existing?.covers ?? []).filter((x) => !reach(x))],
+      resetCovers: resetCovers ? null : false,
       uncovers: autos.some((a) => !covers.includes(a)) ? autos.filter((a) => !covers.includes(a)) : null,
       startOn: chained ? (existing?.cycle.kind === 'after' ? existing.startOn : today) : startOn,
       never: never.length ? never : null,
@@ -610,7 +612,7 @@ export function TaskEditor({ state, today, id, roomId, close }: {
         </Field>
       </div>
       {(isPriority || autos.length || covers.length) && coverable.length ? (
-        <Field label="Remplace ces tâches" hint="Le même jour, les tâches choisies ici sautent. Cocher celle-ci les marque faites aussi.">
+        <Field label="Remplace ces tâches" hint="Le même jour, les tâches choisies ici sautent.">
           {covers.length && !coversOpen ? <span className="sub">{coverable.filter((t) => covers.includes(t.id)).map((t) => beforeLabel(t.id)).join(', ')}</span> : null}
           <button type="button" className="btn small" aria-expanded={coversOpen} onClick={() => setCoversOpen(!coversOpen)}>
             {coversOpen ? 'Refermer la liste' : covers.length ? `Changer (${covers.length} choisie${covers.length > 1 ? 's' : ''})` : 'Choisir les tâches'}
@@ -642,6 +644,15 @@ export function TaskEditor({ state, today, id, roomId, close }: {
                 );
               })}
             </div>
+          ) : null}
+          {covers.length ? (
+            <label className="checkline">
+              <input type="checkbox" checked={resetCovers} onChange={(e) => setResetCovers(e.target.checked)} />
+              <span>
+                Les remettre à zéro quand celle-ci est faite
+                <span className="sub freshday">{resetCovers ? 'Elles comptent comme faites : leur prochaine fois est recalculée à partir de ce jour.' : 'Elles sautent seulement ce jour-là et reviennent le lendemain si elles étaient dues.'}</span>
+              </span>
+            </label>
           ) : null}
         </Field>
       ) : null}

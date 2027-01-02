@@ -2,7 +2,7 @@ import { BackupReminder } from './Backup';
 import { IncomeReminderCard } from './Share';
 import { Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Chrono, ISODate, LogEntry, PersonId, Task } from '../engine/types';
-import { type LogIndex, type NextStep, type PlanRow, absenceOn, awayUntil, isGrace, lastDone, homeAway, isPriorityRoom, dayPlan, dayScores, followWhen, sinceLabel, taskCycleShort, taskNames, taskWeight, weight } from '../engine/engine';
+import { type LogIndex, type NextStep, type PlanRow, absenceOn, awayUntil, dueWith, isGrace, lastEntry, lastDone, homeAway, isPriorityRoom, dayPlan, dayScores, followWhen, sinceLabel, taskCycleShort, taskNames, taskWeight, weight } from '../engine/engine';
 import { beforeLeaving } from '../engine/holidays';
 import { LateHelp } from './Late';
 import { endHolidays, answerSwap, cancelSwap, checkTask, chronoOf, pullTask, removeEntry, finishOneOffChrono, stopChrono, thanksOf, toggleThanks } from '../engine/actions';
@@ -122,9 +122,15 @@ export function Today({ state, today, idx, open }: Props) {
       const same = g.tasks.every((t) => t.name === g.by.name);
       const parts = g.tasks.map((t) => (same ? roomName(t.roomId) : `« ${t.name} » (${roomName(t.roomId)})`));
       const list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' et ' + parts[parts.length - 1] : parts[0];
-      return { by: g.by, same, list };
+      // Faite aujourd'hui : dire quand reviennent celles qu'elle a remises à zéro
+      const done = state.log.some((e) => e.taskId === g.by.id && e.date === today && !e.skip);
+      const back = g.tasks.map((t) => {
+        const d = dueWith(state, t, lastEntry(idx, t.id, today)?.date ?? null, today);
+        return `« ${t.name} »${same ? ` (${roomName(t.roomId)})` : ''}${d && d > today ? ` le ${formatShort(d)}` : ''}`;
+      });
+      return { by: g.by, same, list, done, back: back.join(', ') };
     });
-  }, [plan.skipped, state.rooms]);
+  }, [plan.skipped, state, idx, today]);
 
   /* Filtres */
   // La personne choisie est retenue sur cet appareil, foyer par foyer ; pièce et groupe repartent à zéro
@@ -622,7 +628,9 @@ export function Today({ state, today, idx, open }: Props) {
 
       {skippedGroups.map((g) => (
         <p className="note" key={g.by.id}>
+          {g.done && g.by.resetCovers !== false ? `« ${g.by.name} » est faite, et compte aussi pour les autres. Elles reviennent : ${g.back}.` : <>
           « {g.by.name} » est prévue {g.by.roomId === null ? 'pour tout le logement' : `dans ${roomName(g.by.roomId)}${isPriorityRoom(state, g.by.roomId) ? ', la pièce prioritaire' : ''}`} : {g.same ? `pas besoin de la faire en plus aujourd'hui dans ${g.list}` : `elle remplace aujourd'hui ${g.list}`}.
+          </>}
         </p>
       ))}
 

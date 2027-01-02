@@ -416,6 +416,8 @@ export interface Task {
   covers: string[];
   /** Tâches qu'elle remplacerait d'office (`autoCovers` : l'aspirateur pour les balais) mais qu'on a décochées. */
   uncovers?: string[] | null;
+  /** Faite, elle remet à zéro le compteur de celles qu'elle remplace. Absent = oui ; false : elles sautent seulement ce jour-là. */
+  resetCovers?: boolean | null;
   /** Dernières durées chronométrées, en minutes. */
   measures: number[];
   /** Condition : jamais pour ces personnes (une seule dans les anciennes données). */

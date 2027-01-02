@@ -2,7 +2,7 @@ import { fromEntities, toEntities } from '../sync/entities';
 import { describe, expect, it } from 'vitest';
 import type { AppState, Assign, Cycle, Task } from './types';
 import { addDays, diffDays, monday, weekday } from './dates';
-import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, dayScores, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, HOUSEHOLD, awayUntil, catchUp, homeAway, coversOf, priorityRoomOf, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight, addableTasks, taskWeight, rememberDay } from './engine';
+import { type PlanRow, afterOf, ageLabel, careLevel, careOf, chainDue, chainOrder, cycleLabel, dayScores, cycleShort, dayPlan, delayText, followsTask, gauge, indexLog, isPaused, lastEntry, leaders, medals, monthsLabel, needsAllBefore, nextDue, roomsState, HOUSEHOLD, awayUntil, catchUp, homeAway, coversOf, priorityRoomOf, stats, taskCycleShort, taskNames, typicalWeekNeed, weekNeed, weight, addableTasks, taskWeight, rememberDay, dueWith } from './engine';
 import { addAbsence, endHolidays, addGroup, addOneOffDone, addPerson, allGroups, answerSwap, takeTask, pullTask, unpullTask, checkTask, setEntryMinutes, deleteGroup, deleteTask, emptyState, proposeSwap, mergeImport, addAnimal, linkAnimal, removeAnimal, removeEntry, removePerson, renameGroup, seedState, setCap, setMaxPerDay, setPriorityRoom, deleteRoom, setPerson, setupState, toggleThanks } from './actions';
 
 const MON = '2026-12-07'; // un lundi
@@ -1205,6 +1205,20 @@ describe('les sols : l’aspirateur passe avant le balai', () => {
     expect(after.log.filter((e) => e.coveredBy).every((e) => e.points === 0)).toBe(true);
     // Le grand balai ne coche pas l'aspirateur
     expect(checkTask(s, 'grand', ['p1'], d, 1).log.map((e) => e.taskId)).not.toContain('aspi');
+  });
+  it('faite, elle remet leur compteur à zéro ; réglage décoché, elles sautent seulement ce jour-là', () => {
+    const next = (s: AppState, id: string) => {
+      const t = s.tasks.find((x) => x.id === id)!;
+      return dueWith(s, t, lastEntry(indexLog(s.log), id, addDays(MON, 3))?.date ?? null, addDays(MON, 3));
+    };
+    const d = addDays(MON, 3);
+    const yes = checkTask(floors(), 'aspi', ['p1'], d, 1);
+    expect([next(yes, 'grand'), next(yes, 'balai-salon')]).toEqual([addDays(d, 7), addDays(d, 7)]);
+    const no = checkTask(floors({ aspi: { resetCovers: false } }), 'aspi', ['p1'], d, 1);
+    expect(no.log).toHaveLength(1);
+    expect(skipped(no, d)).toContain('aspi>grand');
+    expect(next(no, 'grand')).toBe(MON);
+    expect(dayPlan(no, addDays(d, 1)).rows.some((r) => r.task.id === 'grand')).toBe(true);
   });
   it('dans une même pièce aussi, sans qu’elle soit prioritaire', () => {
     const s = floors({ aspi: { roomId: 'r1' }, grand: { startOn: addDays(MON, 20) } });
